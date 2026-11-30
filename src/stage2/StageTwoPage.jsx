@@ -16,7 +16,7 @@ import './stage2.css';
 import './stage2-motion.css';
 import { WorkspaceNav } from '../workspace/Workspace.jsx';
 import { canGenerateCaptions } from '../ai-access.js';
-import { loadCaptionDraft, readStageSelection, saveCaptionDraft } from './captionDraftScope.js';
+import { captionBrandContext, loadCaptionDraft, readStageSelection, saveCaptionDraft } from './captionDraftScope.js';
 
 const MediaEditor = lazy(() => import('./MediaEditor.jsx'));
 
@@ -135,7 +135,8 @@ export default function StageTwoPage({ session, onBack, onSignOut, onNavigate, o
     save(crosspostKey, !!v);
     saveCaptionDraft(userId, { ...s1, crosspost: !!v }, outputs);
   };
-  const brandLabel = s1.type === 'common_brand' ? brand?.label || '' : '';
+  const brandContext = captionBrandContext(s1, brand);
+  const brandLabel = brandContext.brand;
 
   const addFiles = (list) => {
     const room = Math.max(0, 20 - files.length);
@@ -174,7 +175,7 @@ export default function StageTwoPage({ session, onBack, onSignOut, onNavigate, o
     }));
   };
   const requestCaptions = (pid) => fetchCaptions(session.access_token, {
-    brief, brand: brandLabel, files, tone, emoji, length, analysis, platforms: targetPlatforms,
+    brief, ...brandContext, files, tone, emoji, length, analysis, platforms: targetPlatforms,
     ...(pid ? { only: pid } : targetPlatforms.length === 1 ? { only: targetPlatforms[0] } : {}),
   });
 

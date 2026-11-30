@@ -1043,6 +1043,27 @@ function extractLabeledField(text, labels) {
   return '';
 }
 
+function extractLabeledBlock(text, label, maxLines = 8) {
+  const lines = String(text || '').split(/\r?\n/);
+  const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const header = new RegExp(`^\\s*(?:[-*]\\s*)?(?:\\*\\*)?${escaped}(?:\\*\\*)?\\s*:\\s*(.*)$`, 'i');
+  const start = lines.findIndex((line) => header.test(line));
+  if (start < 0) return [];
+  const first = lines[start].match(header)?.[1] || '';
+  const values = first ? [first] : [];
+  for (const line of lines.slice(start + 1)) {
+    if (/^\s*(?:[-*]\s*)?(?:\*\*)?[A-Za-z][^:\n]{0,70}(?:\*\*)?\s*:\s*/.test(line)) break;
+    const value = line.replace(/^\s*(?:[-*•]\s*)/, '').replace(/\*\*/g, '').trim();
+    if (!value) continue;
+    values.push(value);
+    if (values.length >= maxLines) break;
+  }
+  return [...new Set(values.map((value) => value.slice(0, 240).trim()).filter((value) => (
+    value && !/\[(?:confirmed address|confirmed phone|keyword \d+|not confirmed)\]/i.test(value)
+      && !/^(?:not confirmed|unknown|n\/a)$/i.test(value)
+  )))];
+}
+
 function extractAllPhonesRaw(text) {
   const found = [];
   const seen = new Set();
@@ -1082,6 +1103,13 @@ export function feedBrand({ brandName = '', rawText = '' } = {}) {
   const address = extractLabeledField(raw, ['Address', 'Showroom Address', 'Full Address', 'Branches']) || location;
   const language = extractLabeledField(raw, ['Language', 'Caption Language', 'Preferred Language']) || '';
   const tone = extractLabeledField(raw, ['Tone', 'Brand Voice', 'Voice']) || 'Warm, authentic, clear, engaging';
+  const productsServices = extractLabeledField(raw, [
+    'Products / Services & USP', 'Products and Services & USP', 'Products / Services',
+    'Products & Services', 'Products and Services', 'Products', 'Services', 'USP',
+  ]);
+  const targetAudience = extractLabeledField(raw, ['Target Audience', 'Audience']);
+  const strictRules = extractLabeledBlock(raw, "Strict Rules / Do's & Don'ts");
+  const approvedFooter = extractLabeledBlock(raw, 'Approved Footer');
   const igField = extractLabeledField(raw, ['Instagram', 'Instagram Handle', 'IG']);
   const igHandleMatch = (igField || raw).match(/@[A-Za-z0-9._]{2,30}/);
   const ig = igHandleMatch ? igHandleMatch[0] : (igField || null);
@@ -1093,11 +1121,14 @@ export function feedBrand({ brandName = '', rawText = '' } = {}) {
 
   const phones = extractAllPhonesRaw(raw);
   const phoneLine = phones.length ? `📞 ${phones.join(' / ')}` : '';
-  const footer = [
-    ...(address ? [`📍 ${address}`] : []),
-    ...(phoneLine ? [phoneLine] : []),
-    '💫 Managed by: @famebrosstudio',
-  ];
+  const footer = approvedFooter.length
+    ? approvedFooter
+    : [
+      ...(address ? [`📍 ${address}`] : []),
+      ...(phoneLine ? [phoneLine] : []),
+      '💫 Managed by: @famebrosstudio',
+    ];
+  if (!footer.some((line) => /managed by\s*:/i.test(line))) footer.push('💫 Managed by: @famebrosstudio');
 
   const kwField = extractLabeledField(raw, ['SEO Keywords', 'Keywords', 'Search Phrases']);
   const bracketMatch = raw.match(/\[([^\[\]\n]{8,300})\]/);
@@ -1149,6 +1180,8 @@ export function feedBrand({ brandName = '', rawText = '' } = {}) {
       category,
       location_area: location,
       full_address: address || null,
+      products_services_and_usp: productsServices || null,
+      target_audience: targetAudience || null,
     },
     contact: {
       phone_display: phones.join(' / ') || null,
@@ -1159,11 +1192,19 @@ export function feedBrand({ brandName = '', rawText = '' } = {}) {
       instagram_handle: ig,
     },
     master_brand_instruction: [
-      `Write only for ${name}${location ? ` (${location})` : ''}.`,
+      `Write only for ${name}${location ? ` (${location})` : ''}. Use this Feed It profile to make captions specific to the brand rather than generic.`,
       language ? `Preferred language: ${language}.` : '',
       `Tone: ${tone}.`,
-      raw ? `Verified Brand Dossier:\n${raw.slice(0, 6000)}` : '',
+      productsServices ? `Products, services and USP: ${productsServices}` : '',
+      targetAudience ? `Target audience: ${targetAudience}` : '',
+      strictRules.length ? `Strict brand rules:\n${strictRules.map((line) => `- ${line}`).join('\n')}` : '',
+      raw ? `Complete supplied brand dossier:\n${raw.slice(0, 6000)}` : '',
     ].filter(Boolean).join('\n\n'),
+    established_content_knowledge: {
+      products_services_and_usp: productsServices || null,
+      target_audience: targetAudience || null,
+    },
+    accuracy_rules: strictRules.length ? strictRules : null,
     fixed_footer: { lines: footer },
     seo_keyword_bank: kw,
     suggested_hashtag_bank: { brand: hashtags, location: [], topic: [] },

@@ -6,6 +6,8 @@ import {
   deleteFedBrand,
   exportFedBrandsBundle,
   hydrateFedBrandsBundle,
+  fullPack,
+  getBrandById,
 } from '../src/brand-memory/index.js';
 
 test('feedBrand ignores @handle-only lines when inferring brand name and supports cloud bundle export/hydrate', () => {
@@ -33,6 +35,44 @@ test('feedBrand ignores @handle-only lines when inferring brand name and support
     const restored = hydrateFedBrandsBundle(bundle);
     assert.ok(restored >= 1);
     assert.equal(listFedBrands().some((entry) => entry.id === saved.id), true);
+  } finally {
+    deleteFedBrand(saved.id);
+  }
+});
+
+test('Feed It preserves product, audience, rules, and the approved footer in caption context', () => {
+  const sampleText = [
+    'Brand Name: Caption Detail Test Studio',
+    'Category: Bespoke furniture',
+    'Location: Mumbai',
+    'Address: Shop 8, Example Road, Mumbai',
+    'Phone: 9876543210',
+    'Instagram: @captiondetailtest',
+    'Language: English',
+    'Tone: Refined and approachable',
+    'Products / Services & USP: Custom solid-wood dining tables made to order',
+    'Target Audience: Homeowners furnishing a new home',
+    'Approved Footer:',
+    '📍 Shop 8, Example Road, Mumbai',
+    '📞 9876543210',
+    '💫 Managed by: @famebrosstudio',
+    'Hashtags: #CaptionDetailTest #MumbaiFurniture',
+    'SEO Keywords: custom dining table, solid wood furniture',
+    "Strict Rules / Do's & Don'ts: Never claim a wood species unless it is confirmed for the item.",
+  ].join('\n');
+  const saved = feedBrand({ rawText: sampleText });
+  try {
+    const profile = getBrandById(saved.id);
+    const prompt = fullPack(profile);
+    assert.match(prompt, /Custom solid-wood dining tables made to order/);
+    assert.match(prompt, /Homeowners furnishing a new home/);
+    assert.match(prompt, /Never claim a wood species unless it is confirmed/);
+    assert.deepEqual(saved.footer, [
+      '📍 Shop 8, Example Road, Mumbai',
+      '📞 9876543210',
+      '💫 Managed by: @famebrosstudio',
+    ]);
+    assert.ok(!saved.footer.some((line) => /\[Confirmed (?:Address|Phone)\]/i.test(line)));
   } finally {
     deleteFedBrand(saved.id);
   }

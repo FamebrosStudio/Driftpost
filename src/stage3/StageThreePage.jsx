@@ -18,7 +18,7 @@ import './stage3.css';
 import { WorkspaceNav } from '../workspace/Workspace.jsx';
 import { canGenerateCaptions, hasAiAccess } from '../ai-access.js';
 import { getSupabase } from '../session.js';
-import { loadCaptionDraft, readStageSelection, saveCaptionDraft } from '../stage2/captionDraftScope.js';
+import { captionBrandContext, loadCaptionDraft, readStageSelection, saveCaptionDraft } from '../stage2/captionDraftScope.js';
 
 function load(key, fallback) {
   try {
@@ -332,7 +332,8 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
     return '';
   })();
   const platforms = basePlatforms.filter((pid) => pid !== mirrorTarget);
-  const brandLabel = isTeamWorkflow ? s1.teamBrandLabel || brand?.label || '' : s1.type === 'common_brand' ? brand?.label || '' : '';
+  const brandContext = captionBrandContext(s1, brand);
+  const brandLabel = brandContext.brand;
 
   useEffect(() => {
     if (!brandLabel && !s1.brandKey) return;
@@ -507,7 +508,7 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
     setRegenErr('');
     try {
       const data = await requestCaptions(session.access_token, {
-        brief, brand: brandLabel, files,
+        brief, ...brandContext, files,
         tone: s1.tone, emoji: s1.emoji, length: s1.length,
         analysis: analysisMode,
         only: pid,
