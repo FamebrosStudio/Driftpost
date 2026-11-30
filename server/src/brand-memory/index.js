@@ -744,6 +744,22 @@ const norm = (s) =>
     .replace(/\s+/g, ' ')
     .trim();
 
+function pluralNameKey(value) {
+  const words = canonicalBrandKey(value).split(' ').filter(Boolean);
+  if (words.length < 2) return null;
+  let pluralWords = 0;
+  const key = words.map((word) => {
+    // Only soften a clear trailing-s plural on multiword names. Avoid
+    // singularizing words such as "glass", "Paris", or one-word brands.
+    if (word.length > 4 && word.endsWith('s') && !/(ss|us|is)$/.test(word)) {
+      pluralWords++;
+      return word.slice(0, -1);
+    }
+    return word;
+  }).join(' ');
+  return { key, pluralWords };
+}
+
 // Score a query against one brand. Cheap local fuzzy match — costs 0 tokens.
 function scoreBrand(b, q) {
   const query = norm(q);
@@ -757,6 +773,10 @@ function scoreBrand(b, q) {
     const cn = canonNames[i];
     if (!n) continue;
     if (query === n || (canonQuery && canonQuery === cn)) return 1000;
+    const queryPlural = pluralNameKey(q);
+    const namePlural = pluralNameKey(rawNames[i]);
+    if (queryPlural && namePlural && queryPlural.key === namePlural.key
+      && queryPlural.pluralWords + namePlural.pluralWords > 0) return 950;
     if ((query.includes(n) && n.length > 3) || (canonQuery && cn && canonQuery.includes(cn) && cn.length > 3)) {
       return 500 + Math.max(n.length, cn.length);
     }

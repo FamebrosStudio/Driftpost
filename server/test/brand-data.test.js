@@ -113,6 +113,13 @@ test('compact brand records retain valid Unicode and resolve to a detailed profi
   }
 });
 
+test('pluralized account names resolve to the same unique multiword brand profile', () => {
+  const resolved = resolveBrand('Ideals Tailors', 20);
+  assert.equal(resolved?.brand.id, 'ideal_tailor');
+  assert.equal(resolveBrand('Ideal Tailor', 20)?.brand.id, 'ideal_tailor');
+  assert.equal(resolveBrand('Glass', 20)?.brand.id, undefined, 'one-word brands are not plural-folded');
+});
+
 test('HerChoice by Asma current identity is consistent across caption data layers', () => {
   const compact = loadBrands().find((brand) => brand.id === 'asma_women_clothing');
   const full = getFullBrand('asma_women_clothing');
