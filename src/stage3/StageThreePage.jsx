@@ -1,12 +1,13 @@
 import MineralSurface from '../components/ui/MineralSurface.jsx';
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import BrandIcon from '../brand.jsx';
 import { api, apiUrl, friendlyErrorMessage, groupBrands, PLATFORMS, resetPostState, schedulePost, fetchWithAuth } from '../lib.js';
 import { readVault, updateVault, vaultFiles } from '../stage2/mediaVault.js';
 import { requestCaptions, mapResponse, approveCaption } from '../stage2/ai.js';
 import { composeOutput } from '../stage2/PlatformOutputCard.jsx';
 import { photoToVideo } from './photoVideo.js';
 import { instagramMediaFiles, facebookMediaFiles } from './instagramMedia.js';
-import { parseInstagramCollaborators } from './instagramCollaborators.js';
+import { formatAssignedInstagramTags, parseInstagramCollaborators } from './instagramCollaborators.js';
 import { logCaptions, logPost } from '../history/log.js';
 import ProgressSteps from '../ProgressSteps.jsx';
 import PlatformTabs from './PlatformTabs.jsx';
@@ -18,7 +19,7 @@ import './stage3.css';
 import { WorkspaceNav } from '../workspace/Workspace.jsx';
 import { canGenerateCaptions, hasAiAccess } from '../ai-access.js';
 import { getSupabase } from '../session.js';
-import { loadCaptionDraft, readStageSelection, saveCaptionDraft } from '../stage2/captionDraftScope.js';
+import { captionBrandContext, loadCaptionDraft, readStageSelection, saveCaptionDraft } from '../stage2/captionDraftScope.js';
 
 function load(key, fallback) {
   try {
@@ -81,6 +82,26 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
   const [schedOpen, setSchedOpen] = useState(false);
   const [schedBusy, setSchedBusy] = useState(false);
   const [encoding, setEncoding] = useState(false);
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && allReviewed && !Object.values(busy).some(Boolean)) {
+        e.preventDefault();
+        void publishAll();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+  useEffect(() => {
+    const isUploadingOrPublishing = encoding || Object.values(busy).some(Boolean);
+    if (!isUploadingOrPublishing) return;
+    const onBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [encoding, busy]);
   const [schedMsg, setSchedMsg] = useState('');
   // The modal stays open when a schedule is rejected, so the reason has to be
   // shown inside it - not only on the bar behind it.
@@ -312,7 +333,29 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
     return '';
   })();
   const platforms = basePlatforms.filter((pid) => pid !== mirrorTarget);
-  const brandLabel = isTeamWorkflow ? s1.teamBrandLabel || brand?.label || '' : s1.type === 'common_brand' ? brand?.label || '' : '';
+  const brandContext = captionBrandContext(s1, brand);
+  const brandLabel = brandContext.brand;
+
+  useEffect(() => {
+    if (!brandLabel && !s1.brandKey) return;
+    const assigned = formatAssignedInstagramTags({ brandId: s1.brandKey, brandName: brandLabel });
+    if (!assigned) return;
+    setCfg((current) => {
+      if (current?.instagram?.collabs !== undefined && current?.instagram?.collabs !== '') return current;
+      if (current?.instagram?.collabsTouched) return current;
+      const next = {
+        ...current,
+        instagram: {
+          ...DEFAULT_CFG.instagram,
+          ...(current?.instagram || {}),
+          collabs: assigned,
+          collabsEnabled: true,
+        },
+      };
+      save(scopedKey('driftpost-stage3-cfg', userId), next);
+      return next;
+    });
+  }, [brandLabel, s1.brandKey, userId]);
 
   useEffect(() => {
     if (!platforms.includes(tab)) setTab(platforms[0] || '');
@@ -330,14 +373,13 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
       if (o && ids.includes(o)) return o;
       return ids[0] || '';
     }
-    // common_brand keeps the exact accounts pinned when the brand
-    // was chosen, so the same account is used regardless of later
-    // connection reshuffling in groupBrands().
-    const p = pinnedBrandAccounts[pid];
-    if (p && connById[p]) return p;
     const o = overrides[pid];
     if (o && connById[o]?.platform === pid) return o;
-    if (s1.type === 'common_brand' && brand?.map?.[pid] && connById[brand.map[pid]]) return brand.map[pid];
+    if (s1.type === 'common_brand') {
+      const p = pinnedBrandAccounts[pid];
+      if (p && connById[p]?.platform === pid) return p;
+      if (brand?.map?.[pid] && connById[brand.map[pid]]) return brand.map[pid];
+    }
     return connections.find((c) => c.platform === pid)?.id || '';
   };
 
@@ -418,7 +460,8 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
     return '';
   };
   const onCfg = (pid, patch) => setCfg((c) => {
-    const n = { ...c, [pid]: { ...cfgFor(pid), ...patch } };
+    const extra = pid === 'instagram' && ('collabs' in patch || 'collabsEnabled' in patch) ? { collabsTouched: true } : {};
+    const n = { ...c, [pid]: { ...cfgFor(pid), ...patch, ...extra } };
     if (pid === 'instagram' && patch.shareFb) n.facebook = { ...cfgFor('facebook'), syndIg: false };
     if (pid === 'facebook' && patch.syndIg) n.instagram = { ...cfgFor('instagram'), shareFb: false };
     save(scopedKey('driftpost-stage3-cfg', userId), n);
@@ -437,20 +480,20 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
   const onThumb = (t) => {
     coverEditsRef.current.thumb = true;
     setThumb(t);
-    updateVault(mediaKey, (prev) => ({
+    void updateVault(mediaKey, (prev) => ({
         ...(prev || {}),
         files: (prev?.files || []),
         thumb: t?.raw instanceof Blob ? { name: t.name, blob: t.raw } : null,
-      }));
+      })).catch(() => {});
   };
   const onPlatformCover = (platform, t) => {
     coverEditsRef.current[platform] = true;
     setCoverMap((old) => ({ ...old, [platform]: t }));
-    updateVault(mediaKey, (prev) => {
+    void updateVault(mediaKey, (prev) => {
       const stored = { ...(prev?.coverMap || {}) };
       stored[platform] = t?.raw instanceof Blob ? { name: t.name, blob: t.raw } : null;
       return { ...(prev || {}), files: prev?.files || [], coverMap: stored };
-    });
+    }).catch(() => {});
   };
   // Reviewing a card is the approval signal: the server keeps this caption as a
   // reference so the next generation for the same brand writes closer to it.
@@ -466,7 +509,7 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
     setRegenErr('');
     try {
       const data = await requestCaptions(session.access_token, {
-        brief, brand: brandLabel, files,
+        brief, ...brandContext, files,
         tone: s1.tone, emoji: s1.emoji, length: s1.length,
         analysis: analysisMode,
         only: pid,
@@ -642,12 +685,17 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
       onSubmitted?.({ accepted, platform: pid, connectionId });
     };
     let res; let data; let refreshedToken;
+    const idempotencyKey = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
     try {
        ({ res, data, refreshedToken } = await withPublishSlot(async () => {
          let form = await buildForm(pid, { connectionId, skipCrossPost, mediaOverride });
          if (connectionId) form.set('connection_id', connectionId);
+         form.set('idempotency_key', idempotencyKey);
          const submit = (requestForm) => fetchWithAuth(`${apiUrl}/api/publish`, session.access_token, {
            method: 'POST',
+           headers: { 'Idempotency-Key': idempotencyKey },
            body: requestForm,
           // Limit simultaneous browser uploads, then let every accepted job
           // poll independently while the server's bounded worker queue runs.
@@ -664,6 +712,7 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
            try { localStorage.removeItem(cloudCacheKey); } catch {}
            form = await buildForm(pid, { connectionId, skipCrossPost, mediaOverride, forceMultipart: true });
            if (connectionId) form.set('connection_id', connectionId);
+           form.set('idempotency_key', idempotencyKey);
            result = await submit(form);
          }
          return result;
@@ -782,7 +831,7 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
           const completed = accountResults.filter(Boolean).length;
           const weightedProgress = accountProgress.reduce((sum, item) => sum + (Number(item?.progress) || 0), 0);
           commitPublishResult(out, pid, {
-            state: completed === plan.length ? 'publishing' : 'publishing',
+            state: 'publishing',
             progress: Math.max(3, Math.min(99, Math.round(weightedProgress / plan.length))),
             message: `${completed}/${plan.length} accounts posted · ${completed < plan.length ? 'continuing…' : 'finalizing…'}`,
           });
@@ -831,7 +880,7 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
   };
 
   const publishOne = async (pid) => {
-    if (busy[pid] || greyed(pid) || !claim(`post:${pid}`)) return;
+    if (busy[pid] || greyed(pid) || firing.current.has('all') || results[pid]?.state === 'completed' || !claim(`post:${pid}`)) return;
     if (isGroupFlow && !groupMemberIds(pid).length) { release(`post:${pid}`); return; }
     if (!isGroupFlow && !accountFor(pid)) { release(`post:${pid}`); return; }
     const mirrorPid = pid === 'instagram' && mirrorTarget === 'facebook'
@@ -868,7 +917,7 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
   // YouTube takes a video, never a bare photo, so encode the still first and
   // publish that. The user's photos are untouched in Stage 2.
   const publishPhotoAsVideo = async (pid) => {
-    if (busy[pid] || greyed(pid) || !claim(`photo:${pid}`)) return;
+    if (busy[pid] || greyed(pid) || firing.current.has('all') || results[pid]?.state === 'completed' || !claim(`photo:${pid}`)) return;
     if (isGroupFlow && !groupMemberIds(pid).length) { release(`photo:${pid}`); return; }
     if (!isGroupFlow && !accountFor(pid)) { release(`photo:${pid}`); return; }
     const photo = files.find((f) => f?.raw && f.type.startsWith('image/'))?.raw;
@@ -903,16 +952,21 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
     // publish there as a secondary action. Post All needs an independent job
     // for every selected platform so a secondary API failure cannot be
     // reported as a successful all-platform batch.
-    const targets = publishTargets.filter((pid) => (isGroupFlow ? groupMemberIds(pid).length > 0 : accountFor(pid)));
+    const readyTargets = publishTargets.filter((pid) => (isGroupFlow ? groupMemberIds(pid).length > 0 : accountFor(pid)));
     setPubMsg('');
     // Never die silently: every early exit explains itself on the button bar.
-    if (!targets.length) {
+    if (!readyTargets.length) {
       setPubMsg(connsError || !connections.length
         ? 'No accounts ready — accounts are still loading or failed to load. Wait a few seconds, then retry.'
         : 'No accounts selected for these platforms — check Stage 1.');
       return;
     }
-    if (targets.some((pid) => busy[pid]) || !claim('all')) {
+    const targets = readyTargets.filter((pid) => results[pid]?.state !== 'completed');
+    if (!targets.length) {
+      setPubMsg('Already posted to all selected platforms.');
+      return;
+    }
+    if (targets.some((pid) => busy[pid] || firing.current.has(`post:${pid}`) || firing.current.has(`photo:${pid}`)) || !claim('all')) {
       setPubMsg('Already posting — wait for it to finish.');
       return;
     }
@@ -1361,27 +1415,40 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
               <div className="s3-pub-row">
                 <div className="s3-pub-track"><i style={{ width: `${effective.length ? (reviewedCount / effective.length) * 100 : 0}%` }} /></div>
                 <span className="s3-pub-count">{reviewedCount}/{effective.length} reviewed</span>
+                {!allReviewed && effective.length > 0 && (
+                  <button
+                    type="button"
+                    className="ws-secondary"
+                    style={{ padding: '4px 11px', fontSize: 11, minHeight: 28, borderRadius: 999 }}
+                    onClick={reviewAllPlatforms}
+                    disabled={Object.values(busy).some(Boolean)}
+                  >
+                    Review all
+                  </button>
+                )}
               </div>
-              <button
-                type="button"
-                className="s3-postall"
-                onClick={publishAll}
-                disabled={!effective.length || !allReviewed || Object.values(busy).some(Boolean)}
-                title={!allReviewed ? 'Click Reviewed on every platform first' : 'Post to all reviewed platforms'}
-              >
-                {!effective.length ? 'Nothing to post' : allReviewed ? `Post to all (${publishTargetsLabel})` : `Review remaining platforms (${reviewedCount}/${effective.length})`}
-              </button>
-              <button
-                type="button"
-                className="s3-schedall"
-                onClick={() => setSchedOpen(true)}
-                disabled={!effective.length || !allReviewed || Object.values(busy).some(Boolean)}
-                title="Queue this post to publish automatically"
-              >
-                Schedule instead
-              </button>
+              <div className="s3-pub-actions">
+                <button
+                  type="button"
+                  className="s3-postall"
+                  onClick={publishAll}
+                  disabled={!effective.length || !allReviewed || Object.values(busy).some(Boolean)}
+                  title={!allReviewed ? 'Click Reviewed on every platform first' : 'Post to all reviewed platforms'}
+                >
+                  {!effective.length ? 'Nothing to post' : allReviewed ? `Post to all (${publishTargetsLabel})` : `Review remaining platforms (${reviewedCount}/${effective.length})`}
+                </button>
+                <button
+                  type="button"
+                  className="s3-schedall"
+                  onClick={() => setSchedOpen(true)}
+                  disabled={!effective.length || !allReviewed || Object.values(busy).some(Boolean)}
+                  title="Queue this post to publish automatically"
+                >
+                  Schedule instead
+                </button>
+              </div>
               {schedMsg && <p className="s3-bar-msg">{schedMsg}</p>}
-              {!!approvalLinks.length && <div className="s3-review-links"><b>Share review link{approvalLinks.length === 1 ? '' : 's'}:</b>{approvalLinks.map((link, i) => <a key={link} href={link} target="_blank" rel="noreferrer">{approvalLinks.length === 1 ? link : `Review post ${i + 1}`}</a>)}</div>}
+              {!!approvalLinks.length && <div className="s3-review-links"><b>Share review link{approvalLinks.length === 1 ? '' : 's'}:</b>{approvalLinks.filter((link) => /^https?:\/\//i.test(String(link || ''))).map((link, i) => <a key={link} href={link} target="_blank" rel="noreferrer">{approvalLinks.length === 1 ? link : `Review post ${i + 1}`}</a>)}</div>}
               {pubMsg && <p className="s3-bar-msg">{pubMsg}</p>}
               {batchQueue && <p className="s3-bar-msg" role="status">{batchQueue.accepted} of {batchQueue.total} account posts accepted into the background queue.</p>}
               {batchQueue && batchQueue.settled >= batchQueue.total && batchQueue.accepted > 0 && (

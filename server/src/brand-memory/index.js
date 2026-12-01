@@ -16,7 +16,7 @@ const FULL_PATH = path.join(here, 'brands.full.json');
 const PORTABLE_DATASET_PATH = path.join(here, 'source-data', 'Famebros_Brand_Caption_Dataset.json');
 const MEMORY_PATH = path.join(here, 'memory.json');
 const CUSTOM_PATH = path.join(here, 'brands.custom.json');
-const MAX_AUTO = 50;
+const MAX_AUTO = 200;
 
 let cache = null;
 function loadCustom() {
@@ -29,16 +29,89 @@ function loadCustom() {
 }
 function saveCustom(brands) {
   const raw = JSON.stringify({ version: 1, brands: brands.slice(0, MAX_AUTO) });
-  if (raw.length < 30000) fs.writeFileSync(CUSTOM_PATH, raw);
+  if (raw.length >= 250000) throw new Error('Custom brand store limit reached.');
+  fs.mkdirSync(path.dirname(CUSTOM_PATH), { recursive: true });
+  fs.writeFileSync(CUSTOM_PATH, raw);
 }
+export function canonicalBrandKey(s) {
+  return String(s || '')
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9 ]/g, ' ')
+    .replace(/\b(?:co|comp)\b/g, 'company')
+    .replace(/\bpvt\b/g, 'private')
+    .replace(/\bltd\b/g, 'limited')
+    .replace(/\b(?:and|the)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function isSameBrand(a, b) {
+  if (!a || !b) return false;
+  if (a.id && b.id && a.id === b.id) return true;
+  const keysFor = (entry) => new Set(
+    [entry.name, entry.id ? String(entry.id).replace(/_/g, ' ') : '', ...(entry.aliases || [])]
+      .map(canonicalBrandKey)
+      .filter((k) => k.length >= 3),
+  );
+  const aKeys = keysFor(a);
+  for (const k of keysFor(b)) {
+    if (aKeys.has(k)) return true;
+  }
+  return false;
+}
+
+function mergeBrandLists(baseBrands, customBrands) {
+  const merged = (baseBrands || []).map((b) => ({ ...b, aliases: [...(b.aliases || [])] }));
+  for (const c of customBrands || []) {
+    if (!c || (!c.id && !c.name)) continue;
+    const matchIdx = merged.findIndex((b) => b.id === c.id || isSameBrand(b, c));
+    if (matchIdx >= 0) {
+      const target = merged[matchIdx];
+      // Only allow confirmed/fed edits to overwrite a built-in profile's core fields;
+      // an unconfirmed auto-brand sighting (e.g. "Devi & co") just adds its alias.
+      const isConfirmedEdit = Boolean(c.fed || c.ready === 'fed');
+      const combinedAliases = [...new Set([
+        target.name,
+        c.name,
+        ...(target.aliases || []),
+        ...(c.aliases || []),
+      ].filter((alias) => alias && String(alias).trim()))];
+      merged[matchIdx] = isConfirmedEdit
+        ? {
+            ...target,
+            ...c,
+            id: target.id,
+            name: c.name || target.name,
+            aliases: combinedAliases,
+            cat: c.cat || target.cat,
+            loc: c.loc || target.loc,
+            kw: Array.isArray(c.kw) && c.kw.length ? c.kw : target.kw,
+            footer: Array.isArray(c.footer) && c.footer.length ? c.footer : target.footer,
+          }
+        : {
+            ...target,
+            aliases: combinedAliases,
+          };
+    } else {
+      merged.push({ ...c, aliases: [...(c.aliases || [])] });
+    }
+  }
+  return merged;
+}
+
 export function loadBrands() {
-  if (!cache) cache = JSON.parse(fs.readFileSync(COMPACT_PATH, 'utf8'));
+  if (!cache) {
+    const base = JSON.parse(fs.readFileSync(COMPACT_PATH, 'utf8')).brands;
+    cache = { brands: mergeBrandLists(base, loadCustom()), _customMtime: 0 };
+  }
   // Custom/auto-onboarded brands merge in — matcher sees them like natives.
   // Reloaded per call would cost disk IO; refresh when custom file changes.
   try {
     const st = fs.statSync(CUSTOM_PATH);
     if (!cache._customMtime || cache._customMtime < st.mtimeMs) {
-      cache = { brands: [...JSON.parse(fs.readFileSync(COMPACT_PATH, 'utf8')).brands, ...loadCustom()], _customMtime: st.mtimeMs };
+      const base = JSON.parse(fs.readFileSync(COMPACT_PATH, 'utf8')).brands;
+      cache = { brands: mergeBrandLists(base, loadCustom()), _customMtime: st.mtimeMs };
     }
   } catch {}
   return cache.brands;
@@ -126,7 +199,7 @@ export function fullPack(brand, { groupWide = false } = {}) {
     (cd.cta_options || brand.cta || []).length ? `CTA pick one (reword, don't copy): ${(cd.cta_options || brand.cta).join(' / ')}` : null,
     full.mandatory_copy?.length ? `Must include word-for-word: ${full.mandatory_copy.join('; ')}` : null,
     full.contacts?.phone?.length ? `Phone: ${full.contacts.phone.join(' / ')}` : null,
-    full.contacts?.address ? `Address: ${full.contacts.address}` : null,
+    full.contacts?.address ? `Address (always use full address verbatim, never shorten): ${full.contacts.address}` : null,
     full.contacts?.website ? `Website: ${full.contacts.website}` : null,
     full.contacts?.email ? `Email: ${full.contacts.email}` : null,
     full.footer_lines?.length ? `Footer (append exactly):\n${full.footer_lines.join('\n')}` : 'Footer: 💫 Managed by: @famebrosstudio',
@@ -179,22 +252,52 @@ function loadDeepAll() {
   if (!dirty) return deepCache;
   deepCache = {};
   deepCacheFiles = {};
-  for (const f of files) {
+  // Sort so built-in <id>.json files load first and auto-<id>.json user edits
+  // merge on top instead of being overwritten alphabetically.
+  const orderedFiles = [...files].sort((a, b) => {
+    const aAuto = a.startsWith('auto-') ? 1 : 0;
+    const bAuto = b.startsWith('auto-') ? 1 : 0;
+    return aAuto - bAuto || a.localeCompare(b);
+  });
+  for (const f of orderedFiles) {
     try {
       deepCacheFiles[f] = fs.statSync(path.join(DEEP_DIR, f)).mtimeMs;
       const d = JSON.parse(fs.readFileSync(path.join(DEEP_DIR, f), 'utf8'));
-      const id = d.brand_id || f.replace(/\.json$/, '');
-      deepCache[id] = d;
-      // Alias keys: file brand_ids don't always match the compact index
-      // (reshine_skin_clinic vs reshine_clinic), so also file by name slug.
-      if (d.brand_name) deepCache[`name:${slugify(d.brand_name)}`] = d;
-      // Explicit aliases are safe lookup keys too. Keep these separate from
-      // the fuzzy fallback so an abbreviated compact name can point at its
-      // one confirmed detailed profile (for example SK Furniture -> SK
-      // Furniture Market) without matching another business by category.
-      for (const alias of d.aliases || []) {
+      const id = d.brand_id || f.replace(/^auto-/, '').replace(/\.json$/, '');
+      const prev = deepCache[id];
+      const cleanAutoSample = d.sample_caption === '[object Object]' ? undefined : d.sample_caption;
+      const prevFooterLines = prev ? deepFooter(prev) : [];
+      const autoLines = d.fixed_footer?.lines || [];
+      const isAccidentalTwoLineStub = !d.fixed_footer?.user_edited
+        && prevFooterLines.length > 2
+        && autoLines.length === 2
+        && /^📍\s+\S+/.test(String(autoLines[0] || '').trim())
+        && String(autoLines[0] || '').trim().length < 28
+        && /managed by/i.test(String(autoLines[1] || ''));
+      const mergedDeep = prev && f.startsWith('auto-')
+        ? {
+            ...prev,
+            ...d,
+            brand_id: id,
+            brand_name: d.brand_name || prev.brand_name,
+            aliases: [...new Set([...(prev.aliases || []), ...(d.aliases || []), prev.brand_name, d.brand_name].filter(Boolean))],
+            business: { ...(prev.business || {}), ...(d.business || {}) },
+            contact: { ...(prev.contact || {}), ...(d.contact || {}) },
+            social_media: { ...(prev.social_media || {}), ...(d.social_media || {}) },
+            fixed_footer: autoLines.length && !isAccidentalTwoLineStub ? { ...(prev.fixed_footer || {}), ...d.fixed_footer } : prev.fixed_footer,
+            seo_keyword_bank: Array.isArray(d.seo_keyword_bank) && d.seo_keyword_bank.length ? d.seo_keyword_bank : prev.seo_keyword_bank,
+            suggested_hashtag_bank: d.suggested_hashtag_bank || prev.suggested_hashtag_bank,
+            sample_caption: cleanAutoSample ?? prev.sample_caption,
+          }
+        : {
+            ...d,
+            ...(cleanAutoSample === undefined && d.sample_caption === '[object Object]' ? { sample_caption: null } : {}),
+          };
+      deepCache[id] = mergedDeep;
+      if (mergedDeep.brand_name) deepCache[`name:${slugify(mergedDeep.brand_name)}`] = mergedDeep;
+      for (const alias of mergedDeep.aliases || []) {
         const key = `name:${slugify(alias)}`;
-        if (!deepCache[key]) deepCache[key] = d;
+        if (!deepCache[key]) deepCache[key] = mergedDeep;
       }
     } catch {}
   }
@@ -313,15 +416,34 @@ export function deepFooter(deep, { groupWide = false } = {}) {
 }
 
 export function deepPhone(deep) {
-  return deep?.contact?.phone_display || deep?.contact?.primary_phone_display || deep?.contact?.customer_care_display || '';
+  const raw = deep?.contact?.phone_display
+    || deep?.contact?.primary_phone_display
+    || deep?.contact?.customer_care_display
+    || deep?.contact?.phone
+    || deep?.contact?.phones
+    || deep?.contact?.booking_phone
+    || deep?.contact?.whatsapp
+    || '';
+  if (Array.isArray(raw)) return raw.map((v) => String(v || '').trim()).filter(Boolean).join(' / ');
+  return typeof raw === 'string' ? raw.trim() : '';
 }
 
 export function deepAddress(deep) {
   const address = deep?.contact?.full_address
     || deep?.contact?.full_address_preferred
     || deep?.contact?.address_full
-    || deep?.contact?.address;
-  return Array.isArray(address) ? address.join('\n') : (address || '');
+    || deep?.contact?.address
+    || deep?.business?.location?.full_address
+    || deep?.business?.location?.address
+    || deep?.business?.location?.exact_address
+    || deep?.business?.location?.stores_from_user_caption
+    || deep?.business?.address;
+  return Array.isArray(address) ? address.filter(Boolean).join('\n') : (typeof address === 'string' ? address.trim() : '');
+}
+
+export function deepWebsite(deep) {
+  const site = deep?.contact?.website || deep?.business?.website || '';
+  return typeof site === 'string' ? site.trim() : '';
 }
 // --- shared house style ----------------------------------------------------
 // The floor that applies to every brand, so output quality does not depend on
@@ -468,14 +590,16 @@ export function deepPack(deep, brand, { groupWide = false } = {}) {
   // collect every array except meta keys; campaign-only tags stay out of the
   // default bank and are surfaced as a conditional note instead.
   const SKIP_TAG_KEYS = new Set(['rule', 'conditional', 'campaign_only_when_active']);
-  const tags = deep.suggested_hashtag_bank
-    ? Object.entries(deep.suggested_hashtag_bank)
-        .filter(([k, v]) => !SKIP_TAG_KEYS.has(k) && Array.isArray(v))
-        .flatMap(([, v]) => v)
-        .filter((s) => typeof s === 'string' && s.trim())
-        .filter((v, i, a) => a.indexOf(v) === i)
-        .slice(0, 8)
-    : [];
+  const tags = Array.isArray(deep.suggested_hashtag_bank)
+    ? deep.suggested_hashtag_bank.filter((s) => typeof s === 'string' && s.trim()).slice(0, 8)
+    : deep.suggested_hashtag_bank && typeof deep.suggested_hashtag_bank === 'object'
+      ? Object.entries(deep.suggested_hashtag_bank)
+          .filter(([k, v]) => !SKIP_TAG_KEYS.has(k) && Array.isArray(v))
+          .flatMap(([, v]) => v)
+          .filter((s) => typeof s === 'string' && s.trim())
+          .filter((v, i, a) => a.indexOf(v) === i)
+          .slice(0, 8)
+      : [];
   const campaignTags = Array.isArray(deep.suggested_hashtag_bank?.campaign_only_when_active)
     ? deep.suggested_hashtag_bank.campaign_only_when_active.filter((s) => typeof s === 'string' && s.trim())
     : [];
@@ -502,7 +626,9 @@ export function deepPack(deep, brand, { groupWide = false } = {}) {
   const ppi = ppiRows.filter(([k]) => !isIntake(k)).slice(0, 12).map(([, s]) => s);
   const ppiIntake = ppiRows.filter(([k]) => isIntake(k)).slice(0, 6).map(([, s]) => s);
   const samples = [
-    deep.sample_caption?.text ? fmt(deep.sample_caption, true) : null,
+    typeof deep.sample_caption === 'string' && deep.sample_caption.trim() && deep.sample_caption.trim() !== '[object Object]'
+      ? deep.sample_caption.trim()
+      : (deep.sample_caption?.text || deep.sample_caption?.body ? fmt(deep.sample_caption, true) : null),
     deep.sample_captions ? fmt(deep.sample_captions, true) : null,
   ].filter(Boolean);
   const latestUpdate = deep.latest_user_dataset_update;
@@ -532,7 +658,7 @@ export function deepPack(deep, brand, { groupWide = false } = {}) {
   // SEO bracket volume is a product-wide preference for all saved brands;
   // override older per-profile 5–8 phrase guidance in the prompt pack.
   const captionFormat = deep.caption_format && typeof deep.caption_format === 'object'
-    ? { ...deep.caption_format, seo_keyword_count: '15 to 17 relevant phrases', seo_format: 'One square-bracketed list of 15 to 17 comma-separated relevant phrases' }
+    ? { ...deep.caption_format, seo_keyword_count: 'up to 10 relevant phrases', seo_format: 'One square-bracketed list of up to 10 comma-separated relevant phrases' }
     : null;
 
   // Priority tiers. Tier 0 is mandatory and is never dropped: without the
@@ -546,7 +672,8 @@ export function deepPack(deep, brand, { groupWide = false } = {}) {
     ...T(0, deepFooter(deep, { groupWide }).length ? `Footer (append exactly):\n${deepFooter(deep, { groupWide }).join('\n')}` : null),
     ...T(0, cap(fmt(deep.business, true), 700)),
     ...T(0, deepPhone(deep) ? `Phone: ${deepPhone(deep)}` : null),
-    ...T(0, deepAddress(deep) ? `Address: ${deepAddress(deep)}` : null),
+    ...T(0, deepAddress(deep) ? `Address (always use full address verbatim, never shorten): ${deepAddress(deep)}` : null),
+    ...T(0, deepWebsite(deep) ? `Website: ${deepWebsite(deep)}` : null),
 
     ...T(1, unconfirmed ? `TRUST: ${deep.knowledge_scope} Treat unconfirmed items as unknown, never as fact.` : null),
     ...T(1, typeof deep.sources?.source_rule === 'string' ? `SOURCING: ${deep.sources.source_rule}` : null),
@@ -617,16 +744,45 @@ const norm = (s) =>
     .replace(/\s+/g, ' ')
     .trim();
 
+function pluralNameKey(value) {
+  const words = canonicalBrandKey(value).split(' ').filter(Boolean);
+  if (words.length < 2) return null;
+  let pluralWords = 0;
+  const key = words.map((word) => {
+    // Only soften a clear trailing-s plural on multiword names. Avoid
+    // singularizing words such as "glass", "Paris", or one-word brands.
+    if (word.length > 4 && word.endsWith('s') && !/(ss|us|is)$/.test(word)) {
+      pluralWords++;
+      return word.slice(0, -1);
+    }
+    return word;
+  }).join(' ');
+  return { key, pluralWords };
+}
+
 // Score a query against one brand. Cheap local fuzzy match — costs 0 tokens.
 function scoreBrand(b, q) {
   const query = norm(q);
+  const canonQuery = canonicalBrandKey(q);
   if (!query) return 0;
-  const names = [b.name, b.id.replace(/_/g, ' '), ...(b.aliases || []), b.ig || ''].map(norm);
-  for (const n of names) {
+  const rawNames = [b.name, b.id.replace(/_/g, ' '), ...(b.aliases || []), b.ig || ''];
+  const names = rawNames.map(norm);
+  const canonNames = rawNames.map(canonicalBrandKey);
+  for (let i = 0; i < names.length; i++) {
+    const n = names[i];
+    const cn = canonNames[i];
     if (!n) continue;
-    if (query === n) return 1000;
-    if (query.includes(n) && n.length > 3) return 500 + n.length;
-    if (n.includes(query) && query.length > 3) return 400 + query.length;
+    if (query === n || (canonQuery && canonQuery === cn)) return 1000;
+    const queryPlural = pluralNameKey(q);
+    const namePlural = pluralNameKey(rawNames[i]);
+    if (queryPlural && namePlural && queryPlural.key === namePlural.key
+      && queryPlural.pluralWords + namePlural.pluralWords > 0) return 950;
+    if ((query.includes(n) && n.length > 3) || (canonQuery && cn && canonQuery.includes(cn) && cn.length > 3)) {
+      return 500 + Math.max(n.length, cn.length);
+    }
+    if ((n.includes(query) && query.length > 3) || (canonQuery && cn && cn.includes(canonQuery) && canonQuery.length > 3)) {
+      return 400 + Math.max(query.length, canonQuery.length);
+    }
   }
   // token overlap fallback
   const qt = new Set(query.split(' ').filter((t) => t.length > 2));
@@ -651,7 +807,7 @@ export function resolveBrand(query, minScore = 20) {
       bestScore = s;
       best = b;
       tied = false;
-    } else if (s > 0 && s === bestScore) {
+    } else if (s > 0 && s === bestScore && !isSameBrand(best, b)) {
       tied = true;
     }
   }
@@ -704,12 +860,14 @@ export function brandPack(brand) {
 // Rich briefs get a structured breakdown the writer must honor; thin/nonsense
 // briefs are flagged WEAK so the model answers directly instead of forcing
 // structure onto garbage.
-const OFFER_RE = /(\d+\s*%|\boff\b|offer|discount|deal|free|gold|gift|first\s+\d+|only\s+\d+|launch|opening|new\s+(shop|store|branch|collection)|sale|combo|valid|expire|hurry|limited)/i;
+const OFFER_RE = /\b(\d+\s*%|off|offer|discount|deal|free|gift|first\s+\d+|only\s+\d+|launch|opening|new\s+(?:shop|store|branch|collection)|sale|combo|valid|expire|hurry|limited)\b/i;
 const WHEN_RE = /(before\s+\d+[a-z]*|after\s+\d+[a-z]*|till\s+[a-z0-9 ]+|valid[^.,;]*|first\s+\d+[^.,;]*|only\s+\d+[^.,;]*|ends[^.,;]*|today|tomorrow|this\s+week|this\s+month|\d+\s*(am|pm))/i;
 const FUNNY_RE = /(funny|comedy|comic|meme|skit|prank|bloopers|laugh|relatable|sarcasm)/i;
 const REVIEW_RE = /(review|feedback|testimonial|rating|customer\s+said|client\s+said|google\s+review)/i;
 const INFO_RE = /(tips?|guide|how\s+to|benefits?|why\s+|explained|awareness|myths?|facts?|did\s+you\s+know)/i;
 const SHOW_RE = /(transformation|makeover|reveal|before\s*(and|\/|-) *after|new\s+look|result|showcase|walkthrough|tour|photoshoot)/i;
+
+const OFFER_GLOBAL_RE = /\b(offer|discount|sale|flat\s*\d+%|\d+%\s*off|buy\s*\d|free|bogo|deal|limited|festive|diwali|eid|navratri|wedding|bridal\s*package)\b/gi;
 
 export function parseBrief(brief, brand) {
   const b = String(brief || '');
@@ -718,9 +876,10 @@ export function parseBrief(brief, brand) {
   let motive = 'general post';
   let type = 'standard: warm hook + detail + concrete CTA';
   if (OFFER_RE.test(b)) {
-    const all = b.match(new RegExp(OFFER_RE.source, 'gi')) || [];
-    const best = all.find((x) => /\d/.test(x)) || all[0];
-    motive = `OFFER — ${best.trim()}`;
+    const all = b.match(OFFER_GLOBAL_RE) || [];
+    const fallbackHit = b.match(OFFER_RE)?.[0] || 'offer';
+    const best = String(all.find((x) => /\d/.test(x)) || all[0] || fallbackHit).trim();
+    motive = `OFFER — ${best || 'offer'}`;
     type = 'HYPE/OFFER: bold excited hook, exact terms, urgency, tag-a-friend CTA';
   } else if (FUNNY_RE.test(b)) {
     motive = 'entertainment';
@@ -893,4 +1052,586 @@ export function ensureAutoBrand({ brandParam, brief, assetHint }) {
   // learning memory counts it too
   try { learnBrand(slug, { assetHint: assetHint || topic }); } catch {}
   return { brand: { ...entry, kw: auto.seo_keyword_bank?.length ? auto.seo_keyword_bank : entry.kw }, isNew: entry.count <= 1, auto };
+}
+
+function extractLabeledField(text, labels) {
+  for (const label of labels) {
+    const re = new RegExp(`^\\s*(?:[-*]\\s*)?(?:\\*\\*)?${label}(?:\\*\\*)?\\s*[:\\-]\\s*(.+)$`, 'im');
+    const match = String(text || '').match(re);
+    if (match?.[1]) return match[1].replace(/\*\*/g, '').trim();
+  }
+  return '';
+}
+
+function extractLabeledBlock(text, label, maxLines = 8) {
+  const lines = String(text || '').split(/\r?\n/);
+  const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const header = new RegExp(`^\\s*(?:[-*]\\s*)?(?:\\*\\*)?${escaped}(?:\\*\\*)?\\s*:\\s*(.*)$`, 'i');
+  const start = lines.findIndex((line) => header.test(line));
+  if (start < 0) return [];
+  const first = lines[start].match(header)?.[1] || '';
+  const values = first ? [first] : [];
+  for (const line of lines.slice(start + 1)) {
+    if (/^\s*(?:[-*]\s*)?(?:\*\*)?[A-Za-z][^:\n]{0,70}(?:\*\*)?\s*:\s*/.test(line)) break;
+    const value = line.replace(/^\s*(?:[-*•]\s*)/, '').replace(/\*\*/g, '').trim();
+    if (!value) continue;
+    values.push(value);
+    if (values.length >= maxLines) break;
+  }
+  return [...new Set(values.map((value) => value.slice(0, 240).trim()).filter((value) => (
+    value && !/\[(?:confirmed address|confirmed phone|keyword \d+|not confirmed)\]/i.test(value)
+      && !/^(?:not confirmed|unknown|n\/a)$/i.test(value)
+  )))];
+}
+
+function extractAllPhonesRaw(text) {
+  const found = [];
+  const seen = new Set();
+  const re = /(?:\+91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}/g;
+  let m;
+  while ((m = re.exec(String(text || '')))) {
+    const digits = m[0].replace(/\D/g, '').slice(-10);
+    if (digits.length === 10 && !seen.has(digits)) {
+      seen.add(digits);
+      found.push(digits);
+    }
+    if (found.length >= 4) break;
+  }
+  return found;
+}
+
+export function feedBrand({ brandName = '', rawText = '' } = {}) {
+  const raw = String(rawText || '').trim();
+  const explicitName = String(brandName || '').trim();
+  const labeledName = extractLabeledField(raw, ['Brand Name', 'Business Name', 'Client Name', 'Store Name', 'Name']);
+  const firstCleanLine = raw
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^[#*\-\s]+/, '').trim())
+    .find((line) => line.length >= 2 && line.length <= 64 && !/:/.test(line) && !/^@/.test(line) && !/^[a-z0-9._]{3,40}$/.test(line)) || '';
+  const matchedExisting = !explicitName && !labeledName ? resolveBrand(raw) : null;
+  const inferredName = labeledName || matchedExisting?.name || firstCleanLine || '';
+  const name = (explicitName || inferredName).replace(/^@+/, '').slice(0, 80).trim();
+  if (!name || name.length < 2) throw new Error('Enter a brand name or paste brand details containing the brand name.');
+  if (!raw && !explicitName) throw new Error('Paste the brand details before saving.');
+
+  const slug = slugify(name);
+  const custom = loadCustom();
+  const existingIdx = custom.findIndex((c) => c.id === slug || norm(c.name) === norm(name));
+
+  const category = extractLabeledField(raw, ['Category', 'Niche', 'Industry', 'Business Type']) || 'Local Brand';
+  const location = extractLabeledField(raw, ['Location', 'City', 'Area', 'Address', 'Showroom Address', 'Branches']) || '';
+  const address = extractLabeledField(raw, ['Address', 'Showroom Address', 'Full Address', 'Branches']) || location;
+  const language = extractLabeledField(raw, ['Language', 'Caption Language', 'Preferred Language']) || '';
+  const tone = extractLabeledField(raw, ['Tone', 'Brand Voice', 'Voice']) || 'Warm, authentic, clear, engaging';
+  const productsServices = extractLabeledField(raw, [
+    'Products / Services & USP', 'Products and Services & USP', 'Products / Services',
+    'Products & Services', 'Products and Services', 'Products', 'Services', 'USP',
+  ]);
+  const targetAudience = extractLabeledField(raw, ['Target Audience', 'Audience']);
+  const strictRules = extractLabeledBlock(raw, "Strict Rules / Do's & Don'ts");
+  const approvedFooter = extractLabeledBlock(raw, 'Approved Footer');
+  const igField = extractLabeledField(raw, ['Instagram', 'Instagram Handle', 'IG']);
+  const igHandleMatch = (igField || raw).match(/@[A-Za-z0-9._]{2,30}/);
+  const ig = igHandleMatch ? igHandleMatch[0] : (igField || null);
+  const aliasesRaw = extractLabeledField(raw, ['Aliases', 'Also Known As', 'Short Names']);
+  const aliases = aliasesRaw
+    ? aliasesRaw.split(/[,|]/).map((s) => s.trim()).filter((s) => s && norm(s) !== norm(name)).slice(0, 10)
+    : [];
+  if (ig && !aliases.includes(ig)) aliases.push(ig);
+
+  const phones = extractAllPhonesRaw(raw);
+  const phoneLine = phones.length ? `📞 ${phones.join(' / ')}` : '';
+  const footer = approvedFooter.length
+    ? approvedFooter
+    : [
+      ...(address ? [`📍 ${address}`] : []),
+      ...(phoneLine ? [phoneLine] : []),
+      '💫 Managed by: @famebrosstudio',
+    ];
+  if (!footer.some((line) => /managed by\s*:/i.test(line))) footer.push('💫 Managed by: @famebrosstudio');
+
+  const kwField = extractLabeledField(raw, ['SEO Keywords', 'Keywords', 'Search Phrases']);
+  const bracketMatch = raw.match(/\[([^\[\]\n]{8,300})\]/);
+  const kwSource = kwField || bracketMatch?.[1] || '';
+  const kw = [...new Set([
+    name,
+    ...kwSource.split(',').map((s) => s.trim()).filter(Boolean),
+  ])].slice(0, 12);
+
+  const hashtags = [...new Set((raw.match(/#[\p{L}\p{N}_]{2,40}/gu) || []).map((t) => t.replace(/^#/, '')))].slice(0, 8);
+  const nowIso = new Date().toISOString();
+
+  const entry = {
+    id: slug,
+    name,
+    aliases,
+    cat: category,
+    loc: location,
+    genres: [],
+    tone,
+    lang: language,
+    cta: [],
+    avoid: [],
+    kw,
+    footer,
+    mandatory: [],
+    ex: '',
+    ig,
+    ready: 'fed',
+    auto: false,
+    fed: true,
+    updatedAt: nowIso,
+    rawPreview: raw.slice(0, 400),
+  };
+
+  if (existingIdx >= 0) custom[existingIdx] = { ...custom[existingIdx], ...entry };
+  else custom.push(entry);
+  saveCustom(custom);
+  cache = null;
+
+  const autoPath = path.join(DEEP_DIR, `auto-${slug}.json`);
+  const deep = {
+    schema_version: 'fed-1',
+    brand_id: slug,
+    brand_name: name,
+    aliases,
+    knowledge_scope: `Team-fed brand profile for ${name}. Use all verified details below.`,
+    business: {
+      category,
+      location_area: location,
+      full_address: address || null,
+      products_services_and_usp: productsServices || null,
+      target_audience: targetAudience || null,
+    },
+    contact: {
+      phone_display: phones.join(' / ') || null,
+      phones,
+      full_address: address || null,
+    },
+    social_media: {
+      instagram_handle: ig,
+    },
+    master_brand_instruction: [
+      `Write only for ${name}${location ? ` (${location})` : ''}. Use this Feed It profile to make captions specific to the brand rather than generic.`,
+      language ? `Preferred language: ${language}.` : '',
+      `Tone: ${tone}.`,
+      productsServices ? `Products, services and USP: ${productsServices}` : '',
+      targetAudience ? `Target audience: ${targetAudience}` : '',
+      strictRules.length ? `Strict brand rules:\n${strictRules.map((line) => `- ${line}`).join('\n')}` : '',
+      raw ? `Complete supplied brand dossier:\n${raw.slice(0, 6000)}` : '',
+    ].filter(Boolean).join('\n\n'),
+    established_content_knowledge: {
+      products_services_and_usp: productsServices || null,
+      target_audience: targetAudience || null,
+    },
+    accuracy_rules: strictRules.length ? strictRules : null,
+    fixed_footer: { lines: footer },
+    seo_keyword_bank: kw,
+    suggested_hashtag_bank: { brand: hashtags, location: [], topic: [] },
+    raw_fed_text: raw.slice(0, 8000),
+    confirmed: true,
+    updated_at: nowIso,
+  };
+  fs.mkdirSync(DEEP_DIR, { recursive: true });
+  fs.writeFileSync(autoPath, JSON.stringify(deep, null, 2), 'utf8');
+  deepCache = null;
+
+  return {
+    id: slug,
+    name,
+    category,
+    location,
+    address,
+    phones,
+    ig,
+    language,
+    tone,
+    footer,
+    kw,
+    hashtags,
+    rawText: raw,
+    updatedAt: nowIso,
+  };
+}
+
+export function listFedBrands() {
+  const custom = loadCustom();
+  return custom
+    .filter((entry) => entry.fed || entry.ready === 'fed')
+    .map((entry) => {
+      let deep = null;
+      try {
+        deep = JSON.parse(fs.readFileSync(path.join(DEEP_DIR, `auto-${entry.id}.json`), 'utf8'));
+      } catch {}
+      return {
+        id: entry.id,
+        name: entry.name,
+        category: entry.cat || deep?.business?.category || '',
+        location: entry.loc || deep?.business?.location_area || '',
+        address: deep?.contact?.full_address || deep?.business?.full_address || '',
+        phones: deep?.contact?.phones || [],
+        ig: entry.ig || deep?.social_media?.instagram_handle || null,
+        language: entry.lang || '',
+        tone: entry.tone || '',
+        footer: entry.footer || [],
+        kw: entry.kw || [],
+        hashtags: deep?.suggested_hashtag_bank?.brand || [],
+        rawText: deep?.raw_fed_text || entry.rawPreview || '',
+        updatedAt: entry.updatedAt || deep?.updated_at || null,
+      };
+    })
+    .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+}
+
+export function deleteFedBrand(brandId) {
+  const id = slugify(brandId);
+  const custom = loadCustom();
+  const next = custom.filter((entry) => entry.id !== id);
+  if (next.length === custom.length) return false;
+  saveCustom(next);
+  cache = null;
+  try { fs.rmSync(path.join(DEEP_DIR, `auto-${id}.json`), { force: true }); } catch {}
+  deepCache = null;
+  return true;
+}
+
+export function exportFedBrandsBundle() {
+  const customEntries = loadCustom().filter((entry) => entry.fed || entry.ready === 'fed');
+  const deepFiles = {};
+  for (const entry of customEntries) {
+    const file = `auto-${entry.id}.json`;
+    try {
+      deepFiles[file] = JSON.parse(fs.readFileSync(path.join(DEEP_DIR, file), 'utf8'));
+    } catch {}
+  }
+  return {
+    version: 1,
+    updatedAt: new Date().toISOString(),
+    customEntries,
+    deepFiles,
+  };
+}
+
+export function hydrateFedBrandsBundle(bundle) {
+  if (!bundle || typeof bundle !== 'object') return 0;
+  const incoming = Array.isArray(bundle.customEntries) ? bundle.customEntries : [];
+  if (!incoming.length) return 0;
+  const existing = loadCustom();
+  const nonFed = existing.filter((entry) => !(entry.fed || entry.ready === 'fed'));
+  const merged = [...nonFed];
+  const byId = new Map(merged.map((entry, idx) => [entry.id, idx]));
+  for (const entry of incoming) {
+    if (!entry?.id || !entry?.name) continue;
+    const idx = byId.get(entry.id);
+    if (idx !== undefined) merged[idx] = entry;
+    else {
+      byId.set(entry.id, merged.length);
+      merged.push(entry);
+    }
+  }
+  saveCustom(merged);
+  cache = null;
+  fs.mkdirSync(DEEP_DIR, { recursive: true });
+  const deepFiles = bundle.deepFiles && typeof bundle.deepFiles === 'object' ? bundle.deepFiles : {};
+  for (const [file, content] of Object.entries(deepFiles)) {
+    if (!/^auto-[a-z0-9_-]+\.json$/.test(file) || !content || typeof content !== 'object') continue;
+    fs.writeFileSync(path.join(DEEP_DIR, file), JSON.stringify(content, null, 2), 'utf8');
+  }
+  deepCache = null;
+  return incoming.length;
+}
+
+function extractEditableSampleCaption(deep, full, entry) {
+  const sc = deep?.sample_caption;
+  if (typeof sc === 'string' && sc.trim() && sc.trim() !== '[object Object]') return sc.trim();
+  if (sc && typeof sc === 'object') {
+    const text = sc.full_caption || sc.caption_body || sc.text || sc.body || sc.caption || fmt(sc, true);
+    if (typeof text === 'string' && text.trim()) return text.trim();
+  }
+  if (deep?.sample_captions) {
+    const text = typeof deep.sample_captions === 'string' ? deep.sample_captions : fmt(deep.sample_captions, true);
+    if (typeof text === 'string' && text.trim()) return text.trim();
+  }
+  if (typeof full?.example?.body === 'string' && full.example.body.trim()) return full.example.body.trim();
+  if (typeof entry?.ex === 'string' && entry.ex.trim() && entry.ex.trim() !== '[object Object]') return entry.ex.trim();
+  return '';
+}
+
+function extractEditableHashtags(deep, entry) {
+  const bank = deep?.suggested_hashtag_bank;
+  if (Array.isArray(bank)) return bank.filter((s) => typeof s === 'string' && s.trim());
+  if (bank && typeof bank === 'object') {
+    const skip = new Set(['rule', 'conditional', 'campaign_only_when_active']);
+    const list = Object.entries(bank)
+      .filter(([k, v]) => !skip.has(k) && Array.isArray(v))
+      .flatMap(([, v]) => v)
+      .filter((s) => typeof s === 'string' && s.trim());
+    if (list.length) return [...new Set(list)];
+  }
+  return Array.isArray(entry?.hashtags) ? entry.hashtags.filter(Boolean) : [];
+}
+
+function extractEditablePhones(deep, full) {
+  if (Array.isArray(deep?.contact?.phones) && deep.contact.phones.length) return deep.contact.phones.filter(Boolean).map(String);
+  if (Array.isArray(deep?.contact?.phone) && deep.contact.phone.length) return deep.contact.phone.filter(Boolean).map(String);
+  const display = deepPhone(deep);
+  if (display) return display.split(/[/,\n]+/).map((s) => s.trim()).filter(Boolean);
+  if (Array.isArray(full?.contacts?.phone) && full.contacts.phone.length) return full.contacts.phone.filter(Boolean).map(String);
+  return [];
+}
+
+export function listEditableCaptionBrands() {
+  const all = loadBrands();
+  const byId = new Map();
+  for (const b of all) {
+    if (!b?.id) continue;
+    byId.set(b.id, b);
+  }
+  return [...byId.values()]
+    .map((entry) => {
+      const deep = getDeepForCompact(entry);
+      const full = getFullBrand(entry.id);
+      const rawHashtags = extractEditableHashtags(deep, entry);
+      const phones = extractEditablePhones(deep, full);
+      const resolvedDeepFooter = deep ? deepFooter(deep) : [];
+      const footer = resolvedDeepFooter.length
+        ? resolvedDeepFooter
+        : Array.isArray(full?.footer_lines) && full.footer_lines.length
+          ? full.footer_lines
+          : Array.isArray(entry.footer)
+            ? entry.footer
+            : [];
+      const kw = Array.isArray(deep?.seo_keyword_bank) && deep.seo_keyword_bank.length
+        ? deep.seo_keyword_bank
+        : Array.isArray(full?.keyword_bank) && full.keyword_bank.length
+          ? full.keyword_bank
+          : Array.isArray(entry.kw)
+            ? entry.kw
+            : [];
+      const address = deepAddress(deep) || full?.contacts?.address || '';
+      return {
+        id: entry.id,
+        name: entry.name || deep?.brand_name || entry.id,
+        category: entry.cat || deep?.business?.genre || deep?.business?.category || full?.category || '',
+        location: entry.loc || deep?.business?.location?.area || deep?.business?.location_area || full?.location || '',
+        address,
+        phones,
+        ig: entry.ig || deep?.social_media?.instagram_handle || full?.instagram?.handle || '',
+        tone: entry.tone || (Array.isArray(deep?.writing_direction?.tone) ? deep.writing_direction.tone.join(', ') : (full?.caption_direction?.tone || '')),
+        footer: footer.map(String),
+        hashtags: rawHashtags.map(String),
+        kw: kw.map(String),
+        sampleCaption: extractEditableSampleCaption(deep, full, entry),
+        isFed: Boolean(entry.fed || entry.ready === 'fed'),
+      };
+    })
+    .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+}
+
+export function updateSavedCaptionData(brandId, patch = {}) {
+  const cleanId = String(brandId || '').trim();
+  if (!/^[a-z0-9_-]{1,80}$/i.test(cleanId)) throw new Error('Invalid brand ID.');
+  const existing = listEditableCaptionBrands().find((b) => b.id === cleanId);
+  if (!existing) throw new Error('Brand not found.');
+  const safePatch = patch && typeof patch === 'object' ? patch : {};
+  const clampStr = (v, max) => String(v ?? '').slice(0, max).trim();
+
+  const nextName = clampStr(safePatch.name ?? existing.name, 120) || existing.name;
+  const nextLocation = clampStr(safePatch.location ?? existing.location, 120);
+  const nextAddress = clampStr(safePatch.address ?? existing.address, 1000);
+  const nextIg = clampStr(safePatch.ig ?? existing.ig, 80);
+  const nextTone = clampStr(safePatch.tone ?? existing.tone, 300);
+  const rawNextSample = clampStr(safePatch.sampleCaption ?? existing.sampleCaption, 8000);
+  const nextSample = rawNextSample === '[object Object]' ? existing.sampleCaption : rawNextSample;
+  const nextFooter = Array.isArray(safePatch.footer)
+    ? safePatch.footer.slice(0, 30).map((l) => clampStr(l, 300)).filter(Boolean)
+    : clampStr(safePatch.footer || '', 4000).split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 30);
+  const nextPhones = Array.isArray(safePatch.phones)
+    ? safePatch.phones.slice(0, 10).map((p) => clampStr(p, 40)).filter(Boolean)
+    : clampStr(safePatch.phones || '', 500).split(/[,/\n]+/).map((p) => p.trim()).filter(Boolean).slice(0, 10);
+  const nextHashtags = Array.isArray(safePatch.hashtags)
+    ? safePatch.hashtags.slice(0, 30).map((h) => clampStr(h, 60)).filter(Boolean).map((h) => (h.startsWith('#') ? h : `#${h}`))
+    : clampStr(safePatch.hashtags || '', 1000).split(/[\s,]+/).map((h) => h.trim()).filter(Boolean).slice(0, 30).map((h) => (h.startsWith('#') ? h : `#${h}`));
+  const nextKw = Array.isArray(safePatch.kw)
+    ? safePatch.kw.slice(0, 40).map((k) => clampStr(k, 100)).filter(Boolean)
+    : clampStr(safePatch.kw || '', 2000).replace(/^\[|\]$/g, '').split(/[,\n]+/).map((k) => k.trim()).filter(Boolean).slice(0, 40);
+  const phoneDisplay = nextPhones.length ? nextPhones.join(' / ') : null;
+
+  // 1. Update built-in deep profile if it exists on disk (with strict path containment)
+  const resolvedDeepDir = path.resolve(DEEP_DIR);
+  const builtInDeepPath = path.resolve(resolvedDeepDir, `${cleanId}.json`);
+  if (!builtInDeepPath.startsWith(resolvedDeepDir + path.sep)) throw new Error('Invalid brand path.');
+  if (fs.existsSync(builtInDeepPath)) {
+    try {
+      const deep = JSON.parse(fs.readFileSync(builtInDeepPath, 'utf8'));
+      deep.brand_name = nextName;
+      deep.contact = {
+        ...(deep.contact || {}),
+        phone_display: phoneDisplay,
+        primary_phone_display: nextPhones[0] || null,
+        phone: nextPhones,
+        phones: nextPhones,
+        address: nextAddress || deep.contact?.address || null,
+        full_address: nextAddress || deep.contact?.full_address || null,
+      };
+      deep.social_media = { ...(deep.social_media || {}), instagram_handle: nextIg || null };
+      deep.fixed_footer = {
+        ...(deep.fixed_footer || {}),
+        lines: nextFooter,
+        full_lines: nextFooter,
+        user_edited: true,
+        status: 'confirmed',
+      };
+      deep.suggested_hashtag_bank = { brand: nextHashtags };
+      deep.seo_keyword_bank = nextKw;
+      deep.sample_caption = nextSample ? { text: nextSample } : null;
+      if (nextTone) deep.writing_direction = { ...(deep.writing_direction || {}), tone: nextTone.split(',').map((t) => t.trim()).filter(Boolean) };
+      fs.writeFileSync(builtInDeepPath, `${JSON.stringify(deep, null, 2)}\n`, 'utf8');
+    } catch {}
+  }
+
+  // 2. Also persist an override in custom.brands.json + auto-<id>.json so cloud sync preserves edits
+  const nowIso = new Date().toISOString();
+  const custom = loadCustom();
+  const compactEntry = {
+    id: cleanId,
+    name: nextName,
+    aliases: [...new Set([existing.name, nextName].filter(Boolean))],
+    cat: existing.category || 'Brand',
+    loc: nextLocation,
+    genres: [existing.category || 'Brand'],
+    tone: nextTone,
+    lang: '',
+    cta: [],
+    avoid: [],
+    kw: nextKw,
+    footer: nextFooter,
+    mandatory: [],
+    ex: nextSample,
+    ig: nextIg || null,
+    ready: 'fed',
+    fed: true,
+    updatedAt: nowIso,
+  };
+  const idx = custom.findIndex((c) => c.id === cleanId);
+  if (idx >= 0) custom[idx] = { ...custom[idx], ...compactEntry };
+  else custom.push(compactEntry);
+  saveCustom(custom);
+
+  fs.mkdirSync(DEEP_DIR, { recursive: true });
+  const autoPath = path.join(DEEP_DIR, `auto-${cleanId}.json`);
+  let autoDeep = {};
+  try { autoDeep = JSON.parse(fs.readFileSync(autoPath, 'utf8')); } catch {}
+  autoDeep = {
+    ...autoDeep,
+    schema_version: '1.0',
+    brand_id: cleanId,
+    brand_name: nextName,
+    business: { ...(autoDeep.business || {}), category: existing.category || '', location_area: nextLocation, full_address: nextAddress },
+    contact: {
+      ...(autoDeep.contact || {}),
+      phone_display: phoneDisplay,
+      primary_phone_display: nextPhones[0] || null,
+      phone: nextPhones,
+      phones: nextPhones,
+      address: nextAddress,
+      full_address: nextAddress,
+    },
+    social_media: { ...(autoDeep.social_media || {}), instagram_handle: nextIg || null },
+    fixed_footer: { lines: nextFooter, full_lines: nextFooter, user_edited: true, status: 'confirmed' },
+    suggested_hashtag_bank: { brand: nextHashtags },
+    seo_keyword_bank: nextKw,
+    sample_caption: nextSample ? { text: nextSample } : null,
+    ...(nextTone ? { writing_direction: { ...(autoDeep.writing_direction || {}), tone: nextTone.split(',').map((t) => t.trim()).filter(Boolean) } } : {}),
+    updated_at: nowIso,
+  };
+  fs.writeFileSync(autoPath, `${JSON.stringify(autoDeep, null, 2)}\n`, 'utf8');
+
+  cache = null;
+  deepCache = null;
+  return listEditableCaptionBrands().find((b) => b.id === cleanId);
+}
+
+const COVER_RAG_PATH = path.join(here, 'cover-rag.json');
+let coverRagCache = null;
+let coverRagMtime = 0;
+
+function loadCoverRag() {
+  try {
+    const mtime = fs.statSync(COVER_RAG_PATH).mtimeMs;
+    if (!coverRagCache || coverRagMtime < mtime) {
+      coverRagCache = JSON.parse(fs.readFileSync(COVER_RAG_PATH, 'utf8'));
+      coverRagMtime = mtime;
+    }
+    return coverRagCache;
+  } catch {
+    return coverRagCache || { universal_rules: [], archetypes: {}, brand_overrides: {} };
+  }
+}
+
+export function getBrandCoverGuidance(brandOrId, { brief = '', transcript = '' } = {}) {
+  const rag = loadCoverRag();
+  const brand = typeof brandOrId === 'string'
+    ? (getBrandById(brandOrId) || { id: brandOrId, name: brandOrId })
+    : (brandOrId || null);
+  const brandId = brand?.id || brand?.brand_id || '';
+  const deep = brand ? (getDeepForCompact(brand) || getDeepBrand(brandId)) : null;
+  const full = brandId ? getFullBrand(brandId) : null;
+  const override = brandId ? rag.brand_overrides?.[brandId] : null;
+
+  let archetypeKey = override?.archetype || '';
+  if (!archetypeKey) {
+    const hay = [
+      brand?.name,
+      brand?.cat,
+      full?.category,
+      deep?.business?.category,
+      deep?.business?.genre,
+      deep?.business?.industry,
+    ].filter((v) => typeof v === 'string' && v.trim()).join(' ').toLowerCase();
+
+    let bestScore = 0;
+    for (const [key, spec] of Object.entries(rag.archetypes || {})) {
+      const kws = Array.isArray(spec.match_keywords) ? spec.match_keywords : [];
+      const score = kws.reduce((sum, kw) => (hay.includes(String(kw).toLowerCase()) ? sum + kw.length : sum), 0);
+      if (score > bestScore) {
+        bestScore = score;
+        archetypeKey = key;
+      }
+    }
+  }
+
+  const archetype = (archetypeKey && rag.archetypes?.[archetypeKey]) || null;
+  const universalRules = Array.isArray(rag.universal_rules) ? rag.universal_rules : [];
+  const visualGuidance = deep?.visual_and_asset_guidance
+    ? Object.entries(deep.visual_and_asset_guidance)
+        .filter(([k, v]) => VISUAL_KEEP.test(k) && !isBlank(v))
+        .slice(0, 4)
+        .map(([k, v]) => `${human(k)}: ${fmt(v)}`)
+        .join('; ')
+    : '';
+  const contextText = [brief, transcript].filter((v) => typeof v === 'string' && v.trim()).join(' ').trim();
+
+  const lines = [
+    brand?.name ? `BRAND COVER PROFILE: ${brand.name}${archetypeKey ? ` (${archetypeKey.replace(/_/g, ' ')})` : ''}` : null,
+    archetype?.cover_style ? `Style goal: ${archetype.cover_style}` : null,
+    override?.grid_notes ? `Brand grid reference: ${override.grid_notes}` : null,
+    archetype?.priority_signals?.length ? `Prefer frames with: ${archetype.priority_signals.join('; ')}` : null,
+    archetype?.avoid?.length ? `Avoid for this brand: ${archetype.avoid.join('; ')}` : null,
+    visualGuidance ? `Brand visual notes: ${visualGuidance}` : null,
+    contextText ? `Post/video topic context: ${contextText.slice(0, 350)}` : null,
+    universalRules.length ? `Universal cover rules: ${universalRules.join(' ')}` : null,
+  ].filter(Boolean);
+
+  return {
+    brandId,
+    archetype: archetypeKey || 'general',
+    universalRules,
+    coverStyle: archetype?.cover_style || '',
+    prioritySignals: archetype?.priority_signals || [],
+    avoid: archetype?.avoid || [],
+    gridNotes: override?.grid_notes || '',
+    visualGuidance,
+    promptText: lines.join('\n'),
+  };
 }

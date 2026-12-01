@@ -1,0 +1,70 @@
+.border-glow-card {
+  --edge-proximity: 0;
+  --cursor-x: 50%;
+  --cursor-y: 50%;
+  --edge-sensitivity: 20;
+  --border-radius: 0px;
+  --glow-padding: 22px;
+
+  position: relative;
+  border-radius: 0 !important;
+  isolation: isolate;
+  display: block;
+  border: 0 !important;
+  background: transparent !important;
+  overflow: visible;
+  box-shadow: none !important;
+}
+
+.border-glow-card::before,
+.border-glow-card::after {
+  display: none !important;
+  content: none !important;
+}
+
+/* Edge-only cursor-tracked border glow (no interior torch fill) */
+.border-glow-card > .edge-light {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  border-radius: 14px;
+  background: transparent;
+  opacity: clamp(0, calc(var(--edge-proximity) / 100), 1);
+  transition: opacity 160ms ease-out;
+}
+
+.border-glow-card.ws-btn-glow > .edge-light,
+.border-glow-card.ws-btn-glow > .edge-light::before {
+  border-radius: 10px;
+}
+
+.border-glow-card > .edge-light::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+  padding: 1.25px;
+  background: radial-gradient(
+    180px circle at var(--cursor-x, 50%) var(--cursor-y, 50%),
+    var(--go, #3b82f6) 0%,
+    color-mix(in srgb, var(--go, #3b82f6) 40%, transparent) 45%,
+    transparent 100%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+.border-glow-inner {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: visible !important;
+  z-index: 1;
+}

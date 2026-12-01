@@ -22,6 +22,7 @@ export function apiRequestUrl(path) {
 // Keeps current behaviour identical when the API is unreachable.
 let brandsCache = null;
 let brandsCacheTime = 0;
+let brandsInFlight = null;
 const BRAND_CACHE_MS = 5 * 60 * 1000;
 
 export async function fetchBrands(token) {
@@ -29,17 +30,26 @@ export async function fetchBrands(token) {
     const now = Date.now();
     if (brandsCache && (now - brandsCacheTime) < BRAND_CACHE_MS) return brandsCache;
     if (!apiUrl || !token) return ACTIVE_BRANDS;
-    const res = await fetch(apiRequestUrl('/api/ai/brands'), {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (Array.isArray(data.brands) && data.brands.length) {
-        brandsCache = data.brands;
-        brandsCacheTime = now;
-        return brandsCache;
+    if (brandsInFlight) return brandsInFlight;
+    brandsInFlight = (async () => {
+      try {
+        const res = await fetch(apiRequestUrl('/api/ai/brands'), {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.brands) && data.brands.length) {
+            brandsCache = data.brands;
+            brandsCacheTime = Date.now();
+            return brandsCache;
+          }
+        }
+      } catch {} finally {
+        brandsInFlight = null;
       }
-    }
+      return ACTIVE_BRANDS;
+    })();
+    return brandsInFlight;
   } catch {}
   return ACTIVE_BRANDS;
 }
@@ -507,8 +517,18 @@ export async function api(path, token, options = {}) {
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
       const requestUrl = apiRequestUrl(path, method);
+      const rawBody = options.body;
+      const isBinaryOrEncoded = rawBody == null
+        || typeof rawBody === 'string'
+        || rawBody instanceof FormData
+        || rawBody instanceof Blob
+        || rawBody instanceof URLSearchParams
+        || rawBody instanceof ArrayBuffer
+        || ArrayBuffer.isView(rawBody);
+      const normalizedBody = isBinaryOrEncoded ? rawBody : JSON.stringify(rawBody);
       const res = await fetch(requestUrl, {
         ...options,
+        ...(normalizedBody !== undefined ? { body: normalizedBody } : {}),
         signal: ctrl.signal,
         headers: {
           ...(options.headers || {}),
@@ -554,7 +574,15 @@ export async function api(path, token, options = {}) {
       return data;
     } catch (e) {
       if (e?.status === 401) throw e;
-      if (e?.name === 'AbortError') throw new Error(path === '/api/ai/captions' ? 'Caption analysis timed out. Retry once; long videos can take more time to transcribe.' : 'Server is waking up — try again in a few seconds.');
+      if (e?.name === 'AbortError') {
+        if (path === '/api/ai/captions') {
+          throw new Error('Caption analysis timed out. Retry once; long videos can take more time to transcribe.');
+        }
+        if (path.startsWith('/api/automations/google-business')) {
+          throw new Error('Google took too long to respond. Wait a few seconds and click Save or Retry.');
+        }
+        throw new Error('Request timed out while waiting for the server. Wait a few seconds and try again.');
+      }
       if (isNetworkFail(e)) throw new Error(DOWN_MSG);
       throw e;
     } finally {
@@ -563,7 +591,12 @@ export async function api(path, token, options = {}) {
   };
   const invoke = async (t) => {
     try {
-      return await call(t, path === '/api/ai/captions' ? 30 * 60 * 1000 : 25000);
+      const timeout = path === '/api/ai/captions'
+        ? 30 * 60 * 1000
+        : path.startsWith('/api/automations/google-business')
+          ? 90000
+          : 25000;
+      return await call(t, timeout);
     } catch (e) {
       if (e?.status === 401) throw e;
       const isJobPoll = path.startsWith('/api/jobs/');
@@ -668,6 +701,14 @@ export async function fetchWithAuth(url, token, init = {}) {
       const xhr = new XMLHttpRequest();
       xhr.open('POST', requestUrl);
       xhr.setRequestHeader('Authorization', `Bearer ${t}`);
+      if (rest.headers && typeof rest.headers === 'object') {
+        for (const [k, v] of Object.entries(rest.headers)) {
+          if (v == null) continue;
+          const lower = k.toLowerCase();
+          if (lower === 'authorization' || lower === 'content-type') continue;
+          xhr.setRequestHeader(k, String(v));
+        }
+      }
       if (xhr.upload && onUploadProgress) {
         xhr.upload.onprogress = (e) => {
           if (e.lengthComputable && e.total > 0) {

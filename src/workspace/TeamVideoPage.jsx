@@ -1,442 +1,1075 @@
-import MineralSurface from '../components/ui/MineralSurface.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { api, matchesSearchText, PLATFORMS } from '../lib.js';
+import { api, apiRequestUrl } from '../lib.js';
 import { isAiAccount } from '../ai-access.js';
-import { requestCaptions, mapResponse } from '../stage2/ai.js';
-import { saveCaptionDraft, readStageSelection } from '../stage2/captionDraftScope.js';
-import { readVault, writeVault } from '../stage2/mediaVault.js';
-import { makeCover } from '../stage3/CoverPicker.jsx';
-import { parseInstagramCollaborators } from '../stage3/instagramCollaborators.js';
+import { compactImage, mapResponse as mapAiCaptions, sampleVideo } from '../stage2/ai.js';
+import { FAMEBROS_INSTAGRAM_TAGGING_LIST, getAssignedInstagramTagsForBrand } from '../stage3/instagramCollaborators.js';
 import { WorkspaceNav } from './Workspace.jsx';
+import BorderGlow from '../components/reactbits/BorderGlow.jsx';
+import './team-video.css';
 
-const PLATFORM_LABELS = Object.fromEntries(PLATFORMS.map(({ id, name }) => [id, name]));
-const SCOPED = (key, userId) => `${key}:${userId}`;
-
-function TeamCoverField({ title, value, setValue, platform, setError, setBusy }) {
-  const [previewUrl, setPreviewUrl] = useState('');
-  const [processing, setProcessing] = useState(false);
-  useEffect(() => {
-    if (!value) { setPreviewUrl(''); return undefined; }
-    const url = URL.createObjectURL(value);
-    setPreviewUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [value]);
-
-  return <div className="team-file-field">
-    <label><span>{title}</span><input type="file" accept="image/jpeg,image/png,image/webp" disabled={processing} onChange={async (event) => {
-      const source = event.target.files?.[0] || null;
-      event.target.value = '';
-      if (!source) return;
-      setProcessing(true);
-      setBusy(true);
-      try { setValue((await makeCover(source, platform, source.name)).raw); setError(''); }
-      catch (e) { setError(e.message || 'Could not prepare that image.'); }
-      finally { setProcessing(false); setBusy(false); }
-    }} /></label>
-    {value ? <div className="team-cover-preview"><img src={previewUrl} alt={`${title} preview`} /><div><b>{value.name}</b><small>{(value.size / 1024 / 1024).toFixed(1)} MB · prepared as JPEG</small></div><button type="button" aria-label={`Remove ${title.toLowerCase()}`} onClick={() => setValue(null)}>Remove</button></div> : <small>AI selects a frame from your video. Upload a custom cover to override it.</small>}
-  </div>;
-}
-
-export default function TeamVideoPage({ session, onNavigate, onSignOut, onOpenReview }) {
-  const userId = session.user.id;
-  const [connections, setConnections] = useState([]);
-  const [driveState, setDriveState] = useState({ loading: true, connected: false, folder_url: '', google_email: '', error: '' });
-  const [driveBusy, setDriveBusy] = useState(false);
+export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
+  const [driveState, setDriveState] = useState({ loading: true, connected: false, error: '' });
   const [driveJobs, setDriveJobs] = useState([]);
-  const [connectionsLoading, setConnectionsLoading] = useState(true);
-  const [loadError, setLoadError] = useState('');
-  const [brandOptions, setBrandOptions] = useState([]);
-  const [brandLoading, setBrandLoading] = useState(true);
-  const [brandLoadError, setBrandLoadError] = useState('');
-  const [accountSearch, setAccountSearch] = useState('');
-  const [file, setFile] = useState(null);
-  const [brandKey, setBrandKey] = useState('');
-  const [selectedIds, setSelectedIds] = useState([]);
-  const [confirmedAccountIds, setConfirmedAccountIds] = useState([]);
-  const [brief, setBrief] = useState('');
-  const [instagramStory, setInstagramStory] = useState(false);
-  const [crosspost, setCrosspost] = useState(false);
-  const [collaborators, setCollaborators] = useState('');
-  const [youtubeThumb, setYoutubeThumb] = useState(null);
-  const [instagramCover, setInstagramCover] = useState(null);
-  const [facebookCover, setFacebookCover] = useState(null);
-  const [autoPublish, setAutoPublish] = useState(true);
-  const [jobs, setJobs] = useState(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(SCOPED('driftpost-team-video-jobs', userId)) || '[]');
-      if (!Array.isArray(saved)) return [];
-      return saved.filter((job) => job && typeof job === 'object').map((job) => job.status === 'analyzing' ? { ...job, status: 'failed', message: 'Analysis stopped when this page was closed. Submit the video again.' } : job);
-    } catch { return []; }
-  });
-  // React state updates are asynchronous. Keep a synchronous reservation so
-  // rapid double-clicks or parallel submissions cannot exceed the job cap.
-  const activeJobIds = useRef(new Set());
-  const pendingCoverIds = useRef(new Set());
-  const [retryTick, setRetryTick] = useState(0);
-  const [pendingCoverCount, setPendingCoverCount] = useState(0);
-  const activeJobs = jobs.filter((job) => job.status === 'analyzing').length;
-  const [error, setError] = useState('');
+  const [driveBusy, setDriveBusy] = useState(false);
+  const [driveScanTick, setDriveScanTick] = useState(0);
+  const [driveScanError, setDriveScanError] = useState('');
 
-  useEffect(() => {
-    try { localStorage.setItem(SCOPED('driftpost-team-video-jobs', userId), JSON.stringify(jobs.map(({ id, file_name, brand, status, message, createdAt, autoPublish, coverWarning, brandKey, accountIds, platforms, brief, crosspost, instagramStory, collaborators, warning, group, outputs, cfg, transcript, brandReviews, brandSuggestions }) => ({ id, file_name, brand, status, message, createdAt, autoPublish, coverWarning, brandKey, accountIds, platforms, brief, crosspost, instagramStory, collaborators, warning, group, outputs, cfg, transcript, brandReviews, brandSuggestions })))); } catch {}
-  }, [jobs, userId]);
+  const [mediaFiles, setMediaFiles] = useState([]);
+  const [coverMode, setCoverMode] = useState('auto'); // 'auto' | 'frame' | 'upload'
+  const [coverFile, setCoverFile] = useState(null);
+  const [coverLabel, setCoverLabel] = useState('');
+  const [filmstrip, setFilmstrip] = useState([]);
+  const [videoDuration, setVideoDuration] = useState(0);
+  const [videoTime, setVideoTime] = useState(0);
+  const [coverBusy, setCoverBusy] = useState(false);
+  const coverVideoRef = useRef(null);
+  const [description, setDescription] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [uploadPercent, setUploadPercent] = useState(0);
+  const [generatingCaptions, setGeneratingCaptions] = useState(false);
+  const [captionStage, setCaptionStage] = useState('');
+  const [generatedCaptions, setGeneratedCaptions] = useState(null);
+  const [captionMeta, setCaptionMeta] = useState({ brand: null, platforms: [], instagramTags: [], usedDesc: false });
+  const [captionPlatform, setCaptionPlatform] = useState('instagram');
+  const [copiedKey, setCopiedKey] = useState('');
+  const [schedOpen, setSchedOpen] = useState(false);
+  const [schedDate, setSchedDate] = useState('');
+  const [schedTime, setSchedTime] = useState('19:00');
+  const [schedRepeatDays, setSchedRepeatDays] = useState(0);
+  const [schedRepeatCount, setSchedRepeatCount] = useState(3);
+  const [stoppingJobId, setStoppingJobId] = useState('');
+  const [inboxOpen, setInboxOpen] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const file = mediaFiles[0] || null;
+  const isVideoSelection = Boolean(file?.type?.startsWith('video/'));
+  const hasActiveJobs = driveJobs.some((job) => ['queued', 'processing', 'publishing'].includes(job?.status));
+
+  const videoPreviewUrl = useMemo(() => {
+    if (!isVideoSelection || !file) return '';
+    try { return URL.createObjectURL(file); } catch { return ''; }
+  }, [isVideoSelection, file]);
+
+  const coverPreviewUrl = useMemo(() => {
+    if (!coverFile) return '';
+    try { return URL.createObjectURL(coverFile); } catch { return ''; }
+  }, [coverFile]);
+
+  useEffect(() => () => { if (videoPreviewUrl) URL.revokeObjectURL(videoPreviewUrl); }, [videoPreviewUrl]);
+  useEffect(() => () => { if (coverPreviewUrl) URL.revokeObjectURL(coverPreviewUrl); }, [coverPreviewUrl]);
+
+  const formatTime = (sec = 0) => {
+    const v = Math.max(0, Math.floor(Number(sec) || 0));
+    return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`;
+  };
+
+  const resetCoverState = () => {
+    setCoverMode('auto');
+    setCoverFile(null);
+    setCoverLabel('');
+    setFilmstrip([]);
+    setVideoDuration(0);
+    setVideoTime(0);
+    setGeneratedCaptions(null);
+    setCaptionMeta({ brand: null, platforms: [], instagramTags: [], usedDesc: false });
+    setCopiedKey('');
+  };
+
+  const handleGenerateCaptions = async () => {
+    setError('');
+    setNotice('');
+    if (!isAiAccount(session.user?.email)) return setError('This private team workflow is not available for this account.');
+    if (!mediaFiles.length) return setError('Choose a video or carousel images first.');
+    const trimmedDesc = description.trim();
+    setGeneratingCaptions(true);
+    setCaptionStage(isVideoSelection ? 'Analyzing video, audio & brand…' : 'Analyzing media & brand…');
+    try {
+      const photos = mediaFiles.filter((item) => item.type?.startsWith('image/')).slice(0, 6);
+      const video = mediaFiles.find((item) => item.type?.startsWith('video/')) || null;
+      const frames = video ? await sampleVideo(video, 6) : [];
+      const selectedImages = video ? frames : photos;
+      const compacted = await Promise.all(selectedImages.map((item) => compactImage(item)));
+      const form = new FormData();
+      compacted.filter(Boolean).forEach((img) => form.append('images', img, img.name));
+      if (video) form.append('video', video, video.name || 'video.mp4');
+      form.append('fileName', (video || photos[0])?.name || '');
+      form.append('isVideo', video ? '1' : '0');
+      form.append('description', trimmedDesc);
+      setCaptionStage('Routing brand & writing captions…');
+      const data = await api('/api/intake/preview-captions', session.access_token, {
+        method: 'POST',
+        body: form,
+      });
+      const mapped = mapAiCaptions(data);
+      const resolvedPlatforms = Array.isArray(data?.platforms) && data.platforms.length
+        ? data.platforms
+        : ['instagram', 'youtube', 'facebook', 'x'];
+      setGeneratedCaptions(mapped);
+      setCaptionMeta({
+        brand: data?.brand || null,
+        platforms: resolvedPlatforms,
+        instagramTags: Array.isArray(data?.instagramTags) ? data.instagramTags : [],
+        usedDesc: Boolean(trimmedDesc),
+      });
+      setCaptionPlatform(resolvedPlatforms.includes(captionPlatform) ? captionPlatform : resolvedPlatforms[0]);
+      setCopiedKey('');
+    } catch (e) {
+      setError(e?.message || 'Could not generate captions from this media.');
+    } finally {
+      setGeneratingCaptions(false);
+      setCaptionStage('');
+    }
+  };
+
+  const copyText = async (key, value) => {
+    const text = String(value || '');
+    if (!text.trim()) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey((cur) => (cur === key ? '' : cur)), 1800);
+    } catch {
+      setError('Could not copy to clipboard.');
+    }
+  };
+
+  const captureVideoFrameAt = async (videoEl, targetSec) => {
+    if (!videoEl || !videoEl.videoWidth || !videoEl.videoHeight) throw new Error('Video preview is still loading.');
+    const clamped = Math.max(0, Math.min(videoEl.duration || 0, targetSec));
+    if (Math.abs(videoEl.currentTime - clamped) > 0.03) {
+      await new Promise((resolve, reject) => {
+        const timer = window.setTimeout(() => { cleanup(); reject(new Error('Frame seek timed out.')); }, 8000);
+        const onSeeked = () => { cleanup(); resolve(); };
+        const onErr = () => { cleanup(); reject(new Error('Could not read video frame.')); };
+        const cleanup = () => {
+          window.clearTimeout(timer);
+          videoEl.removeEventListener('seeked', onSeeked);
+          videoEl.removeEventListener('error', onErr);
+        };
+        videoEl.addEventListener('seeked', onSeeked, { once: true });
+        videoEl.addEventListener('error', onErr, { once: true });
+        videoEl.currentTime = clamped;
+      });
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = videoEl.videoWidth;
+    canvas.height = videoEl.videoHeight;
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) throw new Error('Could not capture frame.');
+    ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((resolve, reject) => canvas.toBlob(
+      (b) => (b ? resolve(b) : reject(new Error('Could not encode cover frame.'))),
+      'image/jpeg',
+      0.9,
+    ));
+    const coverImg = new File([blob], `manual-cover-${Math.round(clamped * 10)}ds.jpg`, { type: 'image/jpeg' });
+    return { file: coverImg, preview: URL.createObjectURL(blob), time: clamped };
+  };
+
+  const buildFilmstrip = async (videoEl) => {
+    if (!videoEl || !videoEl.duration || !Number.isFinite(videoEl.duration) || filmstrip.length) return;
+    const dur = videoEl.duration;
+    const fractions = [0.06, 0.22, 0.4, 0.58, 0.76, 0.92];
+    const items = [];
+    for (const frac of fractions) {
+      try {
+        const shot = await captureVideoFrameAt(videoEl, dur * frac);
+        items.push(shot);
+      } catch {}
+    }
+    if (items.length) setFilmstrip(items);
+    try { videoEl.currentTime = 0; } catch {}
+  };
+
+  useEffect(() => () => {
+    for (const item of filmstrip) if (item?.preview) URL.revokeObjectURL(item.preview);
+  }, [filmstrip]);
 
   useEffect(() => {
     let active = true;
-    const refresh = () => {
-       api('/api/intake/drive/status', session.access_token)
-         .then((data) => { if (active) setDriveState({ ...(data && typeof data === 'object' ? data : {}), loading: false, error: '' }); })
-         .catch((e) => { if (active) setDriveState((old) => ({ ...old, loading: false, error: e.message || 'Could not check the Drive connection.' })); });
-       api('/api/intake/drive/jobs', session.access_token).then((data) => { if (active) setDriveJobs(Array.isArray(data?.jobs) ? data.jobs.filter((job) => job && typeof job === 'object') : []); }).catch(() => {});
+    const refresh = (forceScan = false) => {
+      api('/api/intake/drive/status', session.access_token)
+        .then((data) => { if (active) setDriveState({ ...(data && typeof data === 'object' ? data : {}), loading: false, error: data?.error || '' }); })
+        .catch((e) => { if (active) setDriveState((old) => ({ ...old, loading: false, error: e.message || 'Could not check the Drive connection.' })); });
+      api(`/api/intake/drive/jobs${forceScan ? '?scan=1' : ''}`, session.access_token)
+        .then((data) => {
+          if (!active) return;
+          setDriveJobs(Array.isArray(data?.jobs) ? data.jobs.filter((job) => job && typeof job === 'object') : []);
+          setDriveScanError(data?.scan_error || '');
+        })
+        .catch((e) => { if (active) setDriveScanError(e?.message || 'Could not load inbox.'); });
     };
-    refresh();
-    const timer = window.setInterval(refresh, 5_000);
+    refresh(driveScanTick > 0);
+    const timer = window.setInterval(() => refresh(false), hasActiveJobs ? 2_500 : 5_000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [session.access_token]);
+  }, [session.access_token, driveScanTick, hasActiveJobs]);
 
   const connectDrive = async () => {
     setDriveBusy(true);
     setDriveState((old) => ({ ...old, error: '' }));
     try {
       const { url } = await api('/api/intake/drive/connect', session.access_token, { method: 'POST' });
-      window.location.assign(url);
+      const parsed = new URL(String(url || ''));
+      if (parsed.protocol !== 'https:' || parsed.hostname !== 'accounts.google.com') {
+        throw new Error('Unexpected Google Drive authorization URL.');
+      }
+      window.location.assign(parsed.toString());
     } catch (e) {
       setDriveState((old) => ({ ...old, error: e.message || 'Could not start Google Drive connection.' }));
       setDriveBusy(false);
     }
   };
 
-  useEffect(() => {
-    let active = true;
-    setConnectionsLoading(true);
-    setBrandLoading(true);
-    setLoadError('');
-    setBrandLoadError('');
-    api('/api/connections', session.access_token)
-      .then((data) => { if (active) { setConnections(Array.isArray(data?.connections) ? data.connections.filter((item) => item && typeof item === 'object') : []); setLoadError(''); } })
-      .catch((e) => { if (active) setLoadError(e.message || 'Could not load connected accounts.'); })
-      .finally(() => { if (active) setConnectionsLoading(false); });
-    api('/api/ai/brands?limit=200', session.access_token)
-      .then((data) => { if (active) { setBrandOptions(Array.isArray(data?.brands) ? data.brands.filter((item) => item && typeof item === 'object') : []); setBrandLoadError(''); setBrandLoading(false); } })
-      .catch((e) => { if (active) { setBrandLoadError(e.message || 'Could not load the saved brand profiles.'); setBrandLoading(false); } });
-    return () => { active = false; };
-  }, [session.access_token, retryTick]);
-
-  const brands = useMemo(() => brandOptions.map((item) => ({ key: item.id, label: item.name })), [brandOptions]);
-  const brand = brands.find((item) => item.key === brandKey) || null;
-  const chosen = useMemo(() => connections.filter((item) => selectedIds.includes(item.id)), [connections, selectedIds]);
-  const selectedPlatforms = useMemo(() => [...new Set(chosen.map((item) => item.platform))], [chosen]);
-  const filteredConnections = useMemo(() => {
-    return connections.filter((item) => matchesSearchText(accountSearch, item.account_name, item.username, item.handle, item.platform_account_id, item.platform, PLATFORM_LABELS[item.platform]));
-  }, [connections, accountSearch]);
-  const accountBrand = (account) => {
-    if (!brand) return true;
-    const mapped = brand.map?.[account.platform];
-    if (mapped === account.id) return true;
-    // An editor may deliberately select a second page/channel for the same
-    // brand. Keep this explicit in the UI rather than silently guessing.
-    const accountName = String(account.account_name || '').trim().toLowerCase();
-    const brandName = String(brand.label || '').trim().toLowerCase();
-    return !!accountName && !!brandName && (accountName.includes(brandName) || brandName.includes(accountName));
-  };
-
-  const toggleAccount = (account) => {
-    if (!accountBrand(account) && !confirmedAccountIds.includes(account.id)) return;
-    setSelectedIds((old) => old.includes(account.id) ? old.filter((id) => id !== account.id) : [...old, account.id]);
-  };
-  const selectBrand = (key) => {
-    setBrandKey(key);
-    setSelectedIds([]);
-    setConfirmedAccountIds([]);
-    setCrosspost(false);
-    setInstagramStory(false);
-    setCollaborators('');
-  };
-  const selectVideo = (video) => {
-    if (!video) return;
-    if (!video.type?.startsWith('video/')) { setError('Choose a video file.'); return; }
-    if (video.size > 400 * 1024 * 1024) { setError('The video is larger than Driftpost’s 400 MB upload limit.'); return; }
-    setFile(video);
-    setYoutubeThumb(null);
-    setInstagramCover(null);
-    setFacebookCover(null);
-    setError('');
-  };
-  const setCoverBusy = (key, busy) => {
-    if (busy) pendingCoverIds.current.add(key);
-    else pendingCoverIds.current.delete(key);
-    setPendingCoverCount(pendingCoverIds.current.size);
-  };
-
-  const chooseDefaultCovers = async (frames, platforms, videoName, selectedFrameIndex = null) => {
-    if (!frames.length) throw new Error('Driftpost could not extract any video frames for cover selection.');
-    const frameIndex = Number.isInteger(selectedFrameIndex) && selectedFrameIndex >= 0 && selectedFrameIndex < frames.length
-      ? selectedFrameIndex
-      : Math.floor(frames.length / 2);
-    const frame = frames[frameIndex];
-    const covers = { thumb: null, instagram: null, facebook: null };
-    const mappings = [
-      ['youtube', 'thumb'], ['instagram', 'instagram'], ['facebook', 'facebook'],
-    ];
-    for (const [platform, key] of mappings) {
-      if (!platforms.includes(platform)) continue;
-      covers[key] = (await makeCover(frame, platform, `${videoName}-${platform}-cover.jpg`)).raw;
+  const selectMedia = (fileList) => {
+    const incoming = Array.from(fileList || []).filter(Boolean);
+    if (!incoming.length) return;
+    const videos = incoming.filter((item) => item.type?.startsWith('video/'));
+    const images = incoming.filter((item) => item.type?.startsWith('image/'));
+    if (videos.length && images.length) {
+      setError('Choose either one video or up to 10 carousel images — not both together.');
+      return;
     }
-    return covers;
-  };
-
-  const openJob = async (job) => {
-    try {
-      const media = await readVault(`driftpost-team-video-job:${userId}:${job.id}`);
-      if (!media?.files?.some((entry) => entry.blob instanceof Blob)) throw new Error('This job’s saved video is unavailable. Analyze the video again.');
-      const group = job.group;
-      if (!group?.id || !Array.isArray(group.accountIds) || !group.accountIds.length || !Array.isArray(group.platforms) || !group.platforms.length) {
-        throw new Error('This job is missing its saved destinations. Load it to retry with the accounts selected again.');
+    if (videos.length) {
+      if (videos.length > 1) {
+        setError('Upload one video per post.');
+        return;
       }
-      if (!job.outputs || !job.cfg) throw new Error('This job is missing its generated captions or publishing options. Load it to retry.');
-      const stageMediaKey = `driftpost-stage2-media:${userId}`;
-      await writeVault(stageMediaKey, media);
-      const stagedMedia = await readVault(stageMediaKey);
-      if (!stagedMedia?.files?.some((entry) => entry.blob instanceof Blob)) {
-        throw new Error('This browser could not restore the video for publishing. Free browser storage and try opening the job again.');
+      if (videos[0].size > 400 * 1024 * 1024) {
+        setError('The video is larger than Driftpost’s 400 MB upload limit.');
+        return;
       }
-      localStorage.setItem(SCOPED('driftpost-team-workflow', userId), 'true');
-      localStorage.setItem(SCOPED('driftpost-team-selection', userId), JSON.stringify({ brandKey: job.brandKey, brandLabel: job.brand, group }));
-      localStorage.setItem(SCOPED('driftpost-stage2-crosspost', userId), JSON.stringify(job.crosspost));
-      localStorage.setItem(SCOPED('driftpost-stage2-brief', userId), JSON.stringify(job.brief));
-      localStorage.setItem(SCOPED('driftpost-stage2-analysis', userId), JSON.stringify('analyze'));
-      localStorage.setItem(SCOPED('driftpost-stage2-tone', userId), JSON.stringify('auto'));
-      localStorage.setItem(SCOPED('driftpost-stage2-emoji', userId), JSON.stringify('medium'));
-      localStorage.setItem(SCOPED('driftpost-stage2-length', userId), JSON.stringify('medium'));
-      localStorage.setItem(SCOPED('driftpost-team-warning', userId), JSON.stringify(job.warning || job.coverWarning || ''));
-      sessionStorage.setItem(`driftpost-team-transcript:${userId}`, JSON.stringify(job.transcript || ''));
-      const selection = readStageSelection(userId);
-      saveCaptionDraft(userId, selection, job.outputs);
-      localStorage.setItem(SCOPED('driftpost-stage3-cfg', userId), JSON.stringify(job.cfg));
-      localStorage.setItem(SCOPED('driftpost-stage3-accounts', userId), JSON.stringify({}));
-      // Optional speech/cover warnings must not turn automation into a manual
-      // review dependency. Stage 3 still validates destinations before publish.
-      const autoReady = job.autoPublish;
-      localStorage.setItem(SCOPED('driftpost-stage3-reviewed', userId), JSON.stringify(Object.fromEntries(group.platforms.map((pid) => [pid, autoReady]))));
-      if (autoReady) sessionStorage.setItem(`driftpost-team-auto-publish:${userId}`, group.id);
-      else sessionStorage.removeItem(`driftpost-team-auto-publish:${userId}`);
-      onOpenReview();
-    } catch (e) { setError(e.message || 'Could not open this video review.'); }
-  };
-
-  const loadJobForRetry = async (job) => {
-    try {
-      const media = await readVault(`driftpost-team-video-job:${userId}:${job.id}`);
-      const video = media?.files?.find((entry) => entry.blob instanceof Blob);
-      if (!video) throw new Error('This failed attempt did not save its video. Choose the video again to retry.');
-      setBrandKey(job.brandKey || '');
-      setSelectedIds(job.accountIds || []);
-      setConfirmedAccountIds(job.accountIds || []);
-      setBrief(job.brief || '');
-      setCrosspost(!!job.crosspost);
-      setInstagramStory(!!job.instagramStory);
-      setCollaborators(job.collaborators || '');
-      setAutoPublish(!!job.autoPublish);
-      setFile(video.blob instanceof File ? video.blob : new File([video.blob], video.name || 'team-video.mp4', { type: video.type || 'video/mp4' }));
-      const thumb = media.thumb?.blob;
-      setYoutubeThumb(thumb instanceof Blob ? (thumb instanceof File ? thumb : new File([thumb], media.thumb.name || 'youtube-cover.jpg', { type: thumb.type || 'image/jpeg' })) : null);
-      const asFile = (entry, fallback) => entry?.blob instanceof Blob ? (entry.blob instanceof File ? entry.blob : new File([entry.blob], entry.name || fallback, { type: entry.blob.type || 'image/jpeg' })) : null;
-      setInstagramCover(asFile(media.coverMap?.instagram, 'instagram-cover.jpg'));
-      setFacebookCover(asFile(media.coverMap?.facebook, 'facebook-cover.jpg'));
-      setError('Video and settings restored. Submit again to retry this analysis.');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    } catch (e) { setError(e.message || 'Could not restore this failed job.'); }
-  };
-
-  const submit = async (event) => {
-    event.preventDefault();
-    setError('');
-    if (!isAiAccount(session.user?.email)) return setError('This private team tool is not available for this account.');
-    if (!brand) return setError('Choose the brand this video belongs to.');
-    if (!file || !file.type.startsWith('video/')) return setError('Choose a video file first.');
-    if (file.size > 400 * 1024 * 1024) return setError('The video is larger than Driftpost’s 400 MB upload limit.');
-    if (!chosen.length) return setError('Choose at least one account to publish to.');
-    if (crosspost && !(selectedPlatforms.includes('instagram') && selectedPlatforms.includes('facebook'))) return setError('Cross-posting needs at least one selected Instagram and Facebook account.');
-    if (instagramStory && !selectedPlatforms.includes('instagram')) return setError('Select an Instagram account to publish a Story.');
-    if (collaborators && selectedPlatforms.includes('instagram')) {
-      const validation = parseInstagramCollaborators(collaborators);
-      if (validation.error) return setError(validation.error);
+      setMediaFiles([videos[0]]);
+      resetCoverState();
+    } else if (images.length) {
+      if (images.length > 10) {
+        setError('Carousels support up to 10 images per post.');
+        return;
+      }
+      const oversized = images.find((img) => img.size > 10 * 1024 * 1024);
+      if (oversized) {
+        setError(`"${oversized.name}" exceeds the 10 MB image limit.`);
+        return;
+      }
+      setMediaFiles(images);
+      resetCoverState();
+    } else {
+      setError('Choose a video (MP4, MOV, WebM) or images (JPG, PNG, WebP).');
+      return;
     }
-    if (pendingCoverIds.current.size) return setError('Wait for the selected cover image to finish preparing.');
-    if (activeJobIds.current.size >= 3) return setError('Three analyses are already running. Wait for one to finish before starting another.');
+    setError('');
+    setNotice('');
+  };
 
-    const id = `team-video-${crypto.randomUUID()}`;
-    activeJobIds.current.add(id);
-    const snapshot = {
-      id, createdAt: Date.now(), status: 'analyzing', message: 'Extracting frames and transcribing speech…',
-      file, brandKey, brand: brand.label, accountIds: chosen.map((item) => item.id), platforms: [...selectedPlatforms],
-      brief: brief.trim(), crosspost, instagramStory, collaborators: collaborators.trim(), autoPublish,
-      manualCovers: { thumb: youtubeThumb, instagram: instagramCover, facebook: facebookCover },
-    };
-    setJobs((current) => [{ id, file_name: file.name, brand: brand.label, status: 'analyzing', message: snapshot.message, createdAt: snapshot.createdAt, autoPublish, brandKey, accountIds: snapshot.accountIds, platforms: snapshot.platforms, brief: snapshot.brief, crosspost, instagramStory, collaborators: snapshot.collaborators }, ...current]);
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const toLocalDateInput = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  const toLocalTimeInput = (d) => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+
+  const openScheduleSheet = () => {
+    setError('');
+    if (!schedDate) {
+      const def = new Date(Date.now() + 60 * 60 * 1000);
+      def.setMinutes(0, 0, 0);
+      setSchedDate(toLocalDateInput(def));
+      setSchedTime(toLocalTimeInput(def));
+    }
+    setSchedOpen(true);
+  };
+
+  const applySchedulePreset = (hoursFromNow, fixedHour = null) => {
+    const d = new Date();
+    if (fixedHour !== null) {
+      if (hoursFromNow >= 24) d.setDate(d.getDate() + 1);
+      else if (d.getHours() >= fixedHour) d.setDate(d.getDate() + 1);
+      d.setHours(fixedHour, 0, 0, 0);
+    } else {
+      d.setTime(d.getTime() + hoursFromNow * 60 * 60 * 1000);
+      d.setMinutes(Math.ceil(d.getMinutes() / 15) * 15, 0, 0);
+    }
+    setSchedDate(toLocalDateInput(d));
+    setSchedTime(toLocalTimeInput(d));
+  };
+
+  const submitPipeline = async ({ scheduledIso = '', repeatDays = 0, repeatCount = 1 } = {}) => {
+    setError('');
+    setNotice('');
+    if (!isAiAccount(session.user?.email)) return setError('This private team workflow is not available for this account.');
+    if (!mediaFiles.length) return setError('Choose a video or up to 10 carousel images first.');
+
+    setUploading(true);
+    setUploadPercent(0);
     try {
-      await writeVault(`driftpost-team-video-job:${userId}:${id}`, {
-        files: [{ name: file.name, size: file.size, type: file.type, blob: file }],
-        thumb: youtubeThumb ? { name: youtubeThumb.name, blob: youtubeThumb } : null,
-        coverMap: {
-          instagram: instagramCover ? { name: instagramCover.name, blob: instagramCover } : {},
-          facebook: facebookCover ? { name: facebookCover.name, blob: facebookCover } : {},
-        },
-      });
-      const sourceSaved = await readVault(`driftpost-team-video-job:${userId}:${id}`);
-      if (!sourceSaved?.files?.some((entry) => entry.blob instanceof Blob)) throw new Error('This browser could not save the video for retry. Free some browser storage and retry.');
-      const generated = await requestCaptions(session.access_token, {
-        brief: snapshot.brief,
-        brand: snapshot.brand,
-        brandId: snapshot.brandKey,
-        files: [{ raw: snapshot.file, name: snapshot.file.name, type: snapshot.file.type }],
-        analysis: 'analyze',
-        frameCount: 8,
-        teamVideo: true,
-        platforms: snapshot.platforms,
-        tone: 'auto', emoji: 'medium', length: 'medium',
-      });
-      const outputs = mapResponse(generated);
-      const group = {
-        id,
-        name: `Team video · ${snapshot.brand}`,
-        accountIds: snapshot.accountIds,
-        platforms: snapshot.platforms,
-        workflow: 'team_video',
-      };
-      let coverMap = { thumb: null, instagram: null, facebook: null };
-      let coverWarning = '';
-      const coverPlatforms = snapshot.platforms.filter((platform) => ['youtube', 'instagram', 'facebook'].includes(platform));
-      const manualCoversComplete = coverPlatforms.every((platform) => snapshot.manualCovers[platform === 'youtube' ? 'thumb' : platform]);
-      if (coverPlatforms.length && !manualCoversComplete) {
-        try { coverMap = await chooseDefaultCovers(generated.videoFrames || [], coverPlatforms, snapshot.file.name.replace(/\.[^.]+$/, ''), generated.videoCoverFrameIndex); }
-        catch (coverError) { coverWarning = `Automatic cover preparation failed; publishing will continue without an optional custom cover. ${coverError.message || 'Could not prepare a cover.'}`; }
+      const form = new FormData();
+      for (const item of mediaFiles) form.append('media', item, item.name);
+      if (isVideoSelection && coverMode !== 'auto' && coverFile) {
+        form.append('cover', coverFile, coverFile.name || 'manual-cover.jpg');
       }
-      coverWarning = [coverWarning, generated.videoCoverSelectionWarning].filter(Boolean).join(' ');
-      coverMap = {
-        thumb: snapshot.manualCovers.thumb || coverMap.thumb,
-        instagram: snapshot.manualCovers.instagram || coverMap.instagram,
-        facebook: snapshot.manualCovers.facebook || coverMap.facebook,
-      };
-      const cfg = {
-        instagram: { story: snapshot.instagramStory, collabs: snapshot.collaborators, collabsEnabled: !!snapshot.collaborators },
-        facebook: {}, youtube: {}, x: {},
-      };
-      const media = {
-        files: [{ name: snapshot.file.name, size: snapshot.file.size, type: snapshot.file.type, blob: snapshot.file }],
-        thumb: coverMap.thumb ? { name: coverMap.thumb.name, blob: coverMap.thumb } : null,
-        coverMap: {
-          instagram: coverMap.instagram ? { name: coverMap.instagram.name, blob: coverMap.instagram } : {},
-          facebook: coverMap.facebook ? { name: coverMap.facebook.name, blob: coverMap.facebook } : {},
-        },
-      };
-      await writeVault(`driftpost-team-video-job:${userId}:${id}`, media);
-      const savedMedia = await readVault(`driftpost-team-video-job:${userId}:${id}`);
-      if (!savedMedia?.files?.some((entry) => entry.blob instanceof Blob)) {
-        throw new Error('This browser could not save the video for the publishing step. Free some browser storage and retry.');
+      if (description.trim()) form.append('description', description.trim());
+      if (generatedCaptions) form.append('captions', JSON.stringify(generatedCaptions));
+      if (scheduledIso) {
+        form.append('scheduledAt', scheduledIso);
+        if (repeatDays > 0) {
+          form.append('repeatEveryDays', String(repeatDays));
+          form.append('repeatRemaining', String(repeatCount));
+        }
       }
-      const coverMissing = (coverMap.thumb && !(savedMedia.thumb?.blob instanceof Blob))
-        || (coverMap.instagram && !(savedMedia.coverMap?.instagram?.blob instanceof Blob))
-        || (coverMap.facebook && !(savedMedia.coverMap?.facebook?.blob instanceof Blob));
-      if (coverMissing) throw new Error('This browser could not save one or more selected covers. Free browser storage and retry.');
-      const job = { ...snapshot, status: 'ready', message: 'Analysis complete. Preparing automatic publishing.', group, outputs, cfg, transcript: generated.transcript || '', warning: generated.videoAnalysisWarning || '', coverWarning };
-      setJobs((current) => [job, ...current.filter((item) => item.id !== id)]);
-      if (job.autoPublish) await openJob(job);
+      const data = await new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', apiRequestUrl('/api/intake/direct'));
+        xhr.setRequestHeader('Authorization', `Bearer ${session.access_token}`);
+        xhr.upload.onprogress = (e) => {
+          if (e.lengthComputable && e.total > 0) {
+            setUploadPercent(Math.min(99, Math.round((e.loaded / e.total) * 100)));
+          }
+        };
+        xhr.onload = () => {
+          let parsed = {};
+          try { parsed = JSON.parse(xhr.responseText || '{}'); } catch {}
+          if (xhr.status >= 200 && xhr.status < 300) resolve(parsed);
+          else reject(new Error(parsed?.error || 'Could not queue your upload.'));
+        };
+        xhr.onerror = () => reject(new Error('Network error while uploading.'));
+        xhr.send(form);
+      });
+      setUploadPercent(100);
+      setMediaFiles([]);
+      resetCoverState();
+      setDescription('');
+      setSchedOpen(false);
+      setInboxOpen(true);
+      const kindLabel = data.kind === 'carousel' ? `${data.count}-image carousel` : 'video';
+      if (scheduledIso) {
+        const whenStr = new Date(scheduledIso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+        setNotice(`Scheduled ${kindLabel} for ${whenStr}! Driftpost is preparing captions, cover, tags & Story for that slot.`);
+      } else {
+        setNotice(`Queued ${kindLabel}! Driftpost is automatically routing, writing captions, applying tags & Story, and publishing.`);
+      }
+      setDriveScanTick((t) => t + 1);
     } catch (e) {
-      const brandCheck = e.data?.brandCheck;
-      setJobs((current) => current.map((job) => job.id === id ? {
-        ...job,
-        status: brandCheck ? 'review' : 'failed',
-        message: brandCheck ? `AI stopped before publishing: ${brandCheck.reason || 'brand match is uncertain.'}` : (e.message || 'Could not prepare this video.'),
-        ...(brandCheck ? { brandReviews: [{ brand_id: snapshot.brandKey, brand_name: snapshot.brand, verdict: brandCheck.verdict, confidence: brandCheck.confidence, reason: brandCheck.reason || e.message }], brandSuggestions: e.data?.brandSuggestions || [] } : {}),
-      } : job));
+      setError(e?.message || 'Upload failed.');
     } finally {
-      activeJobIds.current.delete(id);
+      setUploading(false);
     }
   };
 
-  return <div className="ws team-video-page">
-    <WorkspaceNav page="team-video" onNavigate={onNavigate} email={session.user?.email} onSignOut={onSignOut} />
-    <main className="team-video-main">
-      <header className="team-video-heading"><span>PRIVATE TEAM WORKFLOW</span><h1>Send one video. Prepare every destination.</h1><p>Driftpost analyzes the video, writes for the selected brand, validates each destination, and automatically publishes when enabled.</p><button type="button" className="team-review-refresh" onClick={() => onNavigate('team-video-review')}>Open stopped-video review</button></header>
-      {!isAiAccount(session.user?.email) && <div className="team-video-alert" role="alert">This private workflow is only available to approved team accounts.</div>}
-      <section className="team-video-flow" aria-live="polite">
-        <span className={`team-video-flow-mark${driveState.connected ? ' complete' : ''}`}>01</span>
-        <div><b>{driveState.connected ? 'Team inbox connected' : 'Connect the team inbox'}</b><small>{driveState.connected ? 'New files are monitored in Drive.' : 'Or upload directly below.'}</small></div>
-        <i aria-hidden="true" />
-        <span className={`team-video-flow-mark${brandKey ? ' complete' : ''}`}>02</span>
-        <div><b>{brandKey ? (brands.find((item) => item.key === brandKey)?.label || 'Brand selected') : 'Choose a brand'}</b><small>We use it to validate destinations and tailor captions.</small></div>
-        <i aria-hidden="true" />
-        <span className={`team-video-flow-mark${chosen.length ? ' complete' : ''}`}>03</span>
-        <div><b>{chosen.length ? `${chosen.length} destination${chosen.length === 1 ? '' : 's'}` : 'Choose destinations'}</b><small>Review before publishing.</small></div>
-      </section>
-      {(loadError || brandLoadError) && <div className="team-video-alert" role="alert">{loadError || brandLoadError} <button type="button" onClick={() => setRetryTick((tick) => tick + 1)} disabled={connectionsLoading || brandLoading}>Retry loading</button></div>}
-      <MineralSurface className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><section className="team-video-panel drive-intake-panel">
-        <div className="team-video-section-title"><span>↗</span><div><h2>Editor video drop-off</h2><p>Connect the private team Drive once. Editors can upload batches of videos for different accounts; Driftpost queues them FIFO and analyzes one video/brand at a time, keeping each file’s destination separate.</p></div></div>
-        {driveState.connected ? <div className="drive-intake-ready"><b>Drive connected · {driveState.google_email}</b><a href={driveState.folder_url} target="_blank" rel="noreferrer">Open Driftpost Video Intake folder ↗</a></div>
-          : <div className="drive-intake-connect"><p>{driveState.loading ? 'Checking Google Drive setup…' : driveState.error || 'Connect the Famebros Drive account to turn on automatic video intake.'}</p><button type="button" onClick={connectDrive} disabled={driveBusy || driveState.loading}>{driveBusy ? 'Opening Google…' : 'Connect Google Drive'}</button></div>}
-        <details className="drive-intake-guide"><summary>How to name uploads</summary><div className="drive-intake-guide-body"><p>Put the brand or connected account name in the filename. For example:</p><p><code>@mahalaxmi.jewellers.kurla.mp4</code></p><p>To target more than one brand, separate names with commas. To limit platforms, add <code>-- facebook,instagram</code> before the extension. Driftpost matches the names to your connected accounts and checks each video against its brand. If it cannot safely match a brand, it stops the post and explains what to correct.</p><p>Photo carousels: use the same destination in each filename with an order number (for example, <code>Brand 01.jpg</code>, <code>Brand 02.jpg</code>). Upload up to 10 JPEG or PNG images. The inbox groups them after uploads settle.</p></div></details>
-        <div className="drive-intake-jobs" aria-live="polite"><div className="drive-jobs-heading"><b>Live Drive inbox and posting status</b><button type="button" onClick={() => setRetryTick((tick) => tick + 1)}>Refresh now</button></div>{driveJobs.length ? driveJobs.slice(0, 12).map((job) => {
-          const progress = job.result?.progress;
-          const isCarousel = job.result?.media_kind === 'carousel' || job.mime_type === 'image/carousel';
-          const timestamp = new Date(job.updated_at || job.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-          return <div key={job.id} className={!!job.result?.review ? 'drive-job-needs-review' : ''}>
-            <span><strong>{job.file_name}</strong><small>{job.account_name} · {(job.platforms || []).join(', ') || 'Destination needs correction'} · {isCarousel ? `${job.result?.source_drive_files?.length || 'Photo'}-image carousel` : job.mime_type || 'Video'} · {(Number(job.file_size || 0) / 1024 / 1024).toFixed(1)} MB</small></span>
-           <em className={`drive-job-status ${job.status || 'unknown'}`}>{job.result?.brand_reviews?.length ? 'brand decision needed' : job.result?.review ? 'needs correction' : String(job.status || 'unknown').replaceAll('_', ' ')}</em>
-             <small className="drive-job-progress">{progress?.detail || (job.status === 'queued' ? 'Waiting for the intake worker…' : job.status === 'publishing' ? 'Publishing to selected accounts…' : job.status === 'completed' ? 'Published successfully.' : job.status === 'partial' ? 'Some accounts published; check the post history.' : job.status === 'review' || job.result?.brand_reviews?.length ? 'Held before publishing. Open Video review to inspect the video and decide.' : job.status === 'failed' ? 'Needs attention.' : job.status === 'stopped' ? 'Stopped; this video was not published.' : 'Preparing media…')} · Updated {timestamp}</small>
-            {!!progress?.destinations?.length && <small className="drive-job-destinations">{progress.destinations.map((target) => `${target.platform} · ${target.account}: ${target.status}${target.error ? ` (${target.error})` : ''}`).join('  |  ')}</small>}
-            {!!job.result?.source_drive_files?.length && <details className="drive-job-files"><summary>Carousel contents ({job.result.source_drive_files.length} images)</summary><small>{job.result.source_drive_files.map((item) => item.name).join(' · ')}</small></details>}
-              {!!job.result?.brand_reviews?.length && <small className="drive-job-review-reason">Automatic check stopped this post to avoid sending it to the wrong brand. {job.result.brand_reviews.map((item) => `${item.brand_name}: ${item.reason}`).join(' · ')} <button type="button" onClick={() => onNavigate('team-video-review')}>Open review</button></small>}
-              {!!job.result?.review && <small className="drive-job-review-reason">Automatic check stopped this post to avoid sending it to the wrong brand. {job.result?.review?.reason || job.error || 'Correct the filename or account mapping and upload again.'}</small>}
-            {job.error && !job.result?.review && <small className="drive-job-error">{job.error}</small>}
-          </div>;
-        }) : <p className="drive-job-empty">{driveState.connected ? 'No media has entered this inbox yet. Upload a video or image batch to the linked folder; videos appear within about 10 seconds. Carousel batches wait 90 seconds for all image uploads to finish.' : 'Connect the team Google Drive above before uploading. Without a linked Drive, new media cannot be detected or shown here.'}</p>}</div>
-      </section></MineralSurface>
-      <form className="team-video-form" onSubmit={submit}>
-        <MineralSurface className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><section className="team-video-panel">
-          <div className="team-video-section-title"><span>01</span><div><h2>Choose the brand and video</h2><p>The selected brand controls the facts, voice, and caption rules.</p></div></div>
-          <label className="team-field"><span>Brand profile</span><select value={brandKey} onChange={(event) => selectBrand(event.target.value)} required disabled={brandLoading || !!brandLoadError}><option value="">{brandLoading ? 'Loading saved brand profiles…' : brandLoadError ? 'Brand profiles unavailable' : 'Choose a saved brand profile'}</option>{brands.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></label>
-          <label className="team-video-drop" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const dropped = event.dataTransfer.files?.[0]; if (dropped) selectVideo(dropped); }}><span className="team-video-drop-mark">↑</span><b>{file ? file.name : 'Choose or drop a video'}</b><small>{file ? `${(file.size / 1024 / 1024).toFixed(1)} MB · ${file.type || 'video'}` : 'MP4, MOV, WebM · up to 400 MB'}</small><input type="file" accept="video/*" onChange={(event) => { const input = event.currentTarget; selectVideo(input.files?.[0] || null); input.value = ''; }} /></label>
-          <label className="team-field"><span>Optional editor note</span><textarea value={brief} onChange={(event) => setBrief(event.target.value)} rows={3} maxLength={2000} placeholder="Campaign context, key message, or anything the video does not make clear." /></label>
-        </section></MineralSurface>
+  const submit = (event) => {
+    event.preventDefault();
+    void submitPipeline();
+  };
 
-        <MineralSurface className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><section className="team-video-panel">
-          <div className="team-video-section-title"><span>02</span><div><h2>Select platforms and accounts</h2><p>Choose every destination. You can select multiple accounts on the same platform.</p></div></div>
-          <label className="team-field team-account-search"><span>Search accounts across all platforms</span><input type="search" value={accountSearch} onChange={(event) => setAccountSearch(event.target.value)} placeholder="Search account name, handle, or platform" /><small>{filteredConnections.length} of {connections.length} connected accounts · YouTube, Instagram, Facebook, X</small></label>
-          {connectionsLoading ? <p className="team-video-empty">Loading connected accounts…</p> : !connections.length ? <p className="team-video-empty">No connected accounts are available. Connect accounts in Driftpost first.</p> : <div className="team-account-groups">{PLATFORMS.map(({ id, name }) => {
-            const accounts = filteredConnections.filter((item) => item.platform === id);
-            if (!accounts.length) return null;
-            return <fieldset className="team-account-group" key={id}><legend>{name}</legend>{accounts.map((account) => {
-              const matchesBrand = accountBrand(account);
-              const confirmed = confirmedAccountIds.includes(account.id);
-              return <div className={`team-account ${selectedIds.includes(account.id) ? 'selected' : ''}`} key={account.id}>
-                <input type="checkbox" checked={selectedIds.includes(account.id)} disabled={!brand || (!matchesBrand && !confirmed)} onChange={() => toggleAccount(account)} />
-                <span><b>{account.account_name || name}</b><small>{!brand ? 'Choose a brand profile above to enable this account.' : matchesBrand ? 'Matches this brand' : 'This account name does not clearly match the selected brand.'}</small>
-                  {brand && !matchesBrand && <label className="team-account-confirm"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmedAccountIds((old) => event.target.checked ? [...old, account.id] : old.filter((item) => item !== account.id))} /><small>I confirm this account belongs to {brand.label}.</small></label>}
-                </span>
-              </div>;
-            })}</fieldset>;
-          })}</div>}
-          {connections.length > 0 && !filteredConnections.length && <p className="team-video-empty">No connected accounts match “{accountSearch}”.</p>}
-          {chosen.length > 0 && <p className="team-selection-summary">{chosen.length} account{chosen.length === 1 ? '' : 's'} selected · {selectedPlatforms.map((pid) => PLATFORM_LABELS[pid]).join(', ')}</p>}
-        </section></MineralSurface>
+  const confirmSchedule = () => {
+    if (!schedDate || !schedTime) return setError('Pick a date and time to schedule.');
+    const target = new Date(`${schedDate}T${schedTime}`);
+    if (Number.isNaN(target.getTime()) || target.getTime() < Date.now() + 60_000) {
+      return setError('Choose a future date and time (at least 1 minute from now).');
+    }
+    void submitPipeline({
+      scheduledIso: target.toISOString(),
+      repeatDays: schedRepeatDays,
+      repeatCount: schedRepeatCount,
+    });
+  };
 
-        <MineralSurface className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><section className="team-video-panel">
-          <div className="team-video-section-title"><span>03</span><div><h2>Destination options</h2><p>Only settings supported by the selected platforms are enabled.</p></div></div>
-          <div className="team-options-grid">
-            {file && selectedPlatforms.includes('youtube') && <TeamCoverField title="YouTube thumbnail" value={youtubeThumb} setValue={setYoutubeThumb} platform="youtube" setError={setError} setBusy={(busy) => setCoverBusy('youtube', busy)} />}
-            {file && selectedPlatforms.includes('instagram') && <TeamCoverField title="Instagram Reel cover" value={instagramCover} setValue={setInstagramCover} platform="instagram" setError={setError} setBusy={(busy) => setCoverBusy('instagram', busy)} />}
-            {file && selectedPlatforms.includes('facebook') && <TeamCoverField title="Facebook video cover" value={facebookCover} setValue={setFacebookCover} platform="facebook" setError={setError} setBusy={(busy) => setCoverBusy('facebook', busy)} />}
-            {selectedPlatforms.includes('instagram') && <label className="team-option"><input type="checkbox" checked={instagramStory} onChange={(event) => setInstagramStory(event.target.checked)} /><span><b>Also publish as an Instagram Story</b><small>Stories expire after 24 hours and use the selected Instagram account(s).</small></span></label>}
-            {selectedPlatforms.includes('instagram') && <label className="team-field"><span>Instagram collaborators (up to 3)</span><input value={collaborators} onChange={(event) => setCollaborators(event.target.value)} placeholder="handles separated by commas" aria-invalid={!!collaborators && !!parseInstagramCollaborators(collaborators).error} /><small>{parseInstagramCollaborators(collaborators).error || 'Meta must accept each handle and the account must have collaborator access.'}</small></label>}
-            {selectedPlatforms.includes('instagram') && selectedPlatforms.includes('facebook') && <label className="team-option"><input type="checkbox" checked={crosspost} onChange={(event) => setCrosspost(event.target.checked)} /><span><b>Cross-post Instagram to Facebook</b><small>Use the selected Facebook accounts as the mirrored destination.</small></span></label>}
+  const stopJob = async (jobId) => {
+    setStoppingJobId(jobId);
+    setError('');
+    try {
+      await api(`/api/intake/drive/jobs/${encodeURIComponent(jobId)}/stop`, session.access_token, { method: 'POST' });
+      setDriveScanTick((t) => t + 1);
+    } catch (e) {
+      setError(e?.message || 'Could not stop this post.');
+    } finally {
+      setStoppingJobId('');
+    }
+  };
+
+  const jobProgressPercent = (job) => {
+    const p = Number(job?.result?.progress?.percent);
+    if (Number.isFinite(p) && p > 0) return Math.min(100, p);
+    const s = String(job?.status || '').toLowerCase();
+    if (s === 'queued') return 10;
+    if (s === 'processing') return 45;
+    if (s === 'publishing') return 92;
+    if (['completed', 'partial', 'failed', 'stopped'].includes(s)) return 100;
+    return 15;
+  };
+
+  return (
+    <div className="ws team-video-page">
+      <WorkspaceNav page="team-video" onNavigate={onNavigate} email={session.user?.email} onSignOut={onSignOut} />
+      <main className="team-video-main">
+        <header className="team-video-heading">
+          <span>TEAM PIPELINE</span>
+          <h1>Team Video</h1>
+          <button type="button" className="team-review-refresh" onClick={() => onNavigate('team-video-review')}>Stopped review</button>
+        </header>
+
+        {!isAiAccount(session.user?.email) && (
+          <div className="team-video-alert" role="alert">This private workflow is only available to approved team accounts.</div>
+        )}
+
+        <form className="team-video-form" onSubmit={submit}>
+          <BorderGlow className="bg-glow" backgroundColor="#111114" borderRadius={14} glowColor="217 91 60" colors={['#3b82f6', '#60a5fa', '#93c5fd']} fillOpacity={0.12} glowRadius={22}>
+            <section className="team-video-panel">
+              <div className="team-video-section-title">
+                <span>↑</span>
+                <div>
+                  <h2>Upload media</h2>
+                </div>
+              </div>
+
+              <label
+                className="team-video-drop"
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={(event) => { event.preventDefault(); selectMedia(event.dataTransfer.files); }}
+              >
+                <span className="team-video-drop-mark">↑</span>
+                <b>
+                  {!mediaFiles.length
+                    ? 'Choose or drop a video or carousel images'
+                    : isVideoSelection
+                      ? file.name
+                      : `${mediaFiles.length} image${mediaFiles.length === 1 ? '' : 's'} selected`}
+                </b>
+                <small>
+                  {!mediaFiles.length
+                    ? 'Video (MP4, MOV, WebM · up to 400 MB) or 1–10 Images (JPG, PNG, WebP)'
+                    : isVideoSelection
+                      ? `${(file.size / 1024 / 1024).toFixed(1)} MB · ${file.type || 'video'}`
+                      : mediaFiles.map((item) => item.name).join(' · ')}
+                </small>
+                <input
+                  type="file"
+                  accept="video/*,image/*"
+                  multiple
+                  onChange={(event) => { const input = event.currentTarget; selectMedia(input.files); input.value = ''; }}
+                />
+              </label>
+
+              {mediaFiles.length > 0 && (
+                <div className="team-media-clear">
+                  <button type="button" onClick={() => { setMediaFiles([]); resetCoverState(); }}>Clear selected media</button>
+                </div>
+              )}
+
+              {isVideoSelection && (
+                <div className="team-cover-picker">
+                  <div className="team-cover-head">
+                    <div>
+                      <strong>Thumbnail / Cover</strong>
+                      <small>Let AI RAG pick the best frame, scrub your video, or upload a custom cover.</small>
+                    </div>
+                    <div className="team-cover-tabs" role="tablist" aria-label="Thumbnail mode">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={coverMode === 'auto'}
+                        className={coverMode === 'auto' ? 'active' : ''}
+                        onClick={() => { setCoverMode('auto'); setCoverFile(null); setCoverLabel(''); }}
+                      >
+                        Auto (AI)
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={coverMode === 'frame'}
+                        className={coverMode === 'frame' ? 'active' : ''}
+                        onClick={() => setCoverMode('frame')}
+                      >
+                        Pick frame
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={coverMode === 'upload'}
+                        className={coverMode === 'upload' ? 'active' : ''}
+                        onClick={() => setCoverMode('upload')}
+                      >
+                        Upload image
+                      </button>
+                    </div>
+                  </div>
+
+                  {coverMode === 'frame' && videoPreviewUrl && (
+                    <div className="team-cover-frame-box">
+                      <div className="team-cover-video-stage">
+                        <video
+                          ref={coverVideoRef}
+                          src={videoPreviewUrl}
+                          muted
+                          playsInline
+                          preload="metadata"
+                          onLoadedMetadata={(e) => {
+                            const vid = e.currentTarget;
+                            setVideoDuration(Number.isFinite(vid.duration) ? vid.duration : 0);
+                            setVideoTime(0);
+                            void buildFilmstrip(vid);
+                          }}
+                          onTimeUpdate={(e) => setVideoTime(e.currentTarget.currentTime || 0)}
+                        />
+                      </div>
+                      <div className="team-cover-scrubber">
+                        <span>{formatTime(videoTime)}</span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={videoDuration || 1}
+                          step={0.05}
+                          value={Math.min(videoTime, videoDuration || 1)}
+                          onChange={(e) => {
+                            const next = Number(e.currentTarget.value);
+                            setVideoTime(next);
+                            if (coverVideoRef.current) coverVideoRef.current.currentTime = next;
+                          }}
+                        />
+                        <span>{formatTime(videoDuration)}</span>
+                        <button
+                          type="button"
+                          className="team-cover-capture-btn"
+                          disabled={coverBusy || !videoDuration}
+                          onClick={async () => {
+                            setCoverBusy(true);
+                            setError('');
+                            try {
+                              const shot = await captureVideoFrameAt(coverVideoRef.current, videoTime);
+                              setCoverFile(shot.file);
+                              setCoverLabel(`Frame at ${formatTime(shot.time)}`);
+                            } catch (err) {
+                              setError(err?.message || 'Could not capture video frame.');
+                            } finally {
+                              setCoverBusy(false);
+                            }
+                          }}
+                        >
+                          {coverBusy ? 'Capturing…' : 'Use this frame'}
+                        </button>
+                      </div>
+                      {filmstrip.length > 0 && (
+                        <div className="team-cover-filmstrip" aria-label="Quick-pick video frames">
+                          {filmstrip.map((item, idx) => (
+                            <button
+                              key={idx}
+                              type="button"
+                              className={`team-cover-thumb ${coverLabel === `Frame at ${formatTime(item.time)}` ? 'selected' : ''}`}
+                              onClick={() => {
+                                setCoverFile(item.file);
+                                setCoverLabel(`Frame at ${formatTime(item.time)}`);
+                                if (coverVideoRef.current) coverVideoRef.current.currentTime = item.time;
+                                setVideoTime(item.time);
+                              }}
+                            >
+                              <img src={item.preview} alt={`Frame at ${formatTime(item.time)}`} />
+                              <span>{formatTime(item.time)}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {coverMode === 'upload' && (
+                    <label className="team-cover-upload-drop">
+                      <b>{coverFile ? coverFile.name : 'Choose or drop a custom thumbnail image'}</b>
+                      <small>JPG, PNG, or WebP · up to 10 MB · automatically fitted for Reels &amp; YouTube</small>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        onChange={(e) => {
+                          const img = e.currentTarget.files?.[0];
+                          e.currentTarget.value = '';
+                          if (!img) return;
+                          if (!img.type.startsWith('image/')) return setError('Thumbnail must be a JPG, PNG, or WebP image.');
+                          if (img.size > 10 * 1024 * 1024) return setError('Thumbnail image exceeds 10 MB.');
+                          setError('');
+                          setCoverFile(img);
+                          setCoverLabel(img.name);
+                        }}
+                      />
+                    </label>
+                  )}
+
+                  {coverMode !== 'auto' && coverPreviewUrl && (
+                    <div className="team-cover-selected-bar">
+                      <img src={coverPreviewUrl} alt="Selected thumbnail preview" />
+                      <div>
+                        <b>Manual thumbnail ready</b>
+                        <span>{coverLabel || coverFile?.name}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => { setCoverMode('auto'); setCoverFile(null); setCoverLabel(''); }}
+                      >
+                        Reset to Auto
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <label className="team-field">
+                <span>Optional description / AI caption instructions</span>
+                <textarea
+                  value={description}
+                  onChange={(event) => setDescription(event.target.value)}
+                  rows={3}
+                  maxLength={2000}
+                  placeholder="Optional: Add any changes, offers, prices, dates, or specific instructions for how the AI should write this caption."
+                />
+              </label>
+
+              {uploading && (
+                <div className="dp-progress-wrap" aria-live="polite">
+                  <div className="dp-progress-head">
+                    <span>Uploading media to Driftpost…</span>
+                    <b>{uploadPercent}%</b>
+                  </div>
+                  <div className="dp-progress-track">
+                    <i style={{ width: `${uploadPercent}%` }} />
+                  </div>
+                </div>
+              )}
+
+              {error && <p className="team-video-error" role="alert">{error}</p>}
+              {notice && <div className="feed-it-success" role="status">{notice}</div>}
+
+              <div className="team-video-actions">
+                <button type="submit" disabled={uploading || generatingCaptions || !mediaFiles.length || !isAiAccount(session.user?.email)}>
+                  {uploading ? `Uploading (${uploadPercent}%)…` : 'Send to automated pipeline'}
+                </button>
+                <button
+                  type="button"
+                  className="team-video-generate-btn"
+                  disabled={uploading || generatingCaptions || !mediaFiles.length || !isAiAccount(session.user?.email)}
+                  onClick={handleGenerateCaptions}
+                >
+                  {generatingCaptions ? (captionStage || 'Generating captions…') : 'Generate captions'}
+                </button>
+                <button
+                  type="button"
+                  className="team-video-schedule-btn"
+                  disabled={uploading || generatingCaptions || !mediaFiles.length || !isAiAccount(session.user?.email)}
+                  onClick={openScheduleSheet}
+                >
+                  Schedule
+                </button>
+              </div>
+
+              {generatedCaptions && (
+                <div className="team-captions-panel" aria-live="polite">
+                  <div className="team-captions-head">
+                    <div className="team-captions-title-wrap">
+                      <strong>Generated captions</strong>
+                      <div className="team-captions-badges">
+                        <span className="team-cap-badge brand">
+                          {captionMeta.brand?.name || 'Auto-detected from media'}
+                        </span>
+                        {captionMeta.platforms.map((p) => (
+                          <span key={p} className="team-cap-badge platform">
+                            {p === 'x' ? 'X' : p.charAt(0).toUpperCase() + p.slice(1)}
+                          </span>
+                        ))}
+                        {captionMeta.instagramTags.map((tag) => (
+                          <span key={tag} className="team-cap-badge tag">@{String(tag).replace(/^@+/, '')}</span>
+                        ))}
+                        <span className="team-cap-badge mode">
+                          {captionMeta.usedDesc ? 'Media + description' : 'Media only'}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="team-captions-head-actions">
+                      <button
+                        type="button"
+                        className="team-captions-regen-btn"
+                        disabled={generatingCaptions || uploading}
+                        onClick={handleGenerateCaptions}
+                      >
+                        {generatingCaptions ? 'Regenerating…' : 'Regenerate'}
+                      </button>
+                      <button
+                        type="button"
+                        className="team-captions-clear-btn"
+                        disabled={generatingCaptions}
+                        onClick={() => {
+                          setGeneratedCaptions(null);
+                          setCaptionMeta({ brand: null, platforms: [], instagramTags: [], usedDesc: false });
+                          setCopiedKey('');
+                        }}
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="team-captions-tabs" role="tablist" aria-label="Caption platform">
+                    {[
+                      ['instagram', 'Instagram'],
+                      ['youtube', 'YouTube'],
+                      ['facebook', 'Facebook'],
+                      ['x', 'X'],
+                    ]
+                      .filter(([key]) => !captionMeta.platforms.length || captionMeta.platforms.includes(key))
+                      .map(([key, label]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          role="tab"
+                          aria-selected={captionPlatform === key}
+                          className={captionPlatform === key ? 'active' : ''}
+                          onClick={() => setCaptionPlatform(key)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                  </div>
+
+                  {captionPlatform === 'instagram' && (
+                    <div className="team-caption-editor">
+                      <div className="team-caption-editor-bar">
+                        <span>Instagram caption</span>
+                        <button type="button" onClick={() => copyText('ig', generatedCaptions.instagram?.caption)}>
+                          {copiedKey === 'ig' ? 'Copied!' : 'Copy'}
+                        </button>
+                      </div>
+                      <textarea
+                        rows={7}
+                        value={generatedCaptions.instagram?.caption || ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setGeneratedCaptions((old) => ({ ...old, instagram: { ...(old?.instagram || {}), caption: val } }));
+                        }}
+                      />
+                    </div>
+                  )}
+
+                  {captionPlatform === 'youtube' && (
+                    <div className="team-caption-editor">
+                      <div className="team-caption-editor-bar">
+                        <span>YouTube title</span>
+                        <button type="button" onClick={() => copyText('yt-title', generatedCaptions.youtube?.title)}>
+                          {copiedKey === 'yt-title' ? 'Copied!' : 'Copy title'}
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        maxLength={100}
+                        value={generatedCaptions.youtube?.title || ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setGeneratedCaptions((old) => ({ ...old, youtube: { ...(old?.youtube || {}), title: val } }));
+                        }}
+                      />
+                      <div className="team-caption-editor-bar">
+                        <span>YouTube description</span>
+                        <button type="button" onClick={() => copyText('yt-desc', generatedCaptions.youtube?.description)}>
+                          {copiedKey === 'yt-desc' ? 'Copied!' : 'Copy description'}
+                        </button>
+                      </div>
+                      <textarea
+                        rows={6}
+                        value={generatedCaptions.youtube?.description || ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setGeneratedCaptions((old) => ({ ...old, youtube: { ...(old?.youtube || {}), description: val } }));
+                        }}
+                      />
+                      <div className="team-caption-editor-bar">
+                        <span>YouTube tags</span>
+                        <button type="button" onClick={() => copyText('yt-tags', generatedCaptions.youtube?.tags)}>
+                          {copiedKey === 'yt-tags' ? 'Copied!' : 'Copy tags'}
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        value={generatedCaptions.youtube?.tags || ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setGeneratedCaptions((old) => ({ ...old, youtube: { ...(old?.youtube || {}), tags: val } }));
+                        }}
+                      />
+                    </div>
+                  )}
+
+                  {captionPlatform === 'facebook' && (
+                    <div className="team-caption-editor">
+                      <div className="team-caption-editor-bar">
+                        <span>Facebook post</span>
+                        <button type="button" onClick={() => copyText('fb', generatedCaptions.facebook?.message)}>
+                          {copiedKey === 'fb' ? 'Copied!' : 'Copy'}
+                        </button>
+                      </div>
+                      <textarea
+                        rows={6}
+                        value={generatedCaptions.facebook?.message || ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setGeneratedCaptions((old) => ({ ...old, facebook: { ...(old?.facebook || {}), message: val } }));
+                        }}
+                      />
+                    </div>
+                  )}
+
+                  {captionPlatform === 'x' && (
+                    <div className="team-caption-editor">
+                      <div className="team-caption-editor-bar">
+                        <span>X post ({Array.from(generatedCaptions.x?.text || '').length}/280)</span>
+                        <button type="button" onClick={() => copyText('x', generatedCaptions.x?.text)}>
+                          {copiedKey === 'x' ? 'Copied!' : 'Copy'}
+                        </button>
+                      </div>
+                      <textarea
+                        rows={4}
+                        maxLength={280}
+                        value={generatedCaptions.x?.text || ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setGeneratedCaptions((old) => ({ ...old, x: { ...(old?.x || {}), text: val } }));
+                        }}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          </BorderGlow>
+        </form>
+
+        <BorderGlow className="bg-glow" backgroundColor="#111114" borderRadius={14} glowColor="217 91 60" colors={['#3b82f6', '#60a5fa', '#93c5fd']} fillOpacity={0.12} glowRadius={22}>
+          <section className="team-video-panel drive-intake-panel">
+            <div className="team-video-section-title">
+              <span>↗</span>
+              <div>
+                <h2>Inbox &amp; Google Drive</h2>
+              </div>
+            </div>
+
+            {driveState.connected ? (
+              <div className="drive-intake-ready">
+                <b>Drive connected · {driveState.google_email}</b>
+                <a href={driveState.folder_url} target="_blank" rel="noreferrer">Open Driftpost Video Intake folder ↗</a>
+              </div>
+            ) : (
+              <div className="drive-intake-connect">
+                <p>{driveState.loading ? 'Checking Google Drive setup…' : driveState.error || 'Connect the Famebros Drive account to turn on automatic Drive intake.'}</p>
+                <button type="button" onClick={connectDrive} disabled={driveBusy || driveState.loading}>
+                  {driveBusy ? 'Opening Google…' : 'Connect Google Drive'}
+                </button>
+              </div>
+            )}
+
+            <details className="dp-collapse" open={inboxOpen || hasActiveJobs} onToggle={(e) => setInboxOpen(e.currentTarget.open)}>
+              <summary>
+                <span>Live inbox and posting status ({driveJobs.length})</span>
+                <button
+                  type="button"
+                  className="dp-collapse-action"
+                  onClick={(e) => { e.preventDefault(); e.stopPropagation(); setDriveScanTick((t) => t + 1); }}
+                >
+                  Refresh now
+                </button>
+              </summary>
+              <div className="dp-collapse-body">
+                <div className="drive-intake-jobs" aria-live="polite">
+                  {driveScanError && <small className="drive-job-error">{driveScanError}</small>}
+                  {driveJobs.length ? driveJobs.slice(0, 50).map((job) => {
+                    const progress = job.result?.progress;
+                    const percent = jobProgressPercent(job);
+                    const isCarousel = job.result?.media_kind === 'carousel' || job.mime_type === 'image/carousel';
+                    const dateStamp = new Date(job.updated_at || job.created_at).toLocaleString([], {
+                      month: 'short',
+                      day: 'numeric',
+                      hour: 'numeric',
+                      minute: '2-digit',
+                    });
+                    const brandLabel =
+                      job.result?.brand_name ||
+                      job.account_name ||
+                      job.result?.matched_brand ||
+                      'Unassigned brand';
+                    const createdMs = Date.parse(job.created_at || job.updated_at || 0);
+                    const canStop = ['queued', 'processing', 'review'].includes(job.status)
+                      || (job.status === 'publishing' && (!createdMs || Date.now() - createdMs > 2 * 60 * 1000));
+                    const autoInstagramTags = (Array.isArray(job.result?.instagram_tags) && job.result.instagram_tags.length
+                      ? job.result.instagram_tags
+                      : getAssignedInstagramTagsForBrand({ brandId: job.result?.brand_id, brandName: job.account_name, accountName: job.file_name })
+                    ).map((h) => `@${String(h).replace(/^@+/, '')}`);
+                    return (
+                      <div key={job.id} className={!!job.result?.review ? 'drive-job-needs-review' : ''}>
+                        <div className="dp-job-top">
+                          <span>
+                            <div className="dp-job-title-row">
+                              <span className="dp-job-brand-pill">{brandLabel}</span>
+                              <strong>{job.file_name}</strong>
+                            </div>
+                            <small>
+                              Brand: <b>{brandLabel}</b> · {(job.platforms || []).join(', ') || 'Destination needs correction'} · {isCarousel ? `${job.result?.source_drive_files?.length || 'Photo'}-image carousel` : job.mime_type || 'Video'} · {(Number(job.file_size || 0) / 1024 / 1024).toFixed(1)} MB
+                              {autoInstagramTags.length ? ` · Auto-tags: ${autoInstagramTags.join(', ')}` : ''}
+                            </small>
+                          </span>
+                          <div className="dp-job-badges">
+                            <em className={`drive-job-status ${job.status || 'unknown'}`}>
+                              {job.result?.brand_reviews?.length ? 'brand decision needed' : job.result?.review ? 'needs correction' : String(job.status || 'unknown').replaceAll('_', ' ')}
+                            </em>
+                            {canStop && (
+                              <button
+                                type="button"
+                                className="dp-stop-btn"
+                                disabled={stoppingJobId === job.id}
+                                onClick={() => stopJob(job.id)}
+                              >
+                                {stoppingJobId === job.id ? 'Stopping…' : 'Stop'}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <div className={`dp-progress-wrap is-${job.status || 'queued'}`}>
+                          <div className="dp-progress-head">
+                            <span>{progress?.detail || (job.status === 'queued' ? 'Waiting for the intake worker…' : job.status === 'publishing' ? 'Publishing to selected accounts…' : job.status === 'completed' ? 'Published successfully.' : job.status === 'partial' ? 'Some accounts published; check the post history.' : job.status === 'review' || job.result?.brand_reviews?.length ? 'Held before publishing. Open Video review to inspect the video and decide.' : job.status === 'failed' ? 'Needs attention.' : job.status === 'stopped' ? 'Stopped; this post was not published.' : 'Preparing media…')}</span>
+                            <b>{percent}% · {dateStamp}</b>
+                          </div>
+                          <div className="dp-progress-track">
+                            <i style={{ width: `${percent}%` }} />
+                          </div>
+                        </div>
+                        {!!progress?.destinations?.length && (
+                          <small className="drive-job-destinations">
+                            {progress.destinations.map((target) => `${target.platform} · ${target.account}: ${target.status}${target.error ? ` (${target.error})` : ''}`).join('  |  ')}
+                          </small>
+                        )}
+                        {!!job.result?.source_drive_files?.length && (
+                          <details className="drive-job-files">
+                            <summary>Carousel contents ({job.result.source_drive_files.length} images)</summary>
+                            <small>{job.result.source_drive_files.map((item) => item.name).join(' · ')}</small>
+                          </details>
+                        )}
+                        {!!job.result?.brand_reviews?.length && (
+                          <small className="drive-job-review-reason">
+                            Automatic check stopped this post to avoid sending it to the wrong brand. {job.result.brand_reviews.map((item) => `${item.brand_name}: ${item.reason}`).join(' · ')}{' '}
+                            <button type="button" onClick={() => onNavigate('team-video-review')}>Open review</button>
+                          </small>
+                        )}
+                        {!!job.result?.review && (
+                          <small className="drive-job-review-reason">
+                            Automatic check stopped this post to avoid sending it to the wrong brand. {job.result?.review?.reason || job.error || 'Correct the filename or account mapping and upload again.'}
+                          </small>
+                        )}
+                        {job.error && !job.result?.review && <small className="drive-job-error">{job.error}</small>}
+                      </div>
+                    );
+                  }) : (
+                    <p className="drive-job-empty">No media has entered this inbox yet. Upload above or drop a file into the linked Google Drive folder.</p>
+                  )}
+                </div>
+              </div>
+            </details>
+
+            <details className="drive-intake-guide">
+              <summary>How to name uploads</summary>
+              <div className="drive-intake-guide-body">
+                <p>Put the brand or connected account name in the filename. For example:</p>
+                <p><code>@mahalaxmi.jewellers.kurla.mp4</code></p>
+                <p>To target more than one brand, separate names with commas. To limit platforms, add <code>-- facebook,instagram</code> before the extension.</p>
+                <p>Photo carousels: upload 1–10 images directly above, or in Drive create a <strong>folder named after the brand</strong> (for example, <code>Rajlaxmi Jewellers</code>) and drop up to 10 photos inside it. The first photo is automatically posted to your Instagram Story.</p>
+              </div>
+            </details>
+
+            <details className="drive-intake-guide">
+              <summary>Famebros Studio · Automatic Instagram Tagging List ({FAMEBROS_INSTAGRAM_TAGGING_LIST.length} brands)</summary>
+              <div className="drive-intake-guide-body">
+                <p><strong>TEAM INSTRUCTION:</strong> Driftpost automatically applies and verifies these handles whenever a matching brand is processed:</p>
+                <ul>
+                  {FAMEBROS_INSTAGRAM_TAGGING_LIST.map((entry) => (
+                    <li key={entry.brandId}><strong>{entry.number}. {entry.brandName}:</strong> {entry.handles.map((h) => `@${h}`).join(', ')}</li>
+                  ))}
+                </ul>
+              </div>
+            </details>
+          </section>
+        </BorderGlow>
+      </main>
+
+      {schedOpen && (
+        <div
+          className="team-sched-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Schedule Team Video post"
+          onClick={(e) => { if (e.target === e.currentTarget && !uploading) setSchedOpen(false); }}
+        >
+          <div className="team-sched-sheet">
+            <span className="team-sched-handle" aria-hidden="true" />
+            <div className="team-sched-head">
+              <div>
+                <h3>Schedule automated post</h3>
+                <small>Choose when Driftpost should publish this {isVideoSelection ? 'video' : 'carousel'}.</small>
+              </div>
+              <button type="button" className="team-sched-close" disabled={uploading} onClick={() => setSchedOpen(false)} aria-label="Close schedule modal">✕</button>
+            </div>
+
+            <div className="team-sched-presets" role="group" aria-label="Quick time presets">
+              <button type="button" onClick={() => applySchedulePreset(1, null)}>In 1 hour</button>
+              <button type="button" onClick={() => applySchedulePreset(0, 20)}>Tonight 8:00 PM</button>
+              <button type="button" onClick={() => applySchedulePreset(24, 10)}>Tomorrow 10:00 AM</button>
+              <button type="button" onClick={() => applySchedulePreset(24, 19)}>Tomorrow 7:00 PM</button>
+            </div>
+
+            <div className="team-sched-inputs">
+              <label>
+                <span>Date</span>
+                <input
+                  type="date"
+                  value={schedDate}
+                  min={toLocalDateInput(new Date())}
+                  onChange={(e) => setSchedDate(e.target.value)}
+                />
+              </label>
+              <label>
+                <span>Time</span>
+                <input
+                  type="time"
+                  value={schedTime}
+                  onChange={(e) => setSchedTime(e.target.value)}
+                />
+              </label>
+            </div>
+
+            <div className="team-sched-repeat">
+              <label>
+                <span>Repeat</span>
+                <select value={schedRepeatDays} onChange={(e) => setSchedRepeatDays(Number(e.target.value))}>
+                  <option value={0}>Does not repeat</option>
+                  <option value={2}>Every 2 days</option>
+                  <option value={7}>Every week</option>
+                  <option value={30}>Every month</option>
+                </select>
+              </label>
+              {schedRepeatDays > 0 && (
+                <label>
+                  <span>Times</span>
+                  <select value={schedRepeatCount} onChange={(e) => setSchedRepeatCount(Number(e.target.value))}>
+                    {[2, 3, 4, 6, 8, 12].map((n) => <option key={n} value={n}>{n} posts</option>)}
+                  </select>
+                </label>
+              )}
+            </div>
+
+            {schedDate && schedTime && (
+              <div className="team-sched-summary">
+                <span>Scheduled for</span>
+                <b>{new Date(`${schedDate}T${schedTime}`).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</b>
+              </div>
+            )}
+
+            {error && <p className="team-video-error" role="alert">{error}</p>}
+
+            <div className="team-sched-footer">
+              <button type="button" className="team-sched-cancel" disabled={uploading} onClick={() => setSchedOpen(false)}>Cancel</button>
+              <button type="button" className="team-sched-confirm" disabled={uploading || !schedDate || !schedTime} onClick={confirmSchedule}>
+                {uploading ? `Scheduling (${uploadPercent}%)…` : 'Schedule post'}
+              </button>
+            </div>
           </div>
-          <label className="team-option team-auto"><input type="checkbox" checked={autoPublish} onChange={(event) => setAutoPublish(event.target.checked)} /><span><b>Publish automatically after analysis</b><small>Driftpost validates every selected destination before publishing. Turn this off to prepare drafts without publishing.</small></span></label>
-        </section></MineralSurface>
-        {error && <p className="team-video-error" role="alert">{error}</p>}
-        <div className="team-video-actions"><button type="submit" disabled={activeJobs >= 3 || pendingCoverCount > 0 || connectionsLoading || !connections.length || !brand || !file || !chosen.length}>{pendingCoverCount ? 'Preparing cover…' : activeJobs >= 3 ? 'Three analyses already running' : autoPublish ? 'Analyze and publish' : 'Analyze and review'}</button><small>{activeJobs ? `${activeJobs} analysis${activeJobs === 1 ? '' : 'es'} running. You can start up to 3 at once.` : 'The original post creation flow is unchanged.'}</small></div>
-      </form>
-        {!!jobs.length && <section className="team-video-jobs" aria-label="Video processing jobs"><div className="team-video-section-title"><span>↻</span><div><h2>Video processing jobs</h2><p>Each job keeps its own accounts, captions, covers, and video while other analyses run.</p></div></div>{jobs.map((job) => <article className="team-video-job" key={job.id}><div><b>{job.brand || 'Team video'}</b><small>{job.message || (job.status === 'ready' ? 'Draft ready.' : job.status)}</small>{job.warning && <small className="team-job-warning">{job.warning}</small>}{job.coverWarning && <small className="team-job-warning">{job.coverWarning}</small>}</div>{job.status === 'ready' && <button type="button" onClick={() => openJob(job)}>{job.autoPublish ? 'Open publishing status' : 'Open draft'}</button>}{job.status === 'review' && <button type="button" onClick={() => onNavigate('team-video-review')}>Review video</button>}{job.status === 'failed' && <button type="button" onClick={() => loadJobForRetry(job)}>Load to retry</button>}</article>)}</section>}
-    </main>
-  </div>;
+        </div>
+      )}
+    </div>
+  );
 }

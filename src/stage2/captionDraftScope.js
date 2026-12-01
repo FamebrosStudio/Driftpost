@@ -37,6 +37,18 @@ export function readStageSelection(userId) {
   return selection;
 }
 
+export function captionBrandContext(selection, connectedBrand = null) {
+  const teamWorkflow = Boolean(selection?.teamWorkflow);
+  return {
+    brand: teamWorkflow
+      ? (selection.teamBrandLabel || connectedBrand?.label || '')
+      : selection?.type === 'common_brand' ? (connectedBrand?.label || '') : '',
+    // Team video review stores the exact brand-memory ID. Other account
+    // selections use display names and are resolved by the server.
+    brandId: teamWorkflow ? String(selection?.brandKey || '') : '',
+  };
+}
+
 function selectionFingerprint(selection) {
   return JSON.stringify({
     type: selection.type || '',

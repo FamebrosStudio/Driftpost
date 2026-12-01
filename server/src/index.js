@@ -6,15 +6,20 @@ import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import multer from 'multer';
 import { transcribeVideo } from './video-analysis.js';
+import { prepareInstagramVideo } from './instagram-video.js';
 import os from 'node:os';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createWriteStream } from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
 import { decryptJson, encryptJson, signState, verifyState } from './crypto.js';
-import { businessProfileAuthorizationUrl, businessProfileErrorMessage, driveIntakeAuthorizationUrl, exchangeBusinessProfileCode, exchangeGoogleCode, getGoogleIdentity, getYouTubeChannel, listBusinessProfileLocations, listBusinessReviews, refreshBusinessProfileToken, replyBusinessReview, shouldAutoReplyToBusinessReview, youtubeAuthorizationUrl } from './google.js';
+import { businessProfileAuthorizationUrl, businessProfileErrorMessage, businessReviewRating, DEFAULT_REVIEW_REPLIES, driveIntakeAuthorizationUrl, exchangeBusinessProfileCode, exchangeGoogleCode, getGoogleIdentity, getYouTubeChannel, HAIR_MATCH_SALON_REPLY, listBusinessProfileLocations, listBusinessReviews, refreshBusinessProfileToken, replyBusinessReview, reviewAutoReplyAction, sanitizeStarReplies, youtubeAuthorizationUrl } from './google.js';
 import { learnedVoice, markLatestUsed, markUsed, recordGeneration } from './captionMemory.js';
 import { consentState, forgetUser, hasPersonalisationConsent, recordConsent, POLICY_VERSION, PURPOSES } from './consent.js';
 import { setVideoThumbnail, uploadVideoResumable, validAccessToken } from './youtube-upload.js';
@@ -27,21 +32,30 @@ import { uploadMediaFile, downloadMediaFile } from './media-io.js';
 import { scheduleIdentity } from './schedule-fields.js';
 import { deleteResultsStatus } from './delete-results.js';
 import { runAutomationAction } from './automation-events.js';
-import { automationComment, automationWebhookSubscriptions, commentAutomationDecision, commentReplyEdge, commentReplyModes, incomingMessageReply, incomingMessageReplyText, validateAutomationRules } from './meta-automation-payloads.js';
+import { automationComment, automationWebhookSubscriptions, commentAutomationDecision, commentReplyEdge, commentReplyModes, incomingMessageReply, incomingMessageReplyText, matchesAutomationKeyword, validateAutomationRules } from './meta-automation-payloads.js';
 import { eraseUserMedia } from './storage-cleanup.js';
 import { enabledInstagramCollaborators, instagramCaptionRequiredError, nonEmptyCaption } from './caption-guards.js';
 import { createTemporaryMediaUrl, isOwnedMediaPath, isValidPreuploadedMedia } from './media-links.js';
 import { canUsePrivateBrandData } from './brand-access.js';
 import { isAllowedOrigin, normalizeHttpOrigin } from './cors-policy.js';
-import { createTelegramIntakeRouter, registerTelegramWebhook } from './telegram-intake.js';
-import { getDriveReviewFile, startGoogleDriveIntake, streamDriveReviewFile } from './google-drive-intake.js';
+import { enqueueDirectUpload, getDriveReviewFile, getDriveScanError, resolveIntakePreviewTarget, startGoogleDriveIntake, streamDriveReviewFile, triggerDriveScan } from './google-drive-intake.js';
 import { authorizeMcpDevice, createMcpDeviceAuthorization, findMcpAccessToken, pollMcpDeviceAuthorization } from './mcp-auth.js';
+import { registerMcpRoutes } from './mcp-server.js';
 
 const required = ['FRONTEND_URL', 'SUPABASE_URL', 'SUPABASE_SECRET_KEY', 'TOKEN_ENCRYPTION_KEY', 'STATE_SIGNING_SECRET'];
 const missing = required.filter((n) => !process.env[n]);
 if (missing.length) throw new Error(`Missing env: ${missing.join(', ')}`);
 
 const app = express();
+app.disable('x-powered-by');
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-site');
+  res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  next();
+});
 const port = Number(process.env.PORT || 10000);
 const BUCKET = process.env.MEDIA_BUCKET || 'driftpost-media';
 const MAX_UPLOAD_BYTES = 400 * 1024 * 1024;
@@ -53,6 +67,76 @@ const ACCEPTED_MEDIA_TYPES = new Set([
 ]);
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SECRET_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 const jobs = new Map();
+const publishIdempotencyMap = new Map();
+const publishFingerprintMap = new Map();
+const PUBLISH_DEDUPE_TTL_MS = 2 * 60 * 60 * 1000;
+const PUBLISH_FINGERPRINT_WINDOW_MS = 10 * 60 * 1000;
+
+function prunePublishDedupeMaps(now = Date.now()) {
+  for (const [k, entry] of publishIdempotencyMap) {
+    if (!entry || now - entry.createdAt > PUBLISH_DEDUPE_TTL_MS) publishIdempotencyMap.delete(k);
+  }
+  for (const [k, entry] of publishFingerprintMap) {
+    if (!entry || now - entry.createdAt > PUBLISH_DEDUPE_TTL_MS) publishFingerprintMap.delete(k);
+  }
+}
+
+function buildPublishFingerprint(userId, platform, connectionId, body = {}, files = []) {
+  const caption = [
+    body.yt_title || body.title || '',
+    body.yt_description || '',
+    body.ig_caption || '',
+    body.fb_message || '',
+    body.x_text || '',
+    body.text || '',
+  ].map((s) => String(s).trim()).join('|');
+  const mediaParts = [];
+  if (body.hasPreuploadedMedia === '1') {
+    for (let i = 0; i < 20; i++) {
+      const p = String(body[`mediaPath${i}`] || '');
+      if (!p) break;
+      mediaParts.push(`${p}:${body[`mediaSize${i}`] || ''}:${body[`mediaType${i}`] || ''}`);
+    }
+  } else {
+    for (const f of files) {
+      mediaParts.push(`${f.originalname || ''}:${f.size || 0}:${f.mimetype || ''}`);
+    }
+  }
+  return crypto
+    .createHash('sha256')
+    .update(`${userId}\n${platform}\n${connectionId}\n${mediaParts.join(',')}\n${caption}`)
+    .digest('hex');
+}
+
+function findDuplicatePublishJob(userId, idempotencyKey, fingerprint) {
+  const now = Date.now();
+  prunePublishDedupeMaps(now);
+  if (idempotencyKey) {
+    const entry = publishIdempotencyMap.get(`${userId}:${idempotencyKey}`);
+    if (entry) {
+      const existing = jobs.get(entry.jobId);
+      if (existing && existing.state !== 'failed') return existing;
+    }
+  }
+  if (fingerprint) {
+    const entry = publishFingerprintMap.get(`${userId}:${fingerprint}`);
+    if (entry) {
+      const existing = jobs.get(entry.jobId);
+      if (existing && existing.state !== 'failed') {
+        const isActive = existing.state === 'queued' || existing.state === 'uploading' || existing.state === 'publishing';
+        const isRecentCompleted = existing.state === 'completed' && (now - (existing.completedAt || existing.createdAt || now) < PUBLISH_FINGERPRINT_WINDOW_MS);
+        if (isActive || isRecentCompleted) return existing;
+      }
+    }
+  }
+  return null;
+}
+
+function recordPublishDedupe(userId, idempotencyKey, fingerprint, jobId) {
+  const now = Date.now();
+  if (idempotencyKey) publishIdempotencyMap.set(`${userId}:${idempotencyKey}`, { jobId, createdAt: now });
+  if (fingerprint) publishFingerprintMap.set(`${userId}:${fingerprint}`, { jobId, createdAt: now });
+}
 const scheduleWorkerHealth = {
   running: false,
   lastTickAt: null,
@@ -63,7 +147,13 @@ const scheduleWorkerHealth = {
 const allowedOrigins = (process.env.FRONTEND_URL || '').split(',').map(normalizeHttpOrigin).filter(Boolean);
 // Hardcoded fallback so the API stays reachable from the deployed frontend
 // even if FRONTEND_URL is missing on the server env.
-const KNOWN_ORIGINS = ['https://driftpostpage.vercel.app', 'https://driftpost.vercel.app'];
+const KNOWN_ORIGINS = [
+  'https://driftpostpage.vercel.app',
+  'https://driftpost.vercel.app',
+  'https://chatgpt.com',
+  'https://chat.openai.com',
+  'https://claude.ai',
+];
 const corsOptions = {
   origin: (origin, callback) => {
     // Allow server-to-server / curl / mobile apps with no Origin header,
@@ -78,7 +168,7 @@ const corsOptions = {
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Driftpost-AI-Grant', 'X-Driftpost-Team-Video'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'X-Driftpost-AI-Grant', 'X-Driftpost-Team-Video', 'Mcp-Session-Id'],
 };
 
 function parseInstagramCollaborators(raw) {
@@ -118,7 +208,14 @@ const upload = multer({
 app.set('trust proxy', 1);
 app.use(helmet({
   crossOriginResourcePolicy: false,
-  contentSecurityPolicy: false,
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'none'"],
+      frameAncestors: ["'none'"],
+      baseUri: ["'none'"],
+      formAction: ["'none'"],
+    },
+  },
   frameguard: { action: 'deny' },
   hsts: { maxAge: 31536000, includeSubDomains: true, preload: true },
 }));
@@ -411,7 +508,7 @@ const aiImageUpload = multer({
 
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: false, limit: '1mb' }));
-app.use('/api/intake/telegram', createTelegramIntakeRouter(supabase));
+// Instagram/Facebook webhooks handle incoming DMs & comments.
 
 async function requireUser(req, res, next) {
   const token = req.headers.authorization?.replace(/^Bearer\s+/i, '');
@@ -468,6 +565,8 @@ function mcpScopeForRequest(req) {
   const method = String(req.method || '').toUpperCase();
   const route = String(req.path || '');
   if (method === 'GET' && route === '/api/connections') return 'accounts:read';
+  if (method === 'GET' && /^\/api\/automations\/(instagram|facebook|google-business)$/.test(route)) return 'accounts:read';
+  if (method === 'GET' && route === '/api/analytics/accounts') return 'accounts:read';
   if (method === 'DELETE' && /^\/api\/connections\/[^/]+$/.test(route)) return 'accounts:manage';
   if (method === 'POST' && /^\/api\/oauth\/(youtube|facebook|instagram|x)\/start$/.test(route)) return 'accounts:connect';
   if (method === 'PUT' && route === '/api/mcp/media') return 'media:upload';
@@ -777,7 +876,6 @@ app.get('/api/config', (_req, res) => res.set('Cache-Control', 'no-store').json(
   ai: !!resolveProvider().hasKey,
   aiProvider: resolveProvider().id,
   supabase: !!(process.env.SUPABASE_URL && process.env.SUPABASE_SECRET_KEY),
-  telegram: !!process.env.TELEGRAM_BOT_TOKEN,
   drive: !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
 }));
 
@@ -809,9 +907,9 @@ app.get('/api/music/search', requireUser, musicLimit, async (req, res) => {
       },
       signal: AbortSignal.timeout(12000),
     });
-    const payload = await response.json().catch(() => ({}));
     if (!response.ok) {
-      const status = response.status === 401 ? 502 : response.status === 403 ? 403 : response.status === 429 ? 429 : 502;
+      await response.body?.cancel?.().catch(() => {});
+      const status = response.status === 403 ? 403 : response.status === 429 ? 429 : 502;
       const message = response.status === 401
         ? 'Epidemic Sound rejected the API key. Check the server secret.'
         : response.status === 403
@@ -821,6 +919,7 @@ app.get('/api/music/search', requireUser, musicLimit, async (req, res) => {
             : 'Epidemic Sound catalog search failed. Try again shortly.';
       return res.status(status).json({ error: message });
     }
+    const payload = await response.json().catch(() => ({}));
     res.set('Cache-Control', 'private, max-age=30').json({
       tracks: Array.isArray(payload.tracks) ? payload.tracks : [],
       pagination: payload.pagination || null,
@@ -905,7 +1004,7 @@ app.get('/api/music/tracks/:trackId/preview', requireUser, musicLimit, async (re
     }
     const { response, data } = preview;
     if (!response.ok || !data.url || (preview.kind === 'hls' && (!data.cookie?.name || !data.cookie?.value))) {
-      const status = response.status === 404 ? 404 : response.status === 429 ? 429 : response.status === 403 ? 403 : response.status === 401 ? 502 : 502;
+      const status = response.status === 404 ? 404 : response.status === 429 ? 429 : response.status === 403 ? 403 : 502;
       const error = response.status === 401
         ? 'Epidemic Sound rejected the server API key. Check EPIDEMIC_SOUND_API_KEY.'
         : response.status === 403
@@ -1053,7 +1152,7 @@ app.post('/api/ai/unlock', requireUser, aiUnlockLimit, (req, res) => {
   res.json({ grant });
 });
 
-app.get('/api/ai/access', requireUser, requireAiAccess, (_req, res) => res.json({ unlocked: true }));
+app.get('/api/ai/access', strictBurstLimit, requireUser, requireAiAccess, (_req, res) => res.json({ unlocked: true }));
 
 app.get('/api/connections', requireUser, connectionsLimit, burstLimit, async (req, res) => {
   try {
@@ -1146,12 +1245,142 @@ app.get('/api/automations/:platform', requireUser, connectionsLimit, burstLimit,
   res.json({ accounts: (connections || []).map((account) => ({ id: account.id, name: account.account_name, enabled: !!byId.get(account.id)?.enabled, rules: byId.get(account.id)?.rules || {} })), webhook_ready: !!(process.env.META_WEBHOOK_VERIFY_TOKEN && process.env.META_APP_SECRET) });
 });
 
+async function syncUnrepliedMetaComments(platform, connection, rules) {
+  const { privateReplyEnabled, publicReplyEnabled } = commentReplyModes(rules);
+  if (!privateReplyEnabled && !publicReplyEnabled) return { checked: 0, replied: 0, skipped: 0 };
+  const tokens = decryptJson(connection.encrypted_tokens);
+  const token = tokens?.access_token;
+  const accountId = String(connection.platform_account_id || '');
+  const pageId = String(tokens?.page_id || accountId);
+  if (!token || !accountId) return { checked: 0, replied: 0, skipped: 0 };
+
+  let posts = [];
+  if (platform === 'facebook') {
+    // Use /published_posts (requires pages_read_engagement, not pages_read_user_content)
+    // and then read comments on each published post.
+    const pubUrl = `https://graph.facebook.com/v26.0/${encodeURIComponent(accountId)}/published_posts?fields=id&limit=10&access_token=${encodeURIComponent(token)}`;
+    const pubRes = await fetch(pubUrl, { signal: AbortSignal.timeout(15000) });
+    const pubJson = await pubRes.json().catch(() => ({}));
+    if (!pubRes.ok) {
+      const errMsg = pubJson?.error?.message || `Could not fetch Facebook posts (${pubRes.status})`;
+      if (/pages_read_user_content|pages_read_engagement|\(#10\)/i.test(errMsg)) {
+        throw new Error('Meta blocked reading past Facebook comments for this Page token (new incoming comments still auto-reply via webhooks). Reconnect this Facebook Page with pages_read_engagement / pages_read_user_content enabled in Meta App to scan older comments.');
+      }
+      throw new Error(errMsg);
+    }
+    const rawPosts = Array.isArray(pubJson?.data) ? pubJson.data : [];
+    for (const p of rawPosts) {
+      if (!p?.id) continue;
+      const cUrl = `https://graph.facebook.com/v26.0/${encodeURIComponent(p.id)}/comments?fields=id,message,created_time,from,comments.limit(5){id,from}&limit=25&access_token=${encodeURIComponent(token)}`;
+      const cRes = await fetch(cUrl, { signal: AbortSignal.timeout(12000) });
+      const cJson = await cRes.json().catch(() => ({}));
+      if (cRes.ok) {
+        posts.push({ id: p.id, comments: { data: Array.isArray(cJson?.data) ? cJson.data : [] } });
+      }
+    }
+  } else {
+    const listUrl = `https://graph.facebook.com/v26.0/${encodeURIComponent(accountId)}/media?fields=id,comments.limit(25){id,text,timestamp,from,username,replies.limit(5){id,from,username}}&limit=10&access_token=${encodeURIComponent(token)}`;
+    const listRes = await fetch(listUrl, { signal: AbortSignal.timeout(15000) });
+    const listJson = await listRes.json().catch(() => ({}));
+    if (!listRes.ok) {
+      throw new Error(listJson?.error?.message || `Could not fetch ${platform} comments (${listRes.status})`);
+    }
+    posts = Array.isArray(listJson?.data) ? listJson.data : [];
+  }
+  let checked = 0;
+  let replied = 0;
+  let skipped = 0;
+  const MAX_REPLIES_PER_SWEEP = 25;
+
+  for (const post of posts) {
+    const comments = Array.isArray(post?.comments?.data) ? post.comments.data : [];
+    for (const comment of comments) {
+      if (replied >= MAX_REPLIES_PER_SWEEP) break;
+      const commentId = String(comment?.id || '').trim();
+      if (!commentId) continue;
+      checked++;
+
+      const authorId = String(comment?.from?.id || '');
+      if (authorId && (authorId === accountId || authorId === pageId)) {
+        skipped++;
+        continue;
+      }
+
+      const existingReplies = platform === 'facebook'
+        ? (Array.isArray(comment?.comments?.data) ? comment.comments.data : [])
+        : (Array.isArray(comment?.replies?.data) ? comment.replies.data : []);
+      const alreadyRepliedByOwner = existingReplies.some((rep) => {
+        const repAuthor = String(rep?.from?.id || '');
+        if (repAuthor && (repAuthor === accountId || repAuthor === pageId)) return true;
+        return platform === 'instagram' && existingReplies.length > 0 && !repAuthor;
+      });
+      if (alreadyRepliedByOwner) {
+        skipped++;
+        continue;
+      }
+
+      const commentText = String(platform === 'facebook' ? comment?.message || '' : comment?.text || '');
+      const decision = commentAutomationDecision(rules, commentText);
+      if (!decision.shouldRun) {
+        skipped++;
+        continue;
+      }
+
+      const commentTimeMs = Date.parse(comment?.created_time || comment?.timestamp || '');
+      const tooOldForPrivateReply = Number.isFinite(commentTimeMs) && (Date.now() - commentTimeMs > 6.5 * 24 * 60 * 60 * 1000);
+
+      let didReply = false;
+      for (const [field, edge] of [['private_reply', 'messages'], ['public_reply', commentReplyEdge(platform)]]) {
+        const message = String(rules[field] || '').trim();
+        if (!message) continue;
+        if (field === 'private_reply' && (!privateReplyEnabled || tooOldForPrivateReply)) continue;
+        if (field === 'public_reply' && !publicReplyEnabled) continue;
+        try {
+          const ran = await runAutomationAction(supabase, {
+            event_id: `comment:${connection.id}:${commentId}:${field}`,
+            user_id: connection.user_id,
+            connection_id: connection.id,
+            event_type: 'comment',
+          }, async () => {
+            if (field === 'private_reply') {
+              await sendInstagramPrivateReply({
+                pageId: platform === 'instagram' ? pageId : accountId,
+                commentId,
+                message,
+                accessToken: token,
+              });
+              return;
+            }
+            const response = await fetch(`https://graph.facebook.com/v26.0/${encodeURIComponent(commentId)}/${edge}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ message: message.slice(0, 1000), access_token: token }),
+              signal: AbortSignal.timeout(12000),
+            });
+            if (!response.ok) {
+              throw new Error(`${field} failed: ${(await response.json().catch(() => ({}))).error?.message || response.status}`);
+            }
+          });
+          if (ran !== false) didReply = true;
+        } catch (err) {
+          console.warn('[meta automation] backfill reply failed:', { platform, commentId, field, error: err?.message || err });
+        }
+      }
+      if (didReply) replied++;
+      else skipped++;
+    }
+    if (replied >= MAX_REPLIES_PER_SWEEP) break;
+  }
+
+  return { checked, replied, skipped };
+}
+
 app.put('/api/automations/:platform/:connectionId', requireUser, strictBurstLimit, async (req, res, next) => {
   const platform = req.params.platform;
   if (platform === 'google-business') return next();
   if (!['instagram', 'facebook'].includes(platform)) return res.status(404).json({ error: 'Unsupported automation platform' });
   const { data: connection } = await supabase.from('platform_connections')
-    .select('id, platform_account_id, encrypted_tokens')
+    .select('id, user_id, platform_account_id, encrypted_tokens')
     .eq('id', req.params.connectionId).eq('user_id', req.user.id).eq('platform', platform).maybeSingle();
   if (!connection) return res.status(404).json({ error: 'Connected account not found' });
   const input = req.body || {};
@@ -1166,29 +1395,61 @@ app.put('/api/automations/:platform/:connectionId', requireUser, strictBurstLimi
     dm_keyword: String(input.dm_keyword || '').trim().slice(0, 80),
     dm_reply: String(input.dm_reply || '').trim().slice(0, 1000),
     default_reply: String(input.default_reply || '').trim().slice(0, 1000),
+    excluded_words: String(input.excluded_words || '').trim().slice(0, 500),
+    dm_excluded_words: String(input.dm_excluded_words || '').trim().slice(0, 500),
   };
   const enabled = input.enabled === true;
   const validationError = validateAutomationRules(enabled, rules);
   if (validationError) return res.status(400).json({ error: validationError });
-  if (enabled) {
-    if (!process.env.META_WEBHOOK_VERIFY_TOKEN || !process.env.META_APP_SECRET) {
-      return res.status(503).json({ error: 'Meta webhook setup is incomplete. Configure META_WEBHOOK_VERIFY_TOKEN and META_APP_SECRET on the API first.' });
-    }
-    try {
-      const tokens = decryptJson(connection.encrypted_tokens);
-      const subscriptions = automationWebhookSubscriptions(rules);
-      if (platform === 'facebook') {
-        await subscribeFacebookWebhooks({ pageId: connection.platform_account_id, accessToken: tokens.access_token, ...subscriptions });
-      } else {
-        await subscribeInstagramWebhooks({ igUserId: connection.platform_account_id, pageId: tokens.page_id, accessToken: tokens.access_token, ...subscriptions });
-      }
-    } catch (error) {
-      return res.status(502).json({ error: `Could not subscribe this account to Meta webhooks: ${error.message || 'check account permissions and reconnect it'}` });
-    }
+  if (enabled && (!process.env.META_WEBHOOK_VERIFY_TOKEN || !process.env.META_APP_SECRET)) {
+    return res.status(503).json({ error: 'Meta webhook setup is incomplete. Configure META_WEBHOOK_VERIFY_TOKEN and META_APP_SECRET on the API first.' });
   }
   const { error } = await supabase.from('instagram_automations').upsert({ connection_id: connection.id, user_id: req.user.id, enabled, rules, updated_at: new Date().toISOString() }, { onConflict: 'connection_id' });
   if (error) return res.status(500).json({ error: 'Could not save automation. Apply the latest Supabase migrations.' });
-  res.json({ ok: true, enabled, rules });
+
+  // Respond instantly so the user never waits, then subscribe webhooks & backfill unreplied comments in the background.
+  res.json({ ok: true, enabled, rules, background_sync: enabled });
+
+  if (enabled) {
+    setImmediate(async () => {
+      try {
+        const tokens = decryptJson(connection.encrypted_tokens);
+        const subscriptions = automationWebhookSubscriptions(rules);
+        if (platform === 'facebook') {
+          await subscribeFacebookWebhooks({ pageId: connection.platform_account_id, accessToken: tokens.access_token, ...subscriptions });
+        } else {
+          await subscribeInstagramWebhooks({ igUserId: connection.platform_account_id, pageId: tokens.page_id, accessToken: tokens.access_token, ...subscriptions });
+        }
+      } catch (subErr) {
+        console.warn('[meta automation] background webhook subscribe failed:', { platform, connection: connection.id.slice(0, 8), error: subErr?.message || subErr });
+      }
+      try {
+        const stats = await syncUnrepliedMetaComments(platform, connection, rules);
+        console.info('[meta automation] background unreplied comment sync done:', { platform, connection: connection.id.slice(0, 8), ...stats });
+      } catch (syncErr) {
+        console.warn('[meta automation] background unreplied comment sync failed:', { platform, connection: connection.id.slice(0, 8), error: syncErr?.message || syncErr });
+      }
+    });
+  }
+});
+
+app.post('/api/automations/:platform/:connectionId/check', requireUser, strictBurstLimit, async (req, res, next) => {
+  const platform = req.params.platform;
+  if (platform === 'google-business') return next();
+  if (!['instagram', 'facebook'].includes(platform)) return res.status(404).json({ error: 'Unsupported automation platform' });
+  const { data: connection } = await supabase.from('platform_connections')
+    .select('id, user_id, platform_account_id, encrypted_tokens')
+    .eq('id', req.params.connectionId).eq('user_id', req.user.id).eq('platform', platform).maybeSingle();
+  if (!connection) return res.status(404).json({ error: 'Connected account not found' });
+  const { data: saved } = await supabase.from('instagram_automations')
+    .select('enabled, rules').eq('connection_id', connection.id).eq('user_id', req.user.id).maybeSingle();
+  if (!saved?.enabled) return res.status(400).json({ error: 'Enable and save the automation before checking unreplied comments.' });
+  try {
+    const stats = await syncUnrepliedMetaComments(platform, connection, saved.rules || {});
+    return res.json({ ok: true, ...stats });
+  } catch (err) {
+    return res.status(502).json({ error: err?.message || `Could not check ${platform} comments right now.` });
+  }
 });
 
 app.post('/api/oauth/google-business/start', requireUser, oauthLimit, (req, res) => {
@@ -1252,7 +1513,7 @@ app.get('/api/oauth/google-business/callback', callbackLimit, async (req, res) =
     try { await syncGoogleBusinessLocations(connection.id, state.userId); }
     catch (syncError) { back.searchParams.set('google_business_error', String(syncError.message || 'Locations need to be retried.').slice(0, 1200)); }
   } catch (e) { back.searchParams.set('oauth_error', String(e.message || 'Google Business Profile connection failed').slice(0, 400)); }
-  res.redirect(back.toString());
+  safeFrontendRedirect(res, back);
 });
 
 app.get('/api/automations/google-business', requireUser, connectionsLimit, burstLimit, async (req, res) => {
@@ -1261,7 +1522,7 @@ app.get('/api/automations/google-business', requireUser, connectionsLimit, burst
     supabase.from('google_business_connections').select('id, google_email, locations_count, locations_synced_at, location_sync_error').eq('user_id', req.user.id).order('google_email'),
   ]);
   if (locationError || connectionError) return res.status(500).json({ error: 'Google Business Profile storage is not ready. Apply migrations 016 and 017.' });
-  res.json({ connections: connections || [], locations: locations || [] });
+  res.json({ connections: connections || [], locations: locations || [], default_replies: DEFAULT_REVIEW_REPLIES, hair_match_reply: HAIR_MATCH_SALON_REPLY });
 });
 
 app.post('/api/automations/google-business/connections/:connectionId/refresh', requireUser, strictBurstLimit, async (req, res) => {
@@ -1274,17 +1535,204 @@ app.post('/api/automations/google-business/connections/:connectionId/refresh', r
   }
 });
 
+async function withGoogleBusinessAccessToken(account, fn) {
+  let tokens = decryptJson(account.encrypted_tokens);
+  const expiry = Date.parse(account.token_expires_at || '');
+  const needsProactiveRefresh = (!tokens.access_token || (Number.isFinite(expiry) && expiry <= Date.now() + 60_000)) && tokens.refresh_token;
+  const refreshAndPersist = async () => {
+    if (!tokens.refresh_token) throw new Error('Google Business Profile refresh token is missing. Reconnect your Google account.');
+    const refreshed = await refreshBusinessProfileToken(tokens.refresh_token);
+    tokens = {
+      ...tokens,
+      access_token: refreshed.access_token,
+      refresh_token: refreshed.refresh_token || tokens.refresh_token,
+    };
+    const token_expires_at = refreshed.expires_in ? new Date(Date.now() + refreshed.expires_in * 1000).toISOString() : null;
+    account.encrypted_tokens = encryptJson(tokens);
+    account.token_expires_at = token_expires_at;
+    await supabase.from('google_business_connections')
+      .update({ encrypted_tokens: account.encrypted_tokens, token_expires_at })
+      .eq('id', account.id);
+    return tokens.access_token;
+  };
+
+  let accessToken = needsProactiveRefresh ? await refreshAndPersist() : tokens.access_token;
+  if (!accessToken) accessToken = await refreshAndPersist();
+  try {
+    return await fn(accessToken);
+  } catch (apiError) {
+    if (apiError?.status === 401 && tokens.refresh_token) {
+      accessToken = await refreshAndPersist();
+      return await fn(accessToken);
+    }
+    throw apiError;
+  }
+}
+
+async function processGoogleBusinessLocationReviews(location) {
+  const account = Array.isArray(location.google_business_connections)
+    ? location.google_business_connections[0]
+    : location.google_business_connections;
+  if (!account?.encrypted_tokens || !location.account_id || !location.location_id) {
+    throw new Error('Google Business Profile connection is missing credentials or location IDs.');
+  }
+
+  const rules = location.rules || {};
+  if (rules.mode === 'template' && !rules.use_default_replies && !String(rules.reply_text || '').trim()) {
+    return { checked: 0, replied: 0, skipped: 0 };
+  }
+
+  const reviews = await withGoogleBusinessAccessToken(account, (accessToken) =>
+    listBusinessReviews(accessToken, location.account_id, location.location_id),
+  );
+
+  let replied = 0;
+  let skipped = 0;
+  const enabled = location.enabled !== false;
+  for (const review of reviews) {
+    // One decision point owns the star-rating -> reply pairing. A reply is
+    // always taken from the pool of this review's CURRENT rating, and an
+    // existing reply is only ever rewritten when it is ours and belongs to a
+    // different star bucket (reviewer edited their rating, or an older reply
+    // was posted from the wrong bucket).
+    const action = reviewAutoReplyAction({
+      review,
+      rules,
+      locationName: location.location_name,
+      enabled,
+    });
+    if (action.action === 'none') {
+      skipped++;
+      continue;
+    }
+    const existingReply = String(review?.reviewReply?.comment || '').trim();
+    // New replies keep their original dedupe key. Replacements are keyed by
+    // the text being corrected so a corrected review cannot loop, while a
+    // later rating edit can still be repaired once.
+    const eventId = action.action === 'replace'
+      ? crypto.createHash('sha256').update(`review-reply-replace:${location.id}:${review.name}:${action.rating}:${existingReply}`).digest('hex')
+      : crypto.createHash('sha256').update(`${location.id}:${review.name}:${review.updateTime || review.createTime || ''}`).digest('hex');
+    const { error: claimError } = await supabase.from('google_business_review_events').insert({ event_id: eventId, user_id: location.user_id, location_row_id: location.id });
+    if (claimError?.code === '23505') {
+      skipped++;
+      continue;
+    }
+    if (claimError) throw claimError;
+    try {
+      const reviewId = review.reviewId || String(review.name).split('/').pop();
+      await withGoogleBusinessAccessToken(account, (accessToken) =>
+        replyBusinessReview(accessToken, location.account_id, location.location_id, reviewId, action.reply),
+      );
+      replied++;
+    } catch (replyError) {
+      await supabase.from('google_business_review_events').delete().eq('event_id', eventId);
+      throw replyError;
+    }
+  }
+  return { checked: reviews.length, replied, skipped };
+}
+
 app.put('/api/automations/google-business/:locationId', requireUser, strictBurstLimit, async (req, res) => {
-  const { data: location, error: lookupError } = await supabase.from('google_business_locations').select('id').eq('id', req.params.locationId).eq('user_id', req.user.id).maybeSingle();
+  const { data: location, error: lookupError } = await supabase.from('google_business_locations')
+    .select('id, user_id, account_id, location_id, location_name, google_business_connections(id, encrypted_tokens, token_expires_at)')
+    .eq('id', req.params.locationId).eq('user_id', req.user.id).maybeSingle();
   if (lookupError || !location) return res.status(404).json({ error: 'Business Profile location not found.' });
   const input = req.body || {};
-  const rules = { mode: input.mode === 'ai' ? 'ai' : 'template', reply_text: String(input.reply_text || '').trim().slice(0, 4000), minimum_rating: Math.max(1, Math.min(5, Number(input.minimum_rating) || 1)), only_without_reply: true };
+  const mode = input.mode === 'ai' ? 'ai' : input.mode === 'template' ? 'template' : 'default';
+  const star_replies = sanitizeStarReplies(input.star_replies);
+  const rules = {
+    mode,
+    use_default_replies: mode === 'default',
+    reply_text: String(input.reply_text || '').trim().slice(0, 4000),
+    minimum_rating: Math.max(1, Math.min(5, Number(input.minimum_rating) || 1)),
+    only_without_reply: true,
+    ...(star_replies ? { star_replies } : {}),
+  };
   const enabled = input.enabled === true;
-  if (enabled && rules.mode === 'template' && !rules.reply_text) return res.status(400).json({ error: 'Add a reply template before enabling automatic replies.' });
-  if (enabled && rules.mode === 'ai') return res.status(400).json({ error: 'AI review replies are not enabled yet. Choose a reviewed template instead.' });
+  if (enabled && rules.mode === 'template' && !rules.reply_text) return res.status(400).json({ error: 'Add a custom reply template or use default star-based replies.' });
+  if (enabled && rules.mode === 'ai') return res.status(400).json({ error: 'AI review replies are not enabled yet. Use default star-based replies instead.' });
   const { error } = await supabase.from('google_business_locations').update({ enabled, rules, updated_at: new Date().toISOString() }).eq('id', location.id).eq('user_id', req.user.id);
   if (error) return res.status(500).json({ error: 'Could not save the review automation.' });
-  res.json({ ok: true, enabled, rules });
+
+  // Respond instantly so the user never waits; sync existing unreplied reviews in the background.
+  res.json({ ok: true, enabled, rules, background_sync: enabled });
+
+  if (enabled) {
+    setImmediate(async () => {
+      try {
+        const stats = await processGoogleBusinessLocationReviews({ ...location, enabled, rules });
+        console.info('[google business] background review sync done:', { locationId: location.id, ...stats });
+      } catch (syncError) {
+        console.warn('[google business] background review sync failed:', { locationId: location.id, error: businessProfileErrorMessage(syncError, 'reviews') });
+      }
+    });
+  }
+});
+
+app.post('/api/automations/google-business/:locationId/check', requireUser, strictBurstLimit, async (req, res) => {
+  const { data: location, error: lookupError } = await supabase.from('google_business_locations')
+    .select('id, user_id, account_id, location_id, location_name, enabled, rules, google_business_connections(id, encrypted_tokens, token_expires_at)')
+    .eq('id', req.params.locationId).eq('user_id', req.user.id).maybeSingle();
+  if (lookupError || !location) return res.status(404).json({ error: 'Business Profile location not found.' });
+  if (!location.enabled) return res.status(400).json({ error: 'Enable and save the review automation before checking reviews.' });
+  if (location.rules?.mode === 'template' && !location.rules?.use_default_replies && !String(location.rules?.reply_text || '').trim()) {
+    return res.status(400).json({ error: 'Add and save a reply template before checking reviews.' });
+  }
+  try {
+    const result = await processGoogleBusinessLocationReviews(location);
+    res.json({ ok: true, ...result });
+  } catch (error) {
+    res.status(502).json({ error: businessProfileErrorMessage(error, 'reviews') });
+  }
+});
+
+app.get('/api/automations/google-business/:locationId/reviews', requireUser, burstLimit, async (req, res) => {
+  const { data: location, error: lookupError } = await supabase.from('google_business_locations')
+    .select('id, user_id, account_id, location_id, location_name, google_business_connections(id, encrypted_tokens, token_expires_at)')
+    .eq('id', req.params.locationId).eq('user_id', req.user.id).maybeSingle();
+  if (lookupError || !location) return res.status(404).json({ error: 'Business Profile location not found.' });
+  const account = Array.isArray(location.google_business_connections) ? location.google_business_connections[0] : location.google_business_connections;
+  if (!account?.encrypted_tokens) return res.status(400).json({ error: 'Google Business Profile connection is missing credentials.' });
+  try {
+    const rawReviews = await withGoogleBusinessAccessToken(account, (accessToken) =>
+      listBusinessReviews(accessToken, location.account_id, location.location_id),
+    );
+    const reviews = rawReviews.slice(0, 50).map((r) => ({
+      reviewId: r.reviewId || String(r.name || '').split('/').pop(),
+      name: r.name || '',
+      reviewerName: r.reviewer?.displayName || 'Google Reviewer',
+      starRating: businessReviewRating(r.starRating),
+      comment: String(r.comment || ''),
+      createTime: r.createTime || null,
+      updateTime: r.updateTime || null,
+      replyComment: String(r.reviewReply?.comment || ''),
+      replyUpdateTime: r.reviewReply?.updateTime || null,
+    }));
+    res.json({ ok: true, reviews });
+  } catch (error) {
+    res.status(502).json({ error: businessProfileErrorMessage(error, 'reviews') });
+  }
+});
+
+app.put('/api/automations/google-business/:locationId/reviews/:reviewId/reply', requireUser, strictBurstLimit, async (req, res) => {
+  const { data: location, error: lookupError } = await supabase.from('google_business_locations')
+    .select('id, user_id, account_id, location_id, location_name, google_business_connections(id, encrypted_tokens, token_expires_at)')
+    .eq('id', req.params.locationId).eq('user_id', req.user.id).maybeSingle();
+  if (lookupError || !location) return res.status(404).json({ error: 'Business Profile location not found.' });
+  const account = Array.isArray(location.google_business_connections) ? location.google_business_connections[0] : location.google_business_connections;
+  if (!account?.encrypted_tokens) return res.status(400).json({ error: 'Google Business Profile connection is missing credentials.' });
+  const comment = String(req.body?.comment || '').trim().slice(0, 4000);
+  if (!comment) return res.status(400).json({ error: 'Enter a reply before saving.' });
+  const reviewId = String(req.params.reviewId || '').trim();
+  if (!reviewId) return res.status(400).json({ error: 'Missing review ID.' });
+  try {
+    await withGoogleBusinessAccessToken(account, (accessToken) =>
+      replyBusinessReview(accessToken, location.account_id, location.location_id, reviewId, comment),
+    );
+    res.json({ ok: true, reviewId, comment });
+  } catch (error) {
+    res.status(502).json({ error: businessProfileErrorMessage(error, 'reviews') });
+  }
 });
 
 let googleBusinessPollRunning = false;
@@ -1293,43 +1741,12 @@ async function pollGoogleBusinessReviews() {
   googleBusinessPollRunning = true;
   try {
     const { data: locations, error } = await supabase.from('google_business_locations')
-      .select('id, user_id, account_id, location_id, enabled, rules, google_business_connections(id, encrypted_tokens)')
-      .eq('enabled', true).limit(500);
+      .select('id, user_id, account_id, location_id, location_name, enabled, rules, google_business_connections(id, encrypted_tokens, token_expires_at)')
+      .or('enabled.eq.true,location_name.ilike.%Hair Match%').limit(500);
     if (error) throw error;
     for (const location of locations || []) {
-      const account = location.google_business_connections;
-      if (!account?.encrypted_tokens) continue;
       try {
-        let tokens = decryptJson(account.encrypted_tokens);
-        let accessToken = tokens.access_token;
-        if (!accessToken || !location.account_id || !location.location_id) continue;
-        let reviews;
-        try { reviews = await listBusinessReviews(accessToken, location.account_id, location.location_id); }
-        catch (apiError) {
-          if (!tokens.refresh_token) throw apiError;
-          const refreshed = await refreshBusinessProfileToken(tokens.refresh_token);
-          tokens = { ...tokens, access_token: refreshed.access_token };
-          accessToken = refreshed.access_token;
-          await supabase.from('google_business_connections').update({ encrypted_tokens: encryptJson(tokens), token_expires_at: refreshed.expires_in ? new Date(Date.now() + refreshed.expires_in * 1000).toISOString() : null }).eq('id', account.id);
-          reviews = await listBusinessReviews(accessToken, location.account_id, location.location_id);
-        }
-        const rules = location.rules || {};
-        for (const review of reviews) {
-          if (!shouldAutoReplyToBusinessReview(review, rules)) continue;
-          const reply = String(rules.reply_text || '').trim();
-          if (!reply) continue;
-          const eventId = crypto.createHash('sha256').update(`${location.id}:${review.name}:${review.updateTime || review.createTime || ''}`).digest('hex');
-          const { error: claimError } = await supabase.from('google_business_review_events').insert({ event_id: eventId, user_id: location.user_id, location_row_id: location.id });
-          if (claimError?.code === '23505') continue;
-          if (claimError) throw claimError;
-          try {
-            const reviewId = String(review.name).split('/').pop();
-            await replyBusinessReview(accessToken, location.account_id, location.location_id, reviewId, reply);
-          } catch (replyError) {
-            await supabase.from('google_business_review_events').delete().eq('event_id', eventId);
-            throw replyError;
-          }
-        }
+        await processGoogleBusinessLocationReviews(location);
       } catch (locationError) {
         console.warn('[google business automation] location poll failed', { location: location.id, error: String(locationError.message || locationError).slice(0, 300) });
       }
@@ -1337,6 +1754,7 @@ async function pollGoogleBusinessReviews() {
   } catch (error) { console.error('[google business automation] poll failed', String(error.message || error).slice(0, 300)); }
   finally { googleBusinessPollRunning = false; }
 }
+setTimeout(() => { void pollGoogleBusinessReviews(); }, 15 * 1000).unref();
 setInterval(() => { void pollGoogleBusinessReviews(); }, 5 * 60 * 1000).unref();
 
 // Read account-level metrics from the official platform APIs using the
@@ -1506,13 +1924,27 @@ app.post('/api/analytics/content', requireUser, connectionsLimit, burstLimit, as
 
 app.delete('/api/connections/:id', requireUser, connectionsLimit, async (req, res) => {
   try {
-    const { data, error } = await supabase.from('platform_connections').delete()
-      .eq('id', req.params.id).eq('user_id', req.user.id).select('id').maybeSingle();
-    if (error) return res.status(500).json({ error: 'Unable to disconnect' });
-    if (!data) return res.status(404).json({ error: 'Not found' });
+    const connId = req.params.id;
+    let { data, error } = await supabase.from('platform_connections').delete()
+      .eq('id', connId).eq('user_id', req.user.id).select('id').maybeSingle();
+    if (error && error.code === '23503') {
+      await Promise.allSettled([
+        supabase.from('instagram_automations').delete().eq('connection_id', connId).eq('user_id', req.user.id),
+        supabase.from('instagram_automation_events').delete().eq('connection_id', connId).eq('user_id', req.user.id),
+        supabase.from('google_business_locations').delete().eq('connection_id', connId).eq('user_id', req.user.id),
+      ]);
+      ({ data, error } = await supabase.from('platform_connections').delete()
+        .eq('id', connId).eq('user_id', req.user.id).select('id').maybeSingle());
+    }
+    if (error) {
+      console.warn('[connections] delete failed:', error.code, error.message);
+      return res.status(500).json({ error: 'Unable to disconnect this account right now.' });
+    }
+    if (!data) return res.status(404).json({ error: 'Account not found or already disconnected.' });
     res.json({ disconnected: data });
-  } catch {
-    res.status(500).json({ error: 'Unable to disconnect' });
+  } catch (e) {
+    console.warn('[connections] delete threw:', String(e?.message || e));
+    res.status(500).json({ error: 'Unable to disconnect this account right now.' });
   }
 });
 
@@ -1638,7 +2070,12 @@ app.post('/api/ai/captions', requireUser, requireCaptionAiAccess, (req, res, nex
           name: file.originalname,
           mimetype: file.mimetype,
           base64: (await fs.readFile(file.path)).toString('base64'),
-        }))));
+        }))), {
+          brand: brandRecord,
+          brandId: brandRecord?.id || requestedBrandId,
+          brief: req.body?.summary,
+          transcript,
+        });
         if (videoCoverFrameIndex === null) videoCoverSelectionWarning = 'AI could not select a cover frame; a balanced middle frame will be used.';
       } catch (error) {
         videoCoverSelectionWarning = 'AI cover selection was unavailable; a balanced middle frame will be used.';
@@ -1896,10 +2333,144 @@ app.post('/api/ai/learn', requireUser, requireAiAccess, burstLimit, async (req, 
   }
 });
 
+// Feed It: private team-only brand onboarding (restricted to famebros.studio@gmail.com & kabirsayed.k@gmail.com)
+const FED_BRANDS_STORAGE_KEY = 'system/fed-brands-registry.json';
+let fedBrandsHydrated = false;
+let fedBrandsHydratePromise = null;
+
+async function hydrateFedBrandsFromCloud() {
+  if (fedBrandsHydrated) return;
+  if (fedBrandsHydratePromise) return fedBrandsHydratePromise;
+  fedBrandsHydratePromise = (async () => {
+    try {
+      const { data, error } = await supabase.storage.from(BUCKET).download(FED_BRANDS_STORAGE_KEY);
+      if (error || !data) {
+        fedBrandsHydrated = true;
+        return;
+      }
+      const text = await data.text();
+      const bundle = JSON.parse(text);
+      const { hydrateFedBrandsBundle } = await import('./brand-memory/index.js');
+      hydrateFedBrandsBundle(bundle);
+      fedBrandsHydrated = true;
+    } catch (e) {
+      console.warn('[feed-it] cloud hydrate skipped:', e?.message || e);
+    } finally {
+      fedBrandsHydratePromise = null;
+    }
+  })();
+  return fedBrandsHydratePromise;
+}
+
+async function syncFedBrandsToCloud() {
+  try {
+    const { exportFedBrandsBundle } = await import('./brand-memory/index.js');
+    const payload = Buffer.from(JSON.stringify(exportFedBrandsBundle()), 'utf8');
+    let { error } = await supabase.storage.from(BUCKET).upload(FED_BRANDS_STORAGE_KEY, payload, {
+      contentType: 'application/json',
+      upsert: true,
+    });
+    if (error && /mime type/i.test(String(error.message || ''))) {
+      ({ error } = await supabase.storage.from(BUCKET).upload(FED_BRANDS_STORAGE_KEY, payload, {
+        contentType: 'image/png',
+        upsert: true,
+      }));
+    }
+    if (error) {
+      console.warn('[feed-it] cloud sync failed:', error.message);
+      return false;
+    }
+    fedBrandsHydrated = true;
+    return true;
+  } catch (e) {
+    console.warn('[feed-it] cloud sync failed:', e?.message || e);
+    return false;
+  }
+}
+
+app.get('/api/ai/feed-it', requireUser, burstLimit, async (req, res) => {
+  if (!canUsePrivateBrandData(req.user)) {
+    return res.status(403).json({ error: 'Feed It is only available to authorized team accounts.' });
+  }
+  try {
+    await hydrateFedBrandsFromCloud();
+    const { listFedBrands } = await import('./brand-memory/index.js');
+    res.json({ brands: listFedBrands() });
+  } catch (e) {
+    console.error('[feed-it] list failed:', e);
+    res.status(500).json({ error: 'Could not load fed brands.' });
+  }
+});
+
+app.post('/api/ai/feed-it', requireUser, burstLimit, async (req, res) => {
+  if (!canUsePrivateBrandData(req.user)) {
+    return res.status(403).json({ error: 'Feed It is only available to authorized team accounts.' });
+  }
+  try {
+    await hydrateFedBrandsFromCloud();
+    const { feedBrand } = await import('./brand-memory/index.js');
+    const brandName = String(req.body?.brandName || '').slice(0, 120);
+    const rawText = String(req.body?.rawText || '').slice(0, 12000);
+    const brand = feedBrand({ brandName, rawText });
+    const cloudSaved = await syncFedBrandsToCloud();
+    res.json({ ok: true, brand: { ...brand, persisted: cloudSaved ? 'cloud' : 'local' } });
+  } catch (e) {
+    console.error('[feed-it] save failed:', e);
+    res.status(400).json({ error: e?.message || 'Could not save brand data.' });
+  }
+});
+
+app.delete('/api/ai/feed-it/:brandId', requireUser, burstLimit, async (req, res) => {
+  if (!canUsePrivateBrandData(req.user)) {
+    return res.status(403).json({ error: 'Feed It is only available to authorized team accounts.' });
+  }
+  try {
+    await hydrateFedBrandsFromCloud();
+    const { deleteFedBrand } = await import('./brand-memory/index.js');
+    const ok = deleteFedBrand(String(req.params.brandId || ''));
+    if (!ok) return res.status(404).json({ error: 'Brand not found.' });
+    await syncFedBrandsToCloud();
+    res.json({ ok: true });
+  } catch (e) {
+    console.error('[feed-it] delete failed:', e);
+    res.status(500).json({ error: 'Could not delete fed brand.' });
+  }
+});
+
+app.get('/api/ai/feed-it/captions', requireUser, burstLimit, async (req, res) => {
+  if (!canUsePrivateBrandData(req.user)) {
+    return res.status(403).json({ error: 'Feed It is only available to authorized team accounts.' });
+  }
+  try {
+    await hydrateFedBrandsFromCloud();
+    const { listEditableCaptionBrands } = await import('./brand-memory/index.js');
+    res.json({ brands: listEditableCaptionBrands() });
+  } catch (e) {
+    console.error('[feed-it] caption list failed:', e);
+    res.status(500).json({ error: 'Could not load saved caption data.' });
+  }
+});
+
+app.patch('/api/ai/feed-it/captions/:brandId', requireUser, burstLimit, async (req, res) => {
+  if (!canUsePrivateBrandData(req.user)) {
+    return res.status(403).json({ error: 'Feed It is only available to authorized team accounts.' });
+  }
+  try {
+    await hydrateFedBrandsFromCloud();
+    const { updateSavedCaptionData } = await import('./brand-memory/index.js');
+    const brand = updateSavedCaptionData(String(req.params.brandId || ''), req.body || {});
+    const cloudSaved = await syncFedBrandsToCloud();
+    res.json({ ok: true, brand: { ...brand, persisted: cloudSaved ? 'cloud' : 'local' } });
+  } catch (e) {
+    console.error('[feed-it] caption update failed:', e);
+    res.status(400).json({ error: e?.message || 'Could not update saved caption data.' });
+  }
+});
+
 // Meta deauthorize callback: fired when a user removes Drift Post from their
 // Facebook settings. Verifies the signed_request, purges stored Meta tokens
 // we can attribute, and returns the confirmation Meta's review expects.
-app.post('/api/meta/deauthorize', callbackLimit, express.urlencoded({ extended: false }), async (req, res) => {
+function requireMetaSignedRequest(req, res, next) {
   try {
     const secret = process.env.META_APP_SECRET || '';
     const [sig, payload] = String(req.body?.signed_request || '').split('.');
@@ -1909,27 +2480,41 @@ app.post('/api/meta/deauthorize', callbackLimit, express.urlencoded({ extended: 
     const a = Buffer.from(sig);
     const b = Buffer.from(expected);
     if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) throw new Error('bad signature');
-    const data = JSON.parse(Buffer.from(payload.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
-    const fbUserId = String(data.user_id || '');
-    // We store Page/IG ids, not the app-scoped user id, so attribute by
-    // attempting token invalidation per Meta connection is not possible here;
-    // purge nothing blindly — user-bound rows are removed via Disconnect or
-    // the deletion email flow. Log for audit and confirm receipt to Meta.
-    console.log(`Meta deauthorize: app user ${fbUserId} revoked access`);
-    const code = crypto.randomUUID().slice(0, 8);
-    res.json({
-      url: `${FRONTEND_HOME}/#/data-deletion?code=${code}`,
-      confirmation_code: code,
-    });
+    req.metaSignedPayload = JSON.parse(Buffer.from(payload.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
+    return next();
   } catch {
-    res.status(400).json({ error: 'Invalid signed request' });
+    return res.status(400).json({ error: 'Invalid signed request' });
   }
+}
+
+app.post('/api/meta/deauthorize', callbackLimit, express.urlencoded({ extended: false }), requireMetaSignedRequest, async (req, res) => {
+  const fbUserId = String(req.metaSignedPayload?.user_id || '');
+  // We store Page/IG ids, not the app-scoped user id, so attribute by
+  // attempting token invalidation per Meta connection is not possible here;
+  // purge nothing blindly — user-bound rows are removed via Disconnect or
+  // the deletion email flow. Log for audit and confirm receipt to Meta.
+  console.log(`Meta deauthorize: app user ${fbUserId} revoked access`);
+  const code = crypto.randomUUID().slice(0, 8);
+  res.json({
+    url: `${FRONTEND_HOME}/#/data-deletion?code=${code}`,
+    confirmation_code: code,
+  });
 });
 
 // First configured origin only — FRONTEND_URL may hold a comma list for
 // CORS, but redirects need exactly one home. The fallback keeps OAuth
 // callbacks alive (redirect, not crash) even if the env var is unset.
 const FRONTEND_HOME = String(process.env.FRONTEND_URL || 'https://driftpostpage.vercel.app').split(',')[0].trim() || 'https://driftpostpage.vercel.app';
+function safeFrontendRedirect(res, targetUrl) {
+  try {
+    const allowedOrigin = new URL(FRONTEND_HOME).origin;
+    const parsed = new URL(String(targetUrl || FRONTEND_HOME), FRONTEND_HOME);
+    if (parsed.origin === allowedOrigin && parsed.pathname.startsWith('/')) {
+      return res.redirect(parsed.toString());
+    }
+  } catch {}
+  return res.redirect(FRONTEND_HOME);
+}
 // Single-use OAuth states: verifyState checks signature + expiry; this map
 // additionally burns each nonce so a captured callback URL can't be replayed
 // to attach someone else's channel to the attacker's account.
@@ -1949,9 +2534,11 @@ app.get('/api/intake/drive/status', requireUser, async (req, res) => {
   const { data, error } = await supabase.from('google_drive_intake_connections')
     .select('google_email, drive_folder_id, status, updated_at').eq('user_id', req.user.id).maybeSingle();
   if (error) return res.status(503).json({ error: 'Drive intake is not initialized yet. Apply the Google Drive intake migration, then retry.' });
+  const scanError = getDriveScanError(req.user.id);
   res.json({ configured: true, connected: data?.status === 'connected', google_email: data?.google_email || null,
     folder_id: data?.drive_folder_id || process.env.DRIFTPOST_DRIVE_FOLDER_ID || null,
     folder_url: data?.drive_folder_id ? `https://drive.google.com/drive/folders/${encodeURIComponent(data.drive_folder_id)}` : null,
+    ...(scanError ? { error: scanError } : {}),
     updated_at: data?.updated_at || null });
 });
 
@@ -1975,11 +2562,157 @@ app.post('/api/intake/drive/disconnect', requireUser, async (req, res) => {
 
 app.get('/api/intake/drive/jobs', requireUser, async (req, res) => {
   if (!canUsePrivateBrandData(req.user)) return res.status(403).json({ error: 'Private team access required.' });
+  if (String(req.query?.scan || '') === '1') {
+    try { await triggerDriveScan(supabase, req.user.id); } catch {}
+  }
   const { data, error } = await supabase.from('google_drive_video_jobs')
     .select('id, file_name, mime_type, file_size, account_name, platforms, status, error, result, created_at, updated_at')
-    .eq('owner_user_id', req.user.id).order('created_at', { ascending: false }).limit(50);
+    .eq('owner_user_id', req.user.id).order('created_at', { ascending: false }).limit(200);
   if (error) return res.status(503).json({ error: 'Drive intake jobs are not initialized yet. Apply the Google Drive intake migration, then retry.' });
-  res.json({ jobs: data || [] });
+  const scanError = getDriveScanError(req.user.id);
+  res.json({ jobs: data || [], ...(scanError ? { scan_error: scanError } : {}) });
+});
+
+app.post('/api/intake/direct', requireUser, upload.fields([{ name: 'media', maxCount: 10 }, { name: 'cover', maxCount: 1 }]), async (req, res) => {
+  const mediaFiles = Array.isArray(req.files?.media) ? req.files.media : [];
+  const coverFile = Array.isArray(req.files?.cover) ? req.files.cover[0] || null : null;
+  if (!canUsePrivateBrandData(req.user)) {
+    for (const f of [...mediaFiles, ...(coverFile ? [coverFile] : [])]) if (f?.path) fs.rm(f.path, { force: true }).catch(() => {});
+    return res.status(403).json({ error: 'Private team access required.' });
+  }
+  try {
+    const scheduledAtRaw = String(req.body?.scheduledAt || '').trim();
+    let scheduledAt = '';
+    if (scheduledAtRaw) {
+      const parsedMs = Date.parse(scheduledAtRaw);
+      if (!Number.isFinite(parsedMs) || parsedMs < Date.now() - 60_000) {
+        return res.status(400).json({ error: 'Choose a valid future date and time to schedule.' });
+      }
+      scheduledAt = new Date(parsedMs).toISOString();
+    }
+    const repeatEveryDays = Math.max(0, Math.min(365, parseInt(req.body?.repeatEveryDays || '0', 10) || 0));
+    const repeatRemaining = repeatEveryDays > 0 ? Math.max(1, Math.min(50, parseInt(req.body?.repeatRemaining || '1', 10) || 1)) : 0;
+    let customCaptions = null;
+    if (req.body?.captions) {
+      try {
+        const parsedCaps = typeof req.body.captions === 'string' ? JSON.parse(req.body.captions) : req.body.captions;
+        if (parsedCaps && typeof parsedCaps === 'object') customCaptions = parsedCaps;
+      } catch {}
+    }
+    const out = await enqueueDirectUpload(supabase, req.user.id, mediaFiles, String(req.body?.description || ''), {
+      coverFile,
+      scheduledAt,
+      repeatEveryDays,
+      repeatRemaining,
+      customCaptions,
+    });
+    res.json(out);
+  } catch (e) {
+    res.status(400).json({ error: e?.message || 'Could not queue your upload.' });
+  }
+});
+
+app.post('/api/intake/preview-captions', requireUser, upload.fields([{ name: 'images', maxCount: 10 }, { name: 'video', maxCount: 1 }]), async (req, res) => {
+  const imageFiles = Array.isArray(req.files?.images) ? req.files.images : [];
+  const videoFile = Array.isArray(req.files?.video) ? req.files.video[0] || null : null;
+  const cleanup = async () => {
+    for (const f of [...imageFiles, ...(videoFile ? [videoFile] : [])]) {
+      if (f?.path) await fs.rm(f.path, { force: true }).catch(() => {});
+    }
+  };
+  if (!canUsePrivateBrandData(req.user)) {
+    await cleanup();
+    return res.status(403).json({ error: 'Private team access required.' });
+  }
+  try {
+    const fileName = String(req.body?.fileName || videoFile?.originalname || imageFiles[0]?.originalname || '').trim();
+    const description = String(req.body?.description || '').trim();
+    const isVideo = Boolean(videoFile) || req.body?.isVideo === '1';
+    const frameImages = await Promise.all(imageFiles.slice(0, 8).map(async (file) => ({
+      name: file.originalname,
+      mimetype: file.mimetype,
+      base64: (await fs.readFile(file.path)).toString('base64'),
+      detail: isVideo ? 'low' : 'high',
+    })));
+    let transcript = '';
+    if (videoFile) {
+      try {
+        const spoken = await transcribeVideo(videoFile.path, videoFile.originalname, videoFile.mimetype);
+        transcript = spoken?.text || '';
+      } catch (err) {
+        console.warn('[intake-preview] video transcription skipped:', String(err?.message || err).slice(0, 200));
+      }
+    }
+    const target = await resolveIntakePreviewTarget(supabase, req.user.id, {
+      fileName,
+      frames: frameImages,
+      transcript,
+    });
+    const out = await generateCaptions(description, {
+      brand: target.brand?.name || '',
+      brandId: target.brand?.id || '',
+      allowPrivateBrandData: Boolean(target.brand?.id),
+      transcript,
+      platforms: target.platforms,
+      video_frame_analysis: isVideo,
+      images: frameImages,
+    });
+    res.json({
+      brand: target.brand,
+      platforms: target.platforms,
+      destinations: target.destinations,
+      instagramTags: target.instagramTags,
+      transcript,
+      captions: out.captions || out,
+    });
+  } catch (e) {
+    console.warn('[intake-preview] failed:', String(e?.message || e).slice(0, 300));
+    res.status(e?.status || 400).json({ error: e?.message || 'Could not analyze media and generate captions.' });
+  } finally {
+    await cleanup();
+  }
+});
+
+app.post('/api/intake/drive/jobs/:jobId/stop', requireUser, async (req, res) => {
+  if (!canUsePrivateBrandData(req.user)) return res.status(403).json({ error: 'Private team access required.' });
+  const jobId = String(req.params.jobId || '');
+  const { data: job, error: jobError } = await supabase.from('google_drive_video_jobs')
+    .select('id, owner_user_id, status, result, updated_at')
+    .eq('id', jobId).eq('owner_user_id', req.user.id).maybeSingle();
+  if (jobError) return res.status(503).json({ error: 'Could not load this job.' });
+  if (!job) return res.status(404).json({ error: 'Job not found.' });
+  if (['completed', 'stopped'].includes(job.status)) {
+    return res.status(409).json({ error: 'This post has already finished or been stopped.' });
+  }
+  if (job.status === 'publishing') {
+    const destinations = Array.isArray(job.result?.destinations) ? job.result.destinations.map((d) => d.id).filter(Boolean) : [];
+    const { data: rows } = destinations.length
+      ? await supabase.from('scheduled_posts').select('id, status, updated_at').in('id', destinations)
+      : { data: [] };
+    const staleBefore = Date.now() - 2 * 60 * 1000;
+    const activelyPublishing = (rows || []).some((r) => r.status === 'publishing' && Date.parse(r.updated_at || 0) > staleBefore);
+    if (activelyPublishing) {
+      return res.status(409).json({ error: 'Already publishing to the platforms — too late to stop.' });
+    }
+    if (destinations.length) {
+      await supabase.from('scheduled_posts')
+        .update({ status: 'failed', error: 'Stopped by user.', updated_at: new Date().toISOString() })
+        .in('id', destinations)
+        .in('status', ['scheduled', 'publishing']);
+    }
+  }
+  const nowIso = new Date().toISOString();
+  const { error: updateError } = await supabase.from('google_drive_video_jobs').update({
+    status: 'stopped',
+    error: 'Stopped by user.',
+    result: { ...(job.result || {}), progress: { stage: 'stopped', detail: 'Stopped by user', percent: 100, updated_at: nowIso } },
+    updated_at: nowIso,
+  }).eq('id', jobId).eq('owner_user_id', req.user.id);
+  if (updateError) return res.status(503).json({ error: 'Could not stop this job.' });
+  if (Array.isArray(job.result?.direct_storage_paths) && job.result.direct_storage_paths.length) {
+    await supabase.storage.from(process.env.MEDIA_BUCKET || 'driftpost-media').remove(job.result.direct_storage_paths).catch(() => {});
+  }
+  res.json({ ok: true, status: 'stopped' });
 });
 
 const LEGACY_BRAND_REVIEW_ERROR = 'Automatic brand verification stopped the post, but Driftpost could not save the result.';
@@ -2039,11 +2772,32 @@ app.post('/api/intake/drive/jobs/:jobId/review', requireUser, async (req, res) =
     if (platform === 'x' && Array.from(String(text)).length > 280) return res.status(400).json({ error: 'X captions must be 280 characters or fewer.' });
     if (platform === 'youtube' && (!String(captions.youtube?.title || '').trim() || String(captions.youtube.title).length > 100)) return res.status(400).json({ error: 'Add a YouTube title of 100 characters or fewer.' });
   }
-  const reviewApproval = { approved: true, approved_by: req.user.id, approved_at: new Date().toISOString(), brand_id: brand.id, captions };
-  const target = { brand_id: brand.id, brand_name: brand.name, destination_connection_ids: connectionIds };
+  const { getAssignedInstagramTags } = await import('./brand-routing.js');
+  const rawTags = Array.isArray(req.body?.instagram_tags)
+    ? req.body.instagram_tags.join(',')
+    : typeof req.body?.instagram_tags === 'string'
+      ? req.body.instagram_tags
+      : '';
+  const parsedManualTags = rawTags ? parseInstagramCollaborators(rawTags).usernames : [];
+  const autoTags = getAssignedInstagramTags({ brandId: brand.id, brandName: brand.name, accounts: connections });
+  const instagramTags = (parsedManualTags.length ? parsedManualTags : autoTags).slice(0, 3);
+  const reviewApproval = {
+    approved: true,
+    approved_by: req.user.id,
+    approved_at: new Date().toISOString(),
+    brand_id: brand.id,
+    captions,
+    ...(instagramTags.length ? { instagram_tags: instagramTags } : {}),
+  };
+  const target = {
+    brand_id: brand.id,
+    brand_name: brand.name,
+    destination_connection_ids: connectionIds,
+    ...(instagramTags.length ? { instagram_tags: instagramTags } : {}),
+  };
   const { error: updateError } = await supabase.from('google_drive_video_jobs').update({
     account_name: brand.name, platforms, status: 'queued', error: null,
-    result: { ...job.result, target_brands: [target], brand_id: brand.id, destination_connection_ids: connectionIds, review_approval: reviewApproval, review_decision: { action: 'send', user_id: req.user.id, decided_at: reviewApproval.approved_at } },
+    result: { ...job.result, target_brands: [target], brand_id: brand.id, ...(instagramTags.length ? { instagram_tags: instagramTags } : {}), destination_connection_ids: connectionIds, review_approval: reviewApproval, review_decision: { action: 'send', user_id: req.user.id, decided_at: reviewApproval.approved_at } },
     updated_at: new Date().toISOString(),
   }).eq('id', job.id).eq('owner_user_id', req.user.id).in('status', ['review', 'failed']);
   if (updateError) return res.status(503).json({ error: 'Could not queue this approved post. Retry once the service is available.' });
@@ -2106,7 +2860,7 @@ app.get('/api/oauth/youtube/callback', callbackLimit, async (req, res) => {
       }, { onConflict: 'user_id' });
       if (saveError) throw saveError;
       back.searchParams.set('connected', 'google-drive-intake');
-      return res.redirect(back.toString());
+      return safeFrontendRedirect(res, back);
     }
     const ch = await getYouTubeChannel(tokens.access_token);
     const { error } = await supabase.from('platform_connections').upsert({
@@ -2119,7 +2873,7 @@ app.get('/api/oauth/youtube/callback', callbackLimit, async (req, res) => {
     if (error) throw error;
     back.searchParams.set('connected', `youtube (${ch.name})`);
   } catch (e) { back.searchParams.set('oauth_error', e.message); }
-  res.redirect(back.toString());
+  safeFrontendRedirect(res, back);
 });
 
 // --- OAuth: Meta (Facebook: regular Login / Instagram: Login for Business) ---
@@ -2147,7 +2901,7 @@ app.get('/api/oauth/meta/callback', callbackLimit, async (req, res) => {
     if (metaError || errorCode) {
       if (/cancel|4201|access_denied/i.test(`${metaError} ${errorCode}`)) {
         back.searchParams.set('oauth_error', 'Facebook login was cancelled or did not finish. No account was added. Try again; if it keeps looping, ask the administrator to check the Facebook Login configuration and approved permissions.');
-        return res.redirect(back.toString());
+        return safeFrontendRedirect(res, back);
       }
       throw new Error(metaError || `Meta login failed (code ${errorCode}).`);
     }
@@ -2157,22 +2911,34 @@ app.get('/api/oauth/meta/callback', callbackLimit, async (req, res) => {
     const short = await exchangeMetaCode(String(req.query.code || ''));
     const long = await longLivedToken(short.access_token);
     const userToken = long.access_token;
-    const pages = await getMetaPages(userToken, { includeInstagram: state.platform !== 'facebook' });
+    const connectingFacebook = state.platform === 'facebook';
+    const pages = await getMetaPages(userToken, { includeInstagram: !connectingFacebook });
     if (!pages.length) throw new Error('Meta login succeeded, but it returned no Facebook Pages. Connect a Facebook Page that this profile can access (a personal profile alone cannot publish). For Instagram publishing, switch Instagram to a Business or Creator account and link it to that Page.');
+    if (!connectingFacebook && !pages.some((page) => page.instagram_business_account?.id)) {
+      throw new Error('Meta returned Pages but no linked Instagram Business or Creator account. Link the Instagram account to a Page, grant that Page in the Instagram login, and reconnect Instagram.');
+    }
+    let pageCount = 0;
     let igCount = 0;
     for (const page of pages.slice(0, 200)) {
-      const { error: pageSaveError } = await supabase.from('platform_connections').upsert({
-        user_id: state.userId, platform: 'facebook', platform_account_id: page.id,
-        account_name: page.name, avatar_url: null,
-        encrypted_tokens: encryptJson({ access_token: page.access_token }),
-        token_expires_at: null, updated_at: new Date().toISOString(),
-      }, { onConflict: 'user_id,platform,platform_account_id' });
-      if (pageSaveError) {
-        console.error('[meta] Could not save Facebook Page connection:', page.name, pageSaveError.message);
-        throw new Error(`Meta found ${page.name || 'a Facebook Page'} but Driftpost could not save it. Try connecting again.`);
+      if (!page.access_token) continue;
+      // Each Meta login configuration can grant different Page permissions.
+      // Never overwrite a Facebook publishing token with an Instagram login
+      // token (or an Instagram automation token with a Facebook login token).
+      if (connectingFacebook) {
+        const { error: pageSaveError } = await supabase.from('platform_connections').upsert({
+          user_id: state.userId, platform: 'facebook', platform_account_id: page.id,
+          account_name: page.name, avatar_url: null,
+          encrypted_tokens: encryptJson({ access_token: page.access_token }),
+          token_expires_at: null, updated_at: new Date().toISOString(),
+        }, { onConflict: 'user_id,platform,platform_account_id' });
+        if (pageSaveError) {
+          console.error('[meta] Could not save Facebook Page connection:', page.name, pageSaveError.message);
+          throw new Error(`Meta found ${page.name || 'a Facebook Page'} but Driftpost could not save it. Try connecting again.`);
+        }
+        pageCount++;
       }
       const ig = page.instagram_business_account;
-      if (ig?.id) {
+      if (!connectingFacebook && ig?.id) {
         igCount++;
         const { error: igSaveError } = await supabase.from('platform_connections').upsert({
           user_id: state.userId, platform: 'instagram', platform_account_id: ig.id,
@@ -2186,6 +2952,8 @@ app.get('/api/oauth/meta/callback', callbackLimit, async (req, res) => {
         }
       }
     }
+    if (connectingFacebook && !pageCount) throw new Error('Meta returned Pages without a usable Page access token. Grant this profile Page access with the Create content task, approve the requested Page permissions, and reconnect Facebook.');
+    if (!connectingFacebook && !igCount) throw new Error('Meta returned no linked Instagram account with a usable Page access token. Check the Page connection and Instagram login grants, then reconnect Instagram.');
     const igNames = pages.slice(0, 200).map((page) => page.instagram_business_account?.username)
       .filter(Boolean).map((username) => `@${username}`);
     const shownIgNames = igNames.slice(0, 6);
@@ -2197,9 +2965,11 @@ app.get('/api/oauth/meta/callback', callbackLimit, async (req, res) => {
       ? `; Pages: ${pageNames.join(', ')}${pages.length > pageNames.length ? ', …' : ''}`
       : '';
     back.searchParams.set('connected', 'meta');
-    back.searchParams.set('connected_details', `${pages.length} Page${pages.length === 1 ? '' : 's'}, ${igCount} Instagram account${igCount === 1 ? '' : 's'} found${pageLabel}${igLabel}`);
+    back.searchParams.set('connected_details', connectingFacebook
+      ? `${pageCount} Facebook Page${pageCount === 1 ? '' : 's'} connected${pageLabel}`
+      : `${igCount} Instagram account${igCount === 1 ? '' : 's'} found${igLabel}`);
   } catch (e) { back.searchParams.set('oauth_error', metaConnectionErrorMessage(e)); }
-  res.redirect(back.toString());
+  safeFrontendRedirect(res, back);
 });
 
 // --- OAuth: X ---
@@ -2239,7 +3009,7 @@ app.get('/api/oauth/x/callback', callbackLimit, async (req, res) => {
     if (error) throw error;
     back.searchParams.set('connected', 'x');
   } catch (e) { back.searchParams.set('oauth_error', e.message); }
-  res.redirect(back.toString());
+  safeFrontendRedirect(res, back);
 });
 
 // --- Unified publish: youtube | facebook | instagram | x ---
@@ -2315,6 +3085,12 @@ app.post('/api/publish', requireUser, publishRequestBurstLimit, publishQueueLimi
   if (!['youtube', 'facebook', 'instagram', 'x'].includes(platform)) {
     await cleanup();
     return res.status(400).json({ error: 'Pick YouTube, Instagram, Facebook or X' });
+  }
+  const idempotencyKey = String(req.get('idempotency-key') || req.body?.idempotency_key || '').trim().slice(0, 128);
+  const earlyDup = idempotencyKey ? findDuplicatePublishJob(req.user.id, idempotencyKey, '') : null;
+  if (earlyDup) {
+    await cleanup();
+    return res.status(202).json({ job: earlyDup, deduplicated: true });
   }
   // Hosted media references must point to random object keys inside the
   // authenticated user's private storage folder. Meta gets short-lived URLs;
@@ -2467,9 +3243,16 @@ app.post('/api/publish', requireUser, publishRequestBurstLimit, publishQueueLimi
     await cleanup();
     return res.status(409).json({ error: `Connect a ${platform} account first` });
   }
+  const fingerprint = buildPublishFingerprint(req.user.id, platform, conn.id, req.body, files);
+  const dupJob = findDuplicatePublishJob(req.user.id, idempotencyKey, fingerprint);
+  if (dupJob) {
+    await cleanup();
+    return res.status(202).json({ job: dupJob, deduplicated: true });
+  }
   const id = crypto.randomUUID();
   const job = { id, userId: req.user.id, platform, connectionId: conn.id, publishedPosts: [], state: 'queued', progress: 0, message: 'Queued', createdAt: Date.now() };
   jobs.set(id, job);
+  recordPublishDedupe(req.user.id, idempotencyKey, fingerprint, id);
   res.status(202).json({ job });
   void queuePublish(() => runPublish(job, conn, { files, instagramFiles, facebookFiles, thumbFile, coverFiles }, req.body, req.user.id), job).catch((error) => {
     console.error('[publish] unexpected job failure', job.id, error);
@@ -2758,7 +3541,16 @@ async function runPublish(job, conn, payload, body, userId) {
       const tokens = dec(conn.encrypted_tokens);
       const pageToken = tokens.access_token;
       const pageId = tokens.page_id || conn.platform_account_id;
-      const igCollabs = enabledInstagramCollaborators(body, parseInstagramCollaborators).usernames;
+      let igCollabs = enabledInstagramCollaborators(body, parseInstagramCollaborators).usernames;
+      if (!igCollabs.length && body.google_drive_intake_job_id) {
+        const { getAssignedInstagramTags } = await import('./brand-routing.js');
+        igCollabs = getAssignedInstagramTags({
+          brandId: body.brand_id || '',
+          brandName: body.brand_name || '',
+          accountName: conn.account_name,
+          accounts: [conn],
+        }).slice(0, 3);
+      }
       const otherConn = async (platform, id, linkedPageId = null) => {
         const matchesPage = (candidate) => {
           if (!candidate || !linkedPageId) return !!candidate;
@@ -2790,7 +3582,12 @@ async function runPublish(job, conn, payload, body, userId) {
            if (!objectPath) break;
            if (!isOwnedMediaPath(userId, objectPath)) throw new Error('Stored media reference is invalid. Re-upload the media and try again.');
            const url = await createTemporaryMediaUrl(supabase.storage.from(BUCKET), objectPath);
-           out.push({ url, name: body['mediaName' + i] || ('media_' + i), mimetype: body['mediaType' + i] || '' });
+            out.push({
+              url,
+              name: body['mediaName' + i] || ('media_' + i),
+              mimetype: body['mediaType' + i] || '',
+              size: Number(body['mediaSize' + i]) || 0,
+            });
          }
          return out.length ? out : null;
        })();
@@ -2808,9 +3605,70 @@ async function runPublish(job, conn, payload, body, userId) {
         const { error: upErr } = await uploadMediaFile(supabase.storage.from(BUCKET), key, f, { upsert: true });
          if (upErr) throw new Error('Media upload failed. Check that the private media bucket exists and accepts this file type.');
         temporaryStoragePaths.push(key);
-        const url = await createTemporaryMediaUrl(supabase.storage.from(BUCKET), key);
-        return { url, file: f };
-      };
+         const url = await createTemporaryMediaUrl(supabase.storage.from(BUCKET), key);
+         return { url, file: f };
+       };
+       const prepareInstagramVideoUrl = async (url, sourceFile) => {
+         let inputPath = sourceFile?.path || '';
+         if (!inputPath) {
+           inputPath = path.join(os.tmpdir(), `driftpost-instagram-source-${crypto.randomUUID()}.mp4`);
+           downloadedMediaPaths.push(inputPath);
+           await downloadMediaFile(url, inputPath, {
+             maxBytes: MAX_UPLOAD_BYTES,
+             expectedSize: Number(sourceFile?.size) || undefined,
+           });
+         }
+         const prepared = await prepareInstagramVideo(inputPath, MAX_UPLOAD_BYTES);
+         if (!prepared.converted) return url;
+         downloadedMediaPaths.push(prepared.path);
+         const stat = await fs.stat(prepared.path);
+         const uploaded = await uploadOneForMeta({
+           path: prepared.path,
+           originalname: 'instagram-compatible.mp4',
+           mimetype: 'video/mp4',
+           size: stat.size,
+         });
+         return uploaded.url;
+       };
+       const prepareInstagramImageUrl = async (url, sourceFile) => {
+         if (!url) return url;
+         try {
+           let inputPath = sourceFile?.path || '';
+           if (!inputPath) {
+             inputPath = path.join(os.tmpdir(), `driftpost-ig-img-src-${crypto.randomUUID()}.jpg`);
+             downloadedMediaPaths.push(inputPath);
+             await downloadMediaFile(url, inputPath, { maxBytes: MAX_UPLOAD_BYTES });
+           }
+           const { stdout } = await execFileAsync('ffprobe', [
+             '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'json', inputPath,
+           ], { timeout: 20_000, maxBuffer: 512 * 1024 });
+           const stream = JSON.parse(stdout || '{}')?.streams?.[0];
+           const w = Number(stream?.width);
+           const h = Number(stream?.height);
+           if (!w || !h) return url;
+           const ratio = w / h;
+           if (ratio >= 0.8 && ratio <= 1.91) return url;
+           const dims = ratio < 0.8 ? '1080:1350' : '1080:566';
+           const outPath = path.join(os.tmpdir(), `driftpost-ig-img-fit-${crypto.randomUUID()}.jpg`);
+           downloadedMediaPaths.push(outPath);
+           await execFileAsync('ffmpeg', [
+             '-hide_banner', '-loglevel', 'error', '-y', '-i', inputPath,
+             '-vf', `split=2[bg][fg];[bg]scale=${dims}:force_original_aspect_ratio=increase,crop=${dims},boxblur=20:10,eq=brightness=-0.15[bg];[fg]scale=${dims}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2`,
+             '-frames:v', '1', '-q:v', '2', outPath,
+           ], { timeout: 45_000, maxBuffer: 2 * 1024 * 1024 });
+           const stat = await fs.stat(outPath);
+           if (!stat?.size) return url;
+           const uploaded = await uploadOneForMeta({
+             path: outPath,
+             originalname: 'instagram-fit.jpg',
+             mimetype: 'image/jpeg',
+             size: stat.size,
+           });
+           return uploaded.url || url;
+         } catch {
+           return url;
+         }
+       };
       const instagramPublicUrls = [];
       if (preUploaded && job.platform === 'facebook' && instagramFiles.length) {
         // A Facebook-originated image mirror has a different aspect-ratio
@@ -2833,12 +3691,11 @@ async function runPublish(job, conn, payload, body, userId) {
         facebookMediaList.push({ ...f, originalname: f.originalname, mimetype: f.mimetype });
       }
       if (allFiles.length && !preUploaded) {
-        // Upload every file once so carousel + mirrors share the same URLs.
-        // Single-photo/video keeps the old `media`/`publicUrl` behaviour.
-        for (const f of allFiles) {
-          const up = await uploadOneForMeta(f);
-          publicUrls.push(up.url);
-          mediaList.push({ ...f, originalname: f.originalname, mimetype: f.mimetype });
+        // Upload every file concurrently so carousel + mirrors share the same URLs faster.
+        const uploaded = await Promise.all(allFiles.map((f) => uploadOneForMeta(f)));
+        for (let i = 0; i < allFiles.length; i++) {
+          publicUrls.push(uploaded[i].url);
+          mediaList.push({ ...allFiles[i], originalname: allFiles[i].originalname, mimetype: allFiles[i].mimetype });
         }
          publicUrl = publicUrls[0] || null;
          media = mediaList[0] || null;
@@ -2908,11 +3765,15 @@ async function runPublish(job, conn, payload, body, userId) {
                 });
                 if (mirror.id) job.publishedPosts.push({ platform: 'instagram', connectionId: igConn.id, postId: String(mirror.id) });
               } else {
+                const isInstagramVideo = !!(file?.mimetype || mediaList[0]?.mimetype || preUploaded?.[0]?.mimetype || '').startsWith('video/');
+                const mirrorMediaUrl = isInstagramVideo
+                  ? await prepareInstagramVideoUrl(igUrls[0] || publicUrl, file || mediaList[0] || preUploaded?.[0])
+                  : await prepareInstagramImageUrl(igUrls[0] || publicUrl, file || mediaList[0] || preUploaded?.[0]);
                 const mirror = await meta.publishInstagram({
                   igUserId: igConn.platform_account_id, pageToken: igTokens.access_token,
                   caption: nonEmptyCaption(body.fb_message, fallbackText),
                   collabs: igCollaboratorUsernames,
-                  mediaUrl: igUrls[0] || publicUrl, isVideo: !!(file?.mimetype || mediaList[0]?.mimetype || '').startsWith('video/'),
+                  mediaUrl: mirrorMediaUrl, isVideo: isInstagramVideo,
                   coverUrl: instagramCoverUrl,
                   onStage,
                 });
@@ -2937,38 +3798,64 @@ async function runPublish(job, conn, payload, body, userId) {
         const collabs = igCollabs.length
           ? (await meta.resolveInstagramCollaboratorUsernames({ igUserId: igId, pageToken, handles: igCollabs })).usernames
           : [];
+        const rawSelf = String(tokens.ig_username || tokens.username || conn.account_name || '').trim().replace(/^@+/, '');
+        const selfUsername = /^[A-Za-z0-9._]{1,30}$/.test(rawSelf) ? rawSelf : '';
         const locationId = String(body.ig_location || '').trim() || null;
+         const storyIsVideo = !isCarousel && !!(file?.mimetype || mediaList[0]?.mimetype || '').startsWith('video/');
+         const sourceInstagramUrl = isCarousel ? (publicUrls[0] || publicUrl) : publicUrl;
+         const instagramMediaUrl = storyIsVideo
+           ? await prepareInstagramVideoUrl(sourceInstagramUrl, file || mediaList[0] || preUploaded?.[0])
+           : sourceInstagramUrl;
+         const storyMediaUrl = instagramMediaUrl;
+        const shouldPostStory = String(body.ig_post_story || '') === '1' && Boolean(storyMediaUrl);
+        const storyPromise = shouldPostStory
+          ? meta.publishInstagramStory({
+              igUserId: igId, pageToken,
+              mediaUrl: storyMediaUrl, isVideo: storyIsVideo,
+              onStage,
+            }).then(() => ({ ok: true })).catch((e) => ({ ok: false, error: e }))
+          : Promise.resolve(null);
+
         let out;
         if (isCarousel) {
           out = await meta.publishInstagramCarousel({
             igUserId: igId, pageToken, caption, collabs, locationId,
-            mediaUrls: publicUrls,
+            mediaUrls: await Promise.all(publicUrls.map((u, idx) => prepareInstagramImageUrl(u, mediaList[idx] || preUploaded?.[idx]))),
+            selfUsername,
           });
         } else {
            out = await meta.publishInstagram({
              igUserId: igId, pageToken, caption,
              alt: String(body.ig_alt || ''), collabs, locationId,
-               mediaUrl: publicUrl, isVideo: !!(file?.mimetype || mediaList[0]?.mimetype || '').startsWith('video/'),
+                mediaUrl: instagramMediaUrl, isVideo: storyIsVideo,
              coverUrl: instagramCoverUrl,
+             selfUsername,
              onStage,
            });
         }
         job.url = out.url;
         job.postId = out.id ? String(out.id) : null;
         if (job.postId) job.publishedPosts.push({ platform: job.platform, connectionId: conn.id, postId: job.postId });
-        if (collabs.length) job.warning = `Instagram post published with ${collabs.length === 1 ? 'a collaborator invite' : 'collaborator invites'}. Each person must accept in Instagram.`;
-        // Optional auto story: same media re-published as a 24h IG story.
-        // Runs after the feed post so one tap covers feed + story.
-        if (String(body.ig_post_story || '') === '1' && publicUrl) {
-          try {
-            await meta.publishInstagramStory({
-              igUserId: igId, pageToken,
-              mediaUrl: publicUrl, isVideo: !!(file?.mimetype || mediaList[0]?.mimetype || '').startsWith('video/'),
-              onStage,
-            });
+        if (collabs.length) {
+          const appliedCount = new Set([...(out.appliedCollaborators || []), ...(out.appliedUserTags || [])]).size;
+          const fallbackCount = (out.mentionedFallback || []).length;
+          if (out.tagWarnings?.length) {
+            console.warn('[instagram-tags]', conn.account_name || igId, out.tagWarnings.join(' | '));
+          }
+          if (appliedCount && fallbackCount) {
+            job.warning = `Instagram post published: ${appliedCount} handle(s) tagged/invited natively and ${fallbackCount} tagged via @mention in caption.`;
+          } else if (appliedCount) {
+            job.warning = `Instagram post published with ${appliedCount === 1 ? 'a collaborator/tag' : `${appliedCount} collaborator/tag invites`}.`;
+          } else if (fallbackCount) {
+            job.warning = `Instagram post published with @mention tag(s) in caption (${out.mentionedFallback.map((h) => `@${h}`).join(', ')}).`;
+          }
+        }
+        if (shouldPostStory) {
+          const storyResult = await storyPromise;
+          if (storyResult?.ok) {
             job.warning = [job.warning, 'Also posted as a story.'].filter(Boolean).join(' ');
-          } catch (e) {
-            job.warning = [job.warning, `Feed published, but story failed: ${e.message}`].filter(Boolean).join(' ');
+          } else if (storyResult?.error) {
+            job.warning = [job.warning, `Feed published, but story failed: ${storyResult.error.message}`].filter(Boolean).join(' ');
           }
         }
         // Optional mirror to the linked Facebook Page.
@@ -3110,9 +3997,15 @@ app.get('/api/schedules', requireUser, jobsLimit, async (req, res) => {
 // Shareable review links use the schedule UUID as a bearer token. Return only
 // the content needed to make an approval decision; never expose the owner or
 // their platform credentials to the reviewer.
-app.get('/api/approvals/:id', strictBurstLimit, async (req, res) => {
+function requireApprovalToken(req, res, next) {
   res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(req.params.id)) return res.status(404).json({ error: 'Review link not found' });
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(req.params.id)) {
+    return res.status(404).json({ error: 'Review link not found' });
+  }
+  return next();
+}
+
+app.get('/api/approvals/:id', strictBurstLimit, requireApprovalToken, async (req, res) => {
   const { data: row, error } = await supabase.from('scheduled_posts').select('id, platform, scheduled_at, status, body, media')
     .eq('id', req.params.id).maybeSingle();
   if (error || !row || row.body?.approval_status !== 'pending' || row.status !== 'scheduled') return res.status(404).json({ error: 'This review link is unavailable or already handled.' });
@@ -3126,9 +4019,7 @@ app.get('/api/approvals/:id', strictBurstLimit, async (req, res) => {
   res.json({ review: { id: row.id, platform: row.platform, scheduled_at: row.scheduled_at, text, media } });
 });
 
-app.post('/api/approvals/:id', strictBurstLimit, async (req, res) => {
-  res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(req.params.id)) return res.status(404).json({ error: 'Review link not found' });
+app.post('/api/approvals/:id', strictBurstLimit, requireApprovalToken, async (req, res) => {
   const decision = req.body?.decision;
   const comment = typeof req.body?.comment === 'string' ? req.body.comment.trim().slice(0, 500) : '';
   if (!['approved', 'rejected'].includes(decision)) return res.status(400).json({ error: 'Choose approve or request changes.' });
@@ -3157,7 +4048,9 @@ app.post('/api/schedule', requireUser, strictBurstLimit, scheduleRequestLimit, m
     for (const f of [...files, ...instagramFiles, ...facebookFiles, ...(thumbFile ? [thumbFile] : []), ...Object.values(coverFiles).filter(Boolean)]) await fs.unlink(f.path).catch(() => {});
   };
   try {
-    Object.assign(req.body, scheduleIdentity(req.body));
+    const identity = scheduleIdentity(req.body);
+    req.body.platform = identity.platform;
+    req.body.connection_id = identity.connection_id;
   } catch (error) {
     await cleanupTmp();
     return res.status(400).json({ error: error.message });
@@ -3571,12 +4464,18 @@ async function runDueSchedules() {
 setInterval(runDueSchedules, 15 * 1000).unref();
 setTimeout(runDueSchedules, 3 * 1000).unref();
 
+app.use('/oauth', express.urlencoded({ extended: false }));
+registerMcpRoutes(app, { supabase, port });
+
 app.use((_req, res) => res.status(404).json({ error: 'Not found' }));
 
 app.use((err, _req, res, _next) => {
   console.error(err);
   if (err && err.message === 'Not allowed by CORS') {
     return res.status(403).json({ error: 'CORS policy blocked this request' });
+  }
+  if (err?.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'Invalid JSON request body.' });
   }
   if (err?.type === 'entity.too.large') {
     return res.status(413).json({ error: 'Upload is too large. Reload the app and try again.' });
@@ -3591,7 +4490,20 @@ app.use((err, _req, res, _next) => {
 });
 app.listen(port, '0.0.0.0', () => {
   console.log(`Driftpost API on :${port}`);
+  // Recover any scheduled_posts stranded in 'publishing' from a previous server restart.
+  void supabase.from('scheduled_posts')
+    .update({ status: 'failed', error: 'Publishing was interrupted by a server restart. Please retry or stop.', updated_at: new Date().toISOString() })
+    .eq('status', 'publishing')
+    .then(() => {})
+    .catch(() => {});
+  void hydrateFedBrandsFromCloud();
   startGoogleDriveIntake(supabase);
-  void registerTelegramWebhook();
-  setInterval(() => { void registerTelegramWebhook(); }, 60_000).unref();
+});
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[process] Unhandled promise rejection:', reason);
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('[process] Uncaught exception:', err);
 });

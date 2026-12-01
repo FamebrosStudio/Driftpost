@@ -1,7 +1,9 @@
-import MineralSurface from './components/ui/MineralSurface.jsx';
+import BorderGlow from './components/reactbits/BorderGlow.jsx';
 import React, { lazy, Suspense, useEffect, useState } from 'react';
+import { flushSync } from 'react-dom';
 import PageLoading from './PageLoading.jsx';
 import { isAiAccount } from './ai-access.js';
+import { installGlobalSfx } from './utils/sfx.js';
 // Load Team Video styles with the console shell instead of relying on a
 // nested lazy import's CSS preload, which can leave the page unstyled when
 // users open its deep link directly.
@@ -15,9 +17,11 @@ const WorkspaceNav = lazy(() => import('./workspace/Workspace.jsx').then((module
 const DashboardPage = lazy(() => import('./workspace/Workspace.jsx').then((module) => ({ default: module.DashboardPage })));
 const CalendarPage = lazy(() => import('./workspace/Workspace.jsx').then((module) => ({ default: module.CalendarPage })));
 const AnalyticsPage = lazy(() => import('./workspace/Workspace.jsx').then((module) => ({ default: module.AnalyticsPage })));
+const SettingsPage = lazy(() => import('./workspace/Workspace.jsx').then((module) => ({ default: module.SettingsPage })));
 const AutomationsPage = lazy(() => import('./workspace/AutomationsPage.jsx'));
 const TeamVideoPage = lazy(() => import('./workspace/TeamVideoPage.jsx'));
 const TeamVideoReviewPage = lazy(() => import('./workspace/TeamVideoReviewPage.jsx'));
+const FeedItPage = lazy(() => import('./workspace/FeedItPage.jsx'));
 const HistoryPage = lazy(() => import('./history/HistoryPage.jsx'));
 const loadPage = (element, label = 'Loading workspace…') => (
   <Suspense fallback={<PageLoading label={label} />}>{element}</Suspense>
@@ -36,21 +40,12 @@ function loadStage() {
 const CONSOLE_PATHS = {
   '/': ['home', ''], '/console': ['home', ''], '/console/calendar': ['calendar', ''], '/console/analytics': ['analytics', ''],
   '/console/automations': ['automations', ''], '/console/history': ['history', ''],
-  '/console/accounts': ['accounts', ''], '/console/team-video': ['team-video', ''], '/console/team-video/review': ['team-video-review', ''],
+  '/console/accounts': ['accounts', ''], '/console/settings': ['settings', ''], '/console/team-video': ['team-video', ''], '/console/team-video/review': ['team-video-review', ''], '/console/feed-it': ['feed-it', ''],
   '/console/create': ['create', '1'], '/console/create/1': ['create', '1'],
   '/console/create/2': ['create', '2'], '/console/create/3': ['create', '3'],
 };
 const consoleRoute = () => CONSOLE_PATHS[window.location.pathname.replace(/\/$/, '') || '/console'] || ['home', ''];
 const routeFor = (view, stage) => view === 'create' ? `/console/create/${stage || '1'}` : view === 'home' ? '/console' : view === 'team-video-review' ? '/console/team-video/review' : `/console/${view}`;
-function transitionUpdate(update) {
-  try {
-    if (document.startViewTransition && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      document.startViewTransition(update);
-      return;
-    }
-  } catch {}
-  update();
-}
 
 function BackgroundPublishNotice({ notice, onDismiss }) {
   if (!notice) return null;
@@ -97,9 +92,12 @@ export default function Console({ session, onSwitchAccount, onSignOut }) {
   const [createModePicker, setCreateModePicker] = useState(false);
   const [backgroundPublishNotice, setBackgroundPublishNotice] = useState(null);
   useEffect(() => {
+    installGlobalSfx();
+  }, []);
+  useEffect(() => {
     const sync = () => {
       const [nextView, nextStage] = consoleRoute();
-      transitionUpdate(() => setView(nextView));
+      setView(nextView);
       if (nextStage) {
         setStage(nextStage);
         try { localStorage.setItem('driftpost-stage', nextStage); } catch {}
@@ -111,53 +109,82 @@ export default function Console({ session, onSwitchAccount, onSignOut }) {
   }, []);
   // Stages are strings everywhere ('connect' | '1' | '2' | '3') so the
   // state and localStorage can never drift apart on a number/string mismatch.
-  const go = (next) => {
-    const n = String(next);
-    transitionUpdate(() => setStage(n));
-    try {
-      if (n === 'connect') localStorage.removeItem('driftpost-stage');
-      else localStorage.setItem('driftpost-stage', n);
-    } catch {}
+  const withTransition = (fn) => {
+    const isMobile = typeof document !== 'undefined' && document.documentElement.dataset.device === 'mobile';
+    if (!isMobile && typeof document !== 'undefined' && typeof document.startViewTransition === 'function') {
+      try {
+        document.startViewTransition(() => {
+          flushSync(() => {
+            fn();
+          });
+        });
+        return;
+      } catch {}
+    }
+    fn();
+  };
+  const scrollAllToTop = () => {
     try { window.scrollTo(0, 0); } catch {}
-    try { window.history.pushState({}, '', routeFor('create', n)); } catch {}
+    try {
+      document.querySelectorAll('.ws-main, .hist, .stage1-in, .stage2-in, .stage3-in, .team-video-main, .team-review-main')
+        .forEach((el) => { el.scrollTop = 0; });
+    } catch {}
+  };
+  const go = (next, skipTransition = false) => {
+    const n = String(next);
+    const apply = () => {
+      setStage(n);
+      try {
+        if (n === 'connect') localStorage.removeItem('driftpost-stage');
+        else localStorage.setItem('driftpost-stage', n);
+      } catch {}
+      scrollAllToTop();
+      try { window.history.pushState({}, '', routeFor('create', n)); } catch {}
+    };
+    if (skipTransition) apply();
+    else withTransition(apply);
   };
   const navigate = (next) => {
-    try { window.scrollTo(0, 0); } catch {}
-    if (next === 'create') {
-      if (isAiAccount(session.user?.email)) {
-        setCreateModePicker(true);
-        transitionUpdate(() => setView('choose-create-mode'));
-        try { window.history.pushState({}, '', '/console/create'); } catch {}
+    withTransition(() => {
+      scrollAllToTop();
+      if (next === 'create') {
+        if (isAiAccount(session.user?.email)) {
+          setCreateModePicker(true);
+          setView('choose-create-mode');
+          try { window.history.pushState({}, '', '/console/create'); } catch {}
+          return;
+        }
+        setView('create');
+        go('1', true);
         return;
       }
-      transitionUpdate(() => setView('create'));
-      go('1');
-      return;
-    }
-    if (next === 'team-video' && !isAiAccount(session.user?.email)) {
-      setView('home');
-      return;
-    }
-    setCreateModePicker(false);
-    transitionUpdate(() => setView(next));
-    try { window.history.pushState({}, '', routeFor(next, stage)); } catch {}
+      if (next === 'team-video' && !isAiAccount(session.user?.email)) {
+        setView('home');
+        return;
+      }
+      setCreateModePicker(false);
+      setView(next);
+      try { window.history.pushState({}, '', routeFor(next, stage)); } catch {}
+    });
   };
   const chooseBasic = () => {
     setCreateModePicker(false);
-    transitionUpdate(() => setView('create'));
+    setView('create');
     go('1');
   };
   const openHistory = () => navigate('history');
   const withBackgroundNotice = (page) => <>{page}<BackgroundPublishNotice notice={backgroundPublishNotice} onDismiss={() => setBackgroundPublishNotice(null)} /></>;
   if (view === 'team-video' && isAiAccount(session.user?.email)) return withBackgroundNotice(loadPage(<TeamVideoPage session={session} onNavigate={navigate} onSignOut={onSignOut} onOpenReview={() => { setView('create'); go('3'); }} />));
   if (view === 'team-video-review' && isAiAccount(session.user?.email)) return withBackgroundNotice(loadPage(<TeamVideoReviewPage session={session} onNavigate={navigate} onSignOut={onSignOut} onOpenStageThree={() => { setView('create'); go('3'); }} />));
-  if (view === 'choose-create-mode' && createModePicker && isAiAccount(session.user?.email)) return withBackgroundNotice(<div className="ws"><WorkspaceNav page="create" onNavigate={navigate} email={session.user?.email} onSignOut={onSignOut} /><main className="ws-main ws-create-mode"><div className="ws-heading"><div><span className="ws-eyebrow">Create a post</span><h1>Choose your workflow</h1><p>Pick the posting flow for this video. Your choice only affects this post.</p></div></div><div className="ws-create-mode-grid"><button type="button" className="ws-create-mode-card" onClick={chooseBasic}><span className="ws-eyebrow">BASIC</span><strong>Standard post</strong><span>Use the regular composer to choose accounts, add media, write captions, and review your post.</span><i>Continue to basic posting →</i></button><button type="button" className="ws-create-mode-card ws-create-mode-card--advanced" onClick={() => { setCreateModePicker(false); setView('team-video'); }}><span className="ws-eyebrow">ADVANCED</span><strong>Automated video workflow</strong><span>Send a video into the private team pipeline for video analysis, brand-aware content, covers, and publishing.</span><i>Open advanced workflow →</i></button></div><MineralSurface className="btn-glow ws-btn-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.3} glowRadius={22}><button type="button" className="ws-secondary" onClick={() => { setCreateModePicker(false); setView('home'); }}>Back to overview</button></MineralSurface></main></div>);
+  if (view === 'feed-it' && isAiAccount(session.user?.email)) return withBackgroundNotice(loadPage(<FeedItPage session={session} onNavigate={navigate} onSignOut={onSignOut} />));
+  if (view === 'choose-create-mode' && createModePicker && isAiAccount(session.user?.email)) return withBackgroundNotice(<div className="ws"><WorkspaceNav page="create" onNavigate={navigate} email={session.user?.email} onSignOut={onSignOut} /><main className="ws-main ws-create-mode"><div className="ws-heading"><div><span className="ws-eyebrow">Create a post</span><h1>Choose your workflow</h1><p>Pick the posting flow for this video. Your choice only affects this post.</p></div></div><div className="ws-create-mode-grid"><button type="button" className="ws-create-mode-card" onClick={chooseBasic}><span className="ws-eyebrow">BASIC</span><strong>Standard post</strong><span>Use the regular composer to choose accounts, add media, write captions, and review your post.</span><i>Continue to basic posting →</i></button><button type="button" className="ws-create-mode-card ws-create-mode-card--advanced" onClick={() => { setCreateModePicker(false); setView('team-video'); }}><span className="ws-eyebrow">ADVANCED</span><strong>Automated video workflow</strong><span>Send a video into the private team pipeline for video analysis, brand-aware content, covers, and publishing.</span><i>Open advanced workflow →</i></button></div><BorderGlow className="btn-glow ws-btn-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.3} glowRadius={22}><button type="button" className="ws-secondary" onClick={() => { setCreateModePicker(false); setView('home'); }}>Back to overview</button></BorderGlow></main></div>);
   if (view === 'home') return withBackgroundNotice(loadPage(<DashboardPage session={session} onNavigate={navigate} onCreate={() => navigate('create')} onSignOut={onSignOut} />));
   if (view === 'calendar') return withBackgroundNotice(loadPage(<CalendarPage session={session} onNavigate={navigate} onCreate={(date) => {
     try { sessionStorage.setItem('driftpost-calendar-prefill', JSON.stringify({ date, createdAt: Date.now() })); } catch {}
     navigate('create');
   }} onSignOut={onSignOut} />));
   if (view === 'analytics') return withBackgroundNotice(loadPage(<AnalyticsPage session={session} onNavigate={navigate} onSignOut={onSignOut} />));
+  if (view === 'settings') return withBackgroundNotice(loadPage(<SettingsPage session={session} onNavigate={navigate} onSignOut={onSignOut} />));
   if (view === 'automations') return withBackgroundNotice(loadPage(<AutomationsPage session={session} onNavigate={navigate} onSignOut={onSignOut} />));
   if (view === 'history') return withBackgroundNotice(
     <Suspense fallback={<PageLoading label="Loading History…" />}>

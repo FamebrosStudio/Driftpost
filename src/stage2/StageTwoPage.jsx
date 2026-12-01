@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import BrandIcon from '../brand.jsx';
 import { api, groupBrands, PLATFORMS } from '../lib.js';
 import ProgressSteps from '../ProgressSteps.jsx';
 import MediaUploader from './MediaUploader.jsx';
@@ -13,9 +14,10 @@ import OutputContainer from './OutputContainer.jsx';
 import ContinueButton from './ContinueButton.jsx';
 import PageLoading from '../PageLoading.jsx';
 import './stage2.css';
+import './stage2-motion.css';
 import { WorkspaceNav } from '../workspace/Workspace.jsx';
 import { canGenerateCaptions } from '../ai-access.js';
-import { loadCaptionDraft, readStageSelection, saveCaptionDraft } from './captionDraftScope.js';
+import { captionBrandContext, loadCaptionDraft, readStageSelection, saveCaptionDraft } from './captionDraftScope.js';
 
 const MediaEditor = lazy(() => import('./MediaEditor.jsx'));
 
@@ -78,7 +80,7 @@ export default function StageTwoPage({ session, onBack, onSignOut, onNavigate, o
   }, [mediaKey]);
   useEffect(() => {
     // Preserve the YouTube cover (written by Stage 3) across saves.
-    updateVault(mediaKey, (prev) => ({
+    void updateVault(mediaKey, (prev) => ({
       ...(prev || {}),
       thumb: prev?.thumb || null,
       coverMap: prev?.coverMap || {},
@@ -89,7 +91,7 @@ export default function StageTwoPage({ session, onBack, onSignOut, onNavigate, o
         musicOriginalRaw: f.musicOriginalRaw instanceof Blob ? f.musicOriginalRaw : null,
         musicTrack: f.musicTrack || null,
       })).filter((f) => f.blob instanceof Blob),
-    }));
+    })).catch(() => {});
   }, [mediaKey, files]);
 
   useEffect(() => { save(scopedKey('driftpost-stage2-brief', userId), brief); }, [brief, userId]);
@@ -134,7 +136,8 @@ export default function StageTwoPage({ session, onBack, onSignOut, onNavigate, o
     save(crosspostKey, !!v);
     saveCaptionDraft(userId, { ...s1, crosspost: !!v }, outputs);
   };
-  const brandLabel = s1.type === 'common_brand' ? brand?.label || '' : '';
+  const brandContext = captionBrandContext(s1, brand);
+  const brandLabel = brandContext.brand;
 
   const addFiles = (list) => {
     const room = Math.max(0, 20 - files.length);
@@ -173,7 +176,7 @@ export default function StageTwoPage({ session, onBack, onSignOut, onNavigate, o
     }));
   };
   const requestCaptions = (pid) => fetchCaptions(session.access_token, {
-    brief, brand: brandLabel, files, tone, emoji, length, analysis, platforms: targetPlatforms,
+    brief, ...brandContext, files, tone, emoji, length, analysis, platforms: targetPlatforms,
     ...(pid ? { only: pid } : targetPlatforms.length === 1 ? { only: targetPlatforms[0] } : {}),
   });
 
@@ -250,13 +253,55 @@ export default function StageTwoPage({ session, onBack, onSignOut, onNavigate, o
     const v = outputs[pid] || {};
     return Object.values(v).some((x) => String(x || '').trim());
   });
-  const canContinue = files.length > 0 || hasOutputs;
+  const hasVideo = files.some((f) => (f?.type || f?.raw?.type || '').startsWith('video/'));
+  const needsVideo = targetPlatforms.includes('youtube');
+  const needsMedia = targetPlatforms.includes('instagram');
+  const canContinue = needsVideo
+    ? hasVideo
+    : needsMedia
+      ? files.length > 0
+      : (files.length > 0 || hasOutputs);
+  const continueHint = needsVideo && !hasVideo
+    ? 'Add a video for YouTube to continue'
+    : needsMedia && !files.length
+      ? 'Add a photo or video for Instagram to continue'
+      : 'Add media or generate content to continue';
   const cont = () => {
     save('driftpost-stage2-done', true);
     setSaveTick(true);
     setTimeout(() => setSaveTick(false), 1600);
     if (onNext) onNext();
   };
+
+  useEffect(() => {
+    if (editing < 0) return;
+    const onPop = () => setEditing(-1);
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [editing]);
+
+  const openEditor = (idx) => {
+    try { window.history.pushState({ driftpostEditor: idx }, ''); } catch {}
+    setEditing(idx);
+  };
+
+  if (editing >= 0 && files[editing]) {
+    return (
+      <div className="stage2 stage2-editor-route">
+        <Suspense fallback={<PageLoading label="Loading media editor…" />}>
+          <MediaEditor
+            key={editing}
+            entry={files[editing]}
+            token={session.access_token}
+            onClose={() => setEditing(-1)}
+            onApply={(f) => applyEditAt(editing, f)}
+            onApplyMusic={(f, track) => applyMusicAt(editing, f, track)}
+            onRemoveMusic={() => removeMusicAt(editing)}
+          />
+        </Suspense>
+      </div>
+    );
+  }
 
   return (
     <div className="stage2">
@@ -287,7 +332,7 @@ export default function StageTwoPage({ session, onBack, onSignOut, onNavigate, o
           </div>
           <p className="sub">Images or video — shown on every selected platform. Tap Edit on a photo or video to crop it.</p>
           <MediaUploader count={files.length} onFiles={addFiles} canUseAi={canUseAi} />
-          <MediaGallery files={files} onRemove={removeAt} onEdit={setEditing} />
+          <MediaGallery files={files} onRemove={removeAt} onEdit={openEditor} />
         </section>
           </div>
 
@@ -337,12 +382,7 @@ export default function StageTwoPage({ session, onBack, onSignOut, onNavigate, o
           </div>
         </div>
       </div>
-      <ContinueButton disabled={!canContinue} saved={saveTick} onClick={cont} />
-      {editing >= 0 && files[editing] && (
-        <Suspense fallback={<PageLoading label="Loading media editor…" />}>
-          <MediaEditor key={editing} entry={files[editing]} token={session.access_token} onClose={() => setEditing(-1)} onApply={(f) => applyEditAt(editing, f)} onApplyMusic={(f, track) => applyMusicAt(editing, f, track)} onRemoveMusic={() => removeMusicAt(editing)} />
-        </Suspense>
-      )}
+      <ContinueButton disabled={!canContinue} saved={saveTick} hint={continueHint} onClick={cont} />
     </div>
   );
 }

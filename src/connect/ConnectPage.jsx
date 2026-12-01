@@ -20,6 +20,9 @@ export default function ConnectPage({ session, onContinue, onHistory, onSignOut,
   const [msg, setMsg] = useState('');
   const [msgKind, setMsgKind] = useState('ok');
   const [accountSearch, setAccountSearch] = useState({});
+  const [openPlatforms, setOpenPlatforms] = useState({});
+  const [brandsOpen, setBrandsOpen] = useState(false);
+  const [confirmDropId, setConfirmDropId] = useState('');
   const [config, setConfig] = useState(null);
   const say = (m, k = 'ok') => { setMsg(m); setMsgKind(k); };
 
@@ -74,16 +77,17 @@ export default function ConnectPage({ session, onContinue, onHistory, onSignOut,
   };
 
   const disconnect = async (c) => {
-    if (!window.confirm(`Disconnect ${c.account_name}? You can reconnect any time.`)) return;
     setBusy(c.id);
     try {
       await api(`/api/connections/${c.id}`, session.access_token, { method: 'DELETE' });
       setConnections((cs) => cs.filter((x) => x.id !== c.id));
+      setConfirmDropId('');
       say(`${c.account_name} disconnected.`);
     } catch (e) {
       say(e.message || 'Disconnect failed.', 'err');
+    } finally {
+      setBusy('');
     }
-    setBusy('');
   };
 
   const listFor = (pid) => {
@@ -154,6 +158,7 @@ export default function ConnectPage({ session, onContinue, onHistory, onSignOut,
                 const list = listFor(p.id);
                 const accountCount = connections.filter((c) => c.platform === p.id).length;
                 const searchingAccounts = !!String(accountSearch[p.id] || '').trim();
+                const isOpen = Boolean(openPlatforms[p.id] || searchingAccounts);
                 return (
                   <MineralSurface key={p.id} className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><div className={list.length ? 'cn-card linked' : 'cn-card'}>
                     <div className="cn-card-head">
@@ -165,20 +170,54 @@ export default function ConnectPage({ session, onContinue, onHistory, onSignOut,
                     </div>
                     <p className="cn-hint">{HINTS[p.id]}</p>
                     {accountCount > 0 && <input className="cn-search" type="search" value={accountSearch[p.id] || ''} onChange={(e) => setAccountSearch((s) => ({ ...s, [p.id]: e.target.value }))} placeholder={`Search ${p.name} accounts`} aria-label={`Search ${p.name} accounts`} />}
-                    <div className="cn-list">
-                      {list.length ? list.map((c) => (
-                        <div key={c.id} className="cn-acct">
-                          <span className="cn-av">{(c.account_name || '?')[0].toUpperCase()}</span>
-                          <span style={{ minWidth: 0 }}>
-                            <b title={c.account_name}>{c.account_name}</b>
-                            <small>{p.name}</small>
-                          </span>
-                          <button type="button" className="cn-drop" disabled={!!busy} onClick={() => disconnect(c)}>
-                            {busy === c.id ? '…' : 'Disconnect'}
-                          </button>
+                    <div className={`dp-collapse ${isOpen ? 'is-open' : ''}`}>
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        className="dp-collapse-trigger"
+                        aria-expanded={isOpen}
+                        onClick={() => {
+                          if (searchingAccounts && isOpen) {
+                            setAccountSearch((s) => ({ ...s, [p.id]: '' }));
+                          }
+                          setOpenPlatforms((prev) => ({ ...prev, [p.id]: !isOpen }));
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            if (searchingAccounts && isOpen) {
+                              setAccountSearch((s) => ({ ...s, [p.id]: '' }));
+                            }
+                            setOpenPlatforms((prev) => ({ ...prev, [p.id]: !isOpen }));
+                          }
+                        }}
+                      >
+                        <span>{list.length ? `${list.length} ${p.name} account${list.length === 1 ? '' : 's'}` : `No ${p.name} accounts`}</span>
+                      </div>
+                      {isOpen && (
+                        <div className="dp-collapse-body">
+                          <div className="cn-list">
+                            {list.length ? list.map((c) => (
+                              <div key={c.id} className="cn-acct">
+                                <span className="cn-av">{(c.account_name || '?')[0].toUpperCase()}</span>
+                                <span style={{ minWidth: 0, flex: 1 }}>
+                                  <b title={c.account_name}>{c.account_name}</b>
+                                  <small>{p.name}</small>
+                                </span>
+                                <button
+                                  type="button"
+                                  className="cn-drop"
+                                  disabled={!!busy}
+                                  onClick={(e) => { e.stopPropagation(); disconnect(c); }}
+                                >
+                                  {busy === c.id ? 'Disconnecting…' : 'Disconnect'}
+                                </button>
+                              </div>
+                            )) : (
+                              <div className="cn-empty">{connections.some((c) => c.platform === p.id) ? 'No accounts match that search.' : `No ${p.name} account yet.`}</div>
+                            )}
+                          </div>
                         </div>
-                      )) : (
-                        <div className="cn-empty">{connections.some((c) => c.platform === p.id) ? 'No accounts match that search.' : `No ${p.name} account yet.`}</div>
                       )}
                     </div>
                     <button
@@ -195,19 +234,39 @@ export default function ConnectPage({ session, onContinue, onHistory, onSignOut,
             </div>
 
             {brands.length > 0 && (
-              <div className="cn-brands">
-                <h2>Brands we found</h2>
-                <p className="sub">We matched your connected accounts into {brands.length} brand{brands.length === 1 ? '' : 's'} — you can change this next.</p>
-                {brands.slice(0, 12).map((b) => (
-                  <div key={b.key} className="cn-brand-row">
-                    <b title={b.label}>{b.label}</b>
-                    <span className="cn-dots">
-                      {Object.keys(b.map).map((pid) => <BrandDot key={pid} pid={pid} />)}
-                    </span>
-                    <small style={{ color: 'var(--faint)' }}>{Object.keys(b.map).length} acct</small>
+              <div className={`dp-collapse cn-brands-collapse ${brandsOpen ? 'is-open' : ''}`}>
+                <div
+                  role="button"
+                  tabIndex={0}
+                  className="dp-collapse-trigger"
+                  aria-expanded={brandsOpen}
+                  onClick={() => setBrandsOpen((v) => !v)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setBrandsOpen((v) => !v);
+                    }
+                  }}
+                >
+                  <span>Brands we found ({brands.length})</span>
+                </div>
+                {brandsOpen && (
+                  <div className="dp-collapse-body">
+                    <div className="cn-brands">
+                      <p className="sub">We matched your connected accounts into {brands.length} brand{brands.length === 1 ? '' : 's'} — you can change this next.</p>
+                      {brands.slice(0, 12).map((b) => (
+                        <div key={b.key} className="cn-brand-row">
+                          <b title={b.label}>{b.label}</b>
+                          <span className="cn-dots">
+                            {Object.keys(b.map).map((pid) => <BrandDot key={pid} pid={pid} />)}
+                          </span>
+                          <small style={{ color: 'var(--faint)' }}>{Object.keys(b.map).length} acct</small>
+                        </div>
+                      ))}
+                      {brands.length > 12 && <p className="cn-hint" style={{ marginTop: 10 }}>+ {brands.length - 12} more brands</p>}
+                    </div>
                   </div>
-                ))}
-                {brands.length > 12 && <p className="cn-hint" style={{ marginTop: 10 }}>+ {brands.length - 12} more brands</p>}
+                )}
               </div>
             )}
           </>

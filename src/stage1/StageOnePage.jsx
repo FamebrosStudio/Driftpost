@@ -9,20 +9,16 @@ import ExistingGroupSelector from './ExistingGroupSelector.jsx';
 import ContinueButton from './ContinueButton.jsx';
 import './stage1.css';
 import { WorkspaceNav } from '../workspace/Workspace.jsx';
+import DriftIcon from '../components/DriftIcons.jsx';
 
 const BrandSelectorModal = lazy(() => import('./BrandSelectorModal.jsx'));
 const GroupBuilder = lazy(() => import('./GroupBuilder.jsx'));
 
-const Svg = ({ d }) => (
-  <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d={d} />
-  </svg>
-);
 const ICONS = {
-  brand: <Svg d="M4 7l1.2-4h13.6L20 7 M4 7h16 M4 7v13h16V7 M9.5 20v-6h5v6" />,
-  platforms: <Svg d="M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z" />,
-  trio: <Svg d="M12 3l9 5-9 5-9-5z M3 12.5l9 5 9-5 M3 17l9 5 9-5" />,
-  saved: <Svg d="M7 3h10v18l-5-4-5 4z" />,
+  brand: <DriftIcon name="brand" size={20} />,
+  platforms: <DriftIcon name="platforms" size={20} />,
+  trio: <DriftIcon name="trio" size={20} />,
+  saved: <DriftIcon name="saved" size={20} />,
 };
 
 function load(key, fallback) {
@@ -179,16 +175,32 @@ export default function StageOnePage({ session, onNext, onNavigate, onSignOut })
     type === 'create_groups' ? (connsOk ? groupLivePlats.size > 0 : groups.length > 0) :
     type === 'existing_groups' ? (!!activeGroup && activeSelected.length > 0) : false;
 
-  const pick = (t) => { setType(t); save('driftpost-stage1-type', t); setSavedTick(false); };
+  const pick = (t) => {
+    setType(t);
+    save('driftpost-stage1-type', t);
+    if (t !== 'common_brand') save('driftpost-stage1-brand-accounts', {});
+    try { localStorage.removeItem(`driftpost-stage3-accounts:${session.user.id}`); } catch {}
+    setSavedTick(false);
+  };
   // Outputs belong to one brand's brief — switching brands drops the old
   // cards so yesterday's caption can never publish under a new brand.
-  const clearOutputs = () => { try { localStorage.removeItem(`driftpost-stage2-outputs:${session.user.id}`); } catch {} };
+  const clearOutputs = () => {
+    try {
+      localStorage.removeItem(`driftpost-stage2-outputs:${session.user.id}`);
+      localStorage.removeItem(`driftpost-stage3-accounts:${session.user.id}`);
+    } catch {}
+  };
   const chooseBrand = (k) => {
     const b = brands.find((x) => x.key === k);
-    if (b) save('driftpost-stage1-brand-accounts', b.map);
+    save('driftpost-stage1-brand-accounts', b?.map || {});
     setBrandKey(k); save('driftpost-stage1-brand', k); setBrandOpen(false); clearOutputs();
   };
-  const clearBrand = () => { setBrandKey(''); save('driftpost-stage1-brand', ''); clearOutputs(); };
+  const clearBrand = () => {
+    setBrandKey('');
+    save('driftpost-stage1-brand', '');
+    save('driftpost-stage1-brand-accounts', {});
+    clearOutputs();
+  };
   const togglePlatform = (id) => setPlatforms((p) => {
     const n = p.includes(id) ? p.filter((x) => x !== id) : [...p, id];
     save('driftpost-stage1-platforms', n);

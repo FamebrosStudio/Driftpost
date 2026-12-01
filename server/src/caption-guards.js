@@ -133,7 +133,8 @@ export function normalizeCaptionParagraphs(text, maxSentences = 2) {
   if (!source) return '';
   const isStandalone = (line) => /^(?:[#@]|[📍📞🎥📧☎️]|[-*•]|\d+[.)]\s)/u.test(line.trim());
   return source.split(/\n\s*\n/).map((paragraph) => {
-    const lines = paragraph.split('\n').map((line) => line.trim()).filter(Boolean);
+    const lines = paragraph.split('\n').map((line) => String(line || '').trim()).filter(Boolean);
+    if (!lines.length) return '';
     if (lines.length > 1 || lines.some(isStandalone)) return lines.join('\n');
     const sentences = lines[0].match(/[^.!?]+(?:[.!?]+[”’"')\]]*)?(?:\s+|$)/g) || [lines[0]];
     const clean = sentences.map((sentence) => sentence.trim()).filter(Boolean);
@@ -174,7 +175,16 @@ export function separateManagedByFooter(text) {
 // Give contact details, each branch location, and the agency credit distinct
 // visual blocks while leaving the verified wording of every footer line intact.
 export function formatBrandFooter(lines = []) {
-  const entries = (Array.isArray(lines) ? lines : [lines]).map((line) => String(line || '').trim()).filter(Boolean);
+  const seen = new Set();
+  const entries = (Array.isArray(lines) ? lines : [lines])
+    .map((line) => String(line || '').trim())
+    .filter((line) => {
+      if (!line) return false;
+      const key = line.toLowerCase().replace(/\s+/g, ' ');
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
   const blocks = [];
   for (const line of entries) {
     const isManager = /managed\s+by\s*:/i.test(line);
@@ -263,8 +273,12 @@ export function captionFillerIssues(text, { platform = '' } = {}) {
   return issues;
 }
 
-const normalizedBody = (value) => String(value || '').toLowerCase()
-  .replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+const normalizedBody = (value) => String(value || '')
+  .normalize('NFKC')
+  .toLowerCase()
+  .replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ')
+  .replace(/\s+/g, ' ')
+  .trim();
 
 // Distinctness gate: two platform bodies that are the same copy wearing two
 // platform names. Token-set Jaccard >= threshold, or one body is a prefix of

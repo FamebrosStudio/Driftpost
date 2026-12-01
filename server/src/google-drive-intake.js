@@ -1,13 +1,15 @@
 import fs from 'node:fs';
-import { Readable } from 'node:stream';
-import { Transform } from 'node:stream';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { decryptJson, encryptJson } from './crypto.js';
-import { processIntakeJob } from './telegram-intake.js';
+import { processIntakeJob } from './intake-processor.js';
 import { inferLikelyVideoBrands } from './ai.js';
-import { mapBrandDestinations, matchDriveAccounts, resolveDriveBrand } from './brand-routing.js';
+import { getAssignedInstagramTags, mapBrandDestinations, matchDriveAccounts, resolveDriveBrand } from './brand-routing.js';
+import { classifyRecoverableError } from './self-heal.js';
 
 const execFileAsync = promisify(execFile);
 const TABLE = 'google_drive_video_jobs';
@@ -47,6 +49,11 @@ const UPLOAD_MARKER_PATTERNS = [
 let intakeBusy = false;
 let outcomeBusy = false;
 let intakeActive = 0;
+const lastScanErrorByUser = new Map();
+
+export function getDriveScanError(userId) {
+  return lastScanErrorByUser.get(String(userId || '')) || '';
+}
 // Keep video/carousel analysis bounded to protect memory; the persistent
 // database queue accepts more jobs and drains as slots free up.
 // Process the shared editor inbox FIFO, one video/brand at a time. This keeps
@@ -66,8 +73,9 @@ export function stripUploadMarkers(value) {
   return title;
 }
 
-export function parseDestination(fileName) {
-  const base = String(fileName || '').split(/[\\/]/).at(-1).trim().replace(/\.[a-z0-9]{2,8}$/i, '').trim();
+export function parseDestination(fileName, { stripExtension = true } = {}) {
+  const rawName = String(fileName || '').split(/[\\/]/).at(-1).trim();
+  const base = stripExtension ? rawName.replace(/\.[a-z0-9]{2,8}$/i, '').trim() : rawName;
   const title = stripUploadMarkers(base);
   const parts = title.split(' -- ');
   if (parts.length >= 2) {
@@ -155,14 +163,75 @@ async function tokenFor(supabase, connection) {
   return renewed.access_token;
 }
 
-async function listDriveFiles(accessToken, folderId, connectedAt) {
-  const files = [];
+const VIDEO_EXTENSIONS = new Set(['.mp4', '.mov', '.m4v', '.webm', '.mkv', '.avi', '.3gp', '.mpeg', '.mpg']);
+
+function fileExtension(name) {
+  const match = String(name || '').trim().toLowerCase().match(/(\.[a-z0-9]{2,8})$/);
+  return match ? match[1] : '';
+}
+
+export function isIntakeVideoFile(file) {
+  const mime = String(file?.mimeType || '').trim().toLowerCase();
+  if (mime.startsWith('video/')) return true;
+  if ((!mime || mime === 'application/octet-stream' || mime === 'application/mp4') && VIDEO_EXTENSIONS.has(fileExtension(file?.name))) {
+    return true;
+  }
+  return false;
+}
+
+export function isIntakeImageFile(file) {
+  const mime = String(file?.mimeType || '').trim().toLowerCase();
+  if (mime.startsWith('image/')) return true;
+  if ((!mime || mime === 'application/octet-stream') && Boolean(mimeFromFileName(file?.name))) {
+    return true;
+  }
+  return false;
+}
+
+export function normalizeIntakeImageMime(file) {
+  const mime = String(file?.mimeType || '').trim().toLowerCase();
+  if (mime.startsWith('image/')) return mime;
+  return mimeFromFileName(file?.name) || mime;
+}
+
+async function listSubfolderImages(accessToken, subfolderId) {
+  const images = [];
   let pageToken = '';
   do {
     const params = new URLSearchParams({
-      q: `'${folderId.replace(/'/g, "\\'")}' in parents and trashed = false and (mimeType contains 'video/' or mimeType contains 'image/') and createdTime > '${new Date(connectedAt).toISOString()}'`,
+      q: `'${String(subfolderId).replace(/'/g, "\\'")}' in parents and trashed = false and mimeType != 'application/vnd.google-apps.folder'`,
       fields: 'nextPageToken,files(id,name,mimeType,size,createdTime,modifiedTime)',
-      pageSize: '100', orderBy: 'createdTime desc',
+      pageSize: '100',
+      orderBy: 'name',
+      supportsAllDrives: 'true',
+      includeItemsFromAllDrives: 'true',
+      ...(pageToken ? { pageToken } : {}),
+    });
+    const response = await fetch(`https://www.googleapis.com/drive/v3/files?${params}`, { headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(30_000) });
+    if (!response.ok) return images;
+    const data = await response.json().catch(() => ({}));
+    for (const item of data.files || []) {
+      if (isIntakeImageFile(item)) {
+        images.push({ ...item, mimeType: normalizeIntakeImageMime(item) });
+      }
+    }
+    pageToken = data.nextPageToken || '';
+  } while (pageToken && images.length < 100);
+  return images;
+}
+
+async function listDriveFiles(accessToken, folderId, connectedAt) {
+  const files = [];
+  let pageToken = '';
+  const since = new Date(connectedAt || 0).toISOString();
+  do {
+    const params = new URLSearchParams({
+      q: `'${folderId.replace(/'/g, "\\'")}' in parents and trashed = false and (createdTime > '${since}' or modifiedTime > '${since}')`,
+      fields: 'nextPageToken,files(id,name,mimeType,size,createdTime,modifiedTime)',
+      pageSize: '100',
+      orderBy: 'modifiedTime desc',
+      supportsAllDrives: 'true',
+      includeItemsFromAllDrives: 'true',
       ...(pageToken ? { pageToken } : {}),
     });
     const response = await fetch(`https://www.googleapis.com/drive/v3/files?${params}`, { headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(30_000) });
@@ -171,20 +240,31 @@ async function listDriveFiles(accessToken, folderId, connectedAt) {
     files.push(...(data.files || []));
     pageToken = data.nextPageToken || '';
   } while (pageToken && files.length < 1000);
+  for (const item of files) {
+    if (item?.mimeType === 'application/vnd.google-apps.folder') {
+      item.children = await listSubfolderImages(accessToken, item.id).catch(() => []);
+    }
+  }
   return files;
 }
 
-async function enqueueFiles(supabase, connection, files) {
+export async function enqueueFiles(supabase, connection, files) {
   const { data: ownedConnections, error: connectionsError } = await supabase.from('platform_connections')
     .select('id, user_id, platform, platform_account_id, account_name, encrypted_tokens')
     .eq('user_id', connection.user_id);
   if (connectionsError) throw new Error('Could not read the connected publishing accounts.');
-  const imageFiles = files.filter((file) => String(file.mimeType || '').startsWith('image/'));
-  const videoFiles = files.filter((file) => String(file.mimeType || '').startsWith('video/'));
-  // Editors can drop up to 10 photos for one carousel. Images sharing the
-  // account name and arriving in the same short upload batch are one post.
-  // Wait until the batch has been quiet for 90 seconds so sequential uploads
-  // are not split into separate posts.
+  const { data: priorJobs } = await supabase.from(TABLE).select('drive_file_id, result').eq('owner_user_id', connection.user_id).order('created_at', { ascending: false }).limit(2000);
+  const seenIds = new Set((priorJobs || []).flatMap((job) => [job.drive_file_id, ...(Array.isArray(job.result?.source_drive_files) ? job.result.source_drive_files.map((file) => file.id) : [])]));
+  const imageFiles = files.filter(isIntakeImageFile).map((file) => ({ ...file, mimeType: normalizeIntakeImageMime(file) }));
+  const videoFiles = files.filter(isIntakeVideoFile).map((file) => ({
+    ...file,
+    mimeType: String(file.mimeType || '').toLowerCase().startsWith('video/') ? file.mimeType : 'video/mp4',
+  }));
+  const folderEntries = files.filter((file) => file?.mimeType === 'application/vnd.google-apps.folder' && Array.isArray(file.children) && file.children.length > 0);
+  const readyFolders = folderEntries.filter((folder) => !seenIds.has(folder.id) && folder.children.every((img) => Date.now() - Date.parse(img.createdTime || img.modifiedTime || 0) >= 90_000));
+  // Editors can drop up to 10 photos for one carousel (either in a brand-named
+  // folder or as flat files sharing the account name). Wait until the batch has
+  // been quiet for 90 seconds so sequential uploads are not split.
   const groups = new Map();
   for (const file of imageFiles) {
     const parsed = parseDestination(file.name);
@@ -198,13 +278,38 @@ async function enqueueFiles(supabase, connection, files) {
     groups.set(key, group);
   }
   const readyGroups = [...groups.values()].filter((group) => group.files.every((file) => Date.now() - Date.parse(file.createdTime || file.modifiedTime || 0) >= 90_000));
-  const batches = [...videoFiles.map((file) => ({ files: [file], parsed: parseDestination(file.name), kind: 'video' })),
-    ...readyGroups.map((group) => ({ files: group.files.sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true })), parsed: group.parsed, kind: 'image' }))];
-  const { data: priorJobs } = await supabase.from(TABLE).select('drive_file_id, result').eq('owner_user_id', connection.user_id).order('created_at', { ascending: false }).limit(2000);
-  const seenIds = new Set((priorJobs || []).flatMap((job) => [job.drive_file_id, ...(Array.isArray(job.result?.source_drive_files) ? job.result.source_drive_files.map((file) => file.id) : [])]));
+  const batches = [
+    ...videoFiles.map((file) => ({
+      files: [file],
+      parsed: parseDestination(file.name),
+      kind: 'video',
+      brief: file.brief || '',
+      directStoragePaths: file.directStoragePaths || [],
+      customCoverStoragePath: file.customCoverStoragePath || '',
+      scheduledAt: file.scheduledAt || '',
+      repeatEveryDays: file.repeatEveryDays || 0,
+      repeatRemaining: file.repeatRemaining || 0,
+      customCaptions: file.customCaptions || null,
+    })),
+    ...readyFolders.map((folder) => ({
+      files: [...folder.children].sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true })),
+      parsed: parseDestination(folder.name, { stripExtension: false }),
+      kind: 'image',
+      folderId: folder.id,
+      brief: folder.brief || '',
+      directStoragePaths: folder.directStoragePaths || [],
+      customCoverStoragePath: folder.customCoverStoragePath || '',
+      scheduledAt: folder.scheduledAt || '',
+      repeatEveryDays: folder.repeatEveryDays || 0,
+      repeatRemaining: folder.repeatRemaining || 0,
+      customCaptions: folder.customCaptions || null,
+    })),
+    ...readyGroups.map((group) => ({ files: group.files.sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true })), parsed: group.parsed, kind: 'image' })),
+  ];
   for (const batch of batches) {
     // A partially seen image group must never be re-enqueued as a smaller
     // second carousel on the next folder scan.
+    if (batch.folderId && seenIds.has(batch.folderId)) continue;
     const batchFiles = batch.files.filter((item) => !seenIds.has(item.id));
     if (!batchFiles.length) continue;
     const file = batchFiles[0];
@@ -251,11 +356,22 @@ async function enqueueFiles(supabase, connection, files) {
       target.destinations.push(...destinations);
       targetsByKey.set(key, target);
     }
-    const targetBrands = [...targetsByKey.values()].map((target) => ({
-      brand_id: target.brand?.id || null,
-      brand_name: target.brand?.name || accountNames.find((name) => matchDriveAccounts(name, target.destinations).destinations.length) || parsed.accountName,
-      destination_connection_ids: [...new Set(target.destinations.map((item) => item.id))],
-    }));
+    const targetBrands = [...targetsByKey.values()].map((target) => {
+      const brandName = target.brand?.name || accountNames.find((name) => matchDriveAccounts(name, target.destinations).destinations.length) || parsed.accountName;
+      const instagramTags = getAssignedInstagramTags({
+        brandId: target.brand?.id,
+        brandName,
+        accountName: parsed.accountName,
+        accounts: target.destinations,
+      });
+      return {
+        brand_id: target.brand?.id || null,
+        brand_name: brandName,
+        destination_connection_ids: [...new Set(target.destinations.map((item) => item.id))],
+        ...(instagramTags.length ? { instagram_tags: instagramTags } : {}),
+      };
+    });
+    const allInstagramTags = [...new Set(targetBrands.flatMap((item) => item.instagram_tags || []))].slice(0, 3);
     let resolvedDestinations = [...new Map([...targetsByKey.values()].flatMap((target) => target.destinations).map((item) => [item.id, item])).values()];
     if (batch.kind === 'image') resolvedDestinations = resolvedDestinations.filter((item) => ['instagram', 'facebook', 'x'].includes(item.platform));
     const autoPlatforms = [...new Set(resolvedDestinations.map((item) => item.platform))];
@@ -284,7 +400,7 @@ async function enqueueFiles(supabase, connection, files) {
       kind: batch.kind, size, targetErrors, destinations: resolvedDestinations,
     }) && !(batch.kind === 'video' && size > MAX_VIDEO_BYTES);
     const { error } = await supabase.from(TABLE).insert({
-      drive_file_id: file.id,
+      drive_file_id: batch.folderId || file.id,
       owner_user_id: connection.user_id,
       drive_folder_id: connection.drive_folder_id,
       file_name: batch.kind === 'image' ? `${parsed.accountName} · ${batchFiles.length} image carousel` : file.name || 'incoming-video.mp4',
@@ -296,9 +412,16 @@ async function enqueueFiles(supabase, connection, files) {
         target_brands: targetBrands,
         ...(targetBrands.length === 1 && targetBrands[0].brand_id ? { brand_id: targetBrands[0].brand_id } : {}),
         ...(targetBrands.length === 1 && !targetBrands[0].brand_id ? { generic_account_target: true } : {}),
+        ...(allInstagramTags.length ? { instagram_tags: allInstagramTags } : {}),
         destination_connection_ids: resolvedDestinations.map((item) => item.id),
         ...(needsBrandInference ? { brand_resolution_required: true, requested_brand_names: requestedNames } : {}),
-        ...(batch.kind === 'image' ? { media_kind: 'carousel', source_drive_files: batchFiles.map((item) => ({ id: item.id, name: item.name, mime_type: item.mimeType, size: Number(item.size) || 0 })) } : {}),
+        ...(batch.brief ? { brief: batch.brief } : {}),
+        ...(batch.directStoragePaths?.length ? { direct_storage_paths: batch.directStoragePaths } : {}),
+        ...(batch.customCoverStoragePath ? { custom_cover_storage_path: batch.customCoverStoragePath } : {}),
+        ...(batch.scheduledAt ? { scheduled_at: batch.scheduledAt } : {}),
+        ...(batch.repeatEveryDays > 0 ? { repeat_every_days: batch.repeatEveryDays, repeat_remaining: batch.repeatRemaining } : {}),
+        ...(batch.customCaptions ? { custom_captions: batch.customCaptions } : {}),
+        ...(batch.kind === 'image' ? { media_kind: 'carousel', source_drive_files: batchFiles.map((item) => ({ id: item.id, name: item.name, mime_type: item.mimeType, size: Number(item.size) || 0, ...(item.storage_path ? { storage_path: item.storage_path } : {}) })) } : {}),
       },
       status: errorMessage && !needsBrandInference ? 'failed' : 'queued',
       error: errorMessage && !needsBrandInference ? errorMessage : null,
@@ -307,11 +430,125 @@ async function enqueueFiles(supabase, connection, files) {
   }
 }
 
+export async function enqueueDirectUpload(supabase, userId, uploadedFiles, description = '', { coverFile = null, scheduledAt = '', repeatEveryDays = 0, repeatRemaining = 0, customCaptions = null } = {}) {
+  const incoming = Array.isArray(uploadedFiles) ? uploadedFiles.filter(Boolean) : [];
+  if (!incoming.length) throw new Error('Choose a video or up to 10 carousel images first.');
+  const videos = incoming.filter((f) => String(f.mimetype || '').startsWith('video/') || isIntakeVideoFile({ name: f.originalname, mimeType: f.mimetype }));
+  const images = incoming.filter((f) => String(f.mimetype || '').startsWith('image/') || isIntakeImageFile({ name: f.originalname, mimeType: f.mimetype }));
+  if (videos.length && images.length) throw new Error('Upload either one video or up to 10 carousel images — not both together.');
+  if (videos.length > 1) throw new Error('Upload one video per post.');
+  if (!videos.length && !images.length) throw new Error('Only video and image files are supported.');
+  if (images.length > MAX_CAROUSEL_IMAGES) throw new Error('Carousels support up to 10 images per post.');
+
+  const bucket = process.env.MEDIA_BUCKET || 'driftpost-media';
+  const batchId = crypto.randomUUID();
+  const storagePaths = [];
+  const files = [];
+  const settledTime = new Date(Date.now() - 120_000).toISOString();
+  let customCoverStoragePath = '';
+
+  try {
+    if (coverFile) {
+      const coverOk = String(coverFile.mimetype || '').startsWith('image/') || isIntakeImageFile({ name: coverFile.originalname, mimeType: coverFile.mimetype });
+      if (!coverOk) throw new Error('Cover thumbnail must be a JPG, PNG, or WebP image.');
+      if (Number(coverFile.size) > 10 * 1024 * 1024) throw new Error('Cover thumbnail exceeds the 10 MB limit.');
+      const safeCoverName = String(coverFile.originalname || 'cover.jpg').replace(/[^\w.\- @()]/g, '_');
+      const coverPath = `direct-intake/${userId}/${batchId}/custom-cover-${safeCoverName}`;
+      const coverStream = fs.createReadStream(coverFile.path);
+      const { error: coverUploadError } = await supabase.storage.from(bucket).upload(coverPath, coverStream, {
+        contentType: coverFile.mimetype || 'image/jpeg',
+        duplex: 'half',
+        upsert: true,
+      });
+      if (coverUploadError) throw new Error(`Could not store cover thumbnail: ${coverUploadError.message}`);
+      storagePaths.push(coverPath);
+      customCoverStoragePath = coverPath;
+    }
+
+    for (let i = 0; i < incoming.length; i++) {
+      const item = incoming[i];
+      const safeName = String(item.originalname || `upload-${i + 1}`).replace(/[^\w.\- @()]/g, '_');
+      const storagePath = `direct-intake/${userId}/${batchId}/${String(i + 1).padStart(2, '0')}-${safeName}`;
+      const stream = fs.createReadStream(item.path);
+      const { error: uploadError } = await supabase.storage.from(bucket).upload(storagePath, stream, {
+        contentType: item.mimetype || (videos.length ? 'video/mp4' : 'image/jpeg'),
+        duplex: 'half',
+        upsert: true,
+      });
+      if (uploadError) throw new Error(`Could not store "${item.originalname}": ${uploadError.message}`);
+      storagePaths.push(storagePath);
+      files.push({
+        id: `direct:${batchId}:${i + 1}`,
+        name: item.originalname || safeName,
+        mimeType: item.mimetype || (videos.length ? 'video/mp4' : 'image/jpeg'),
+        size: Number(item.size) || 0,
+        createdTime: settledTime,
+        storage_path: storagePath,
+      });
+    }
+
+    const isCarousel = images.length > 0;
+    const brief = String(description || '').trim().slice(0, 2000);
+    const connection = {
+      user_id: userId,
+      drive_folder_id: process.env.DRIFTPOST_DRIVE_FOLDER_ID || 'direct-upload',
+    };
+    if (isCarousel) {
+      await enqueueFiles(supabase, connection, [{
+        id: `direct:${batchId}`,
+        name: parseDestination(files[0].name).accountName || files[0].name,
+        mimeType: 'application/vnd.google-apps.folder',
+        children: files,
+        brief,
+        directStoragePaths: storagePaths,
+        ...(customCoverStoragePath ? { customCoverStoragePath } : {}),
+        ...(scheduledAt ? { scheduledAt } : {}),
+        ...(repeatEveryDays > 0 ? { repeatEveryDays, repeatRemaining } : {}),
+        ...(customCaptions ? { customCaptions } : {}),
+      }]);
+    } else {
+      await enqueueFiles(supabase, connection, [{
+        ...files[0],
+        id: `direct:${batchId}`,
+        brief,
+        directStoragePaths: storagePaths,
+        ...(customCoverStoragePath ? { customCoverStoragePath } : {}),
+        ...(scheduledAt ? { scheduledAt } : {}),
+        ...(repeatEveryDays > 0 ? { repeatEveryDays, repeatRemaining } : {}),
+        ...(customCaptions ? { customCaptions } : {}),
+      }]);
+    }
+    void processQueued(supabase);
+    return { ok: true, count: files.length, kind: isCarousel ? 'carousel' : 'video', hasCustomCover: Boolean(customCoverStoragePath), scheduledAt: scheduledAt || null };
+  } catch (err) {
+    if (storagePaths.length) await supabase.storage.from(bucket).remove(storagePaths).catch(() => {});
+    throw err;
+  } finally {
+    for (const item of [...incoming, ...(coverFile ? [coverFile] : [])]) {
+      if (item?.path) await fs.promises.rm(item.path, { force: true }).catch(() => {});
+    }
+  }
+}
+
+async function downloadStorageToFile(supabase, storagePath, destination, maxBytes) {
+  const bucket = process.env.MEDIA_BUCKET || 'driftpost-media';
+  const { data, error } = await supabase.storage.from(bucket).download(storagePath);
+  if (error || !data) throw new Error('Could not read the uploaded media from storage.');
+  const buf = Buffer.from(await data.arrayBuffer());
+  if (!buf.length) throw new Error('The uploaded file is empty.');
+  if (buf.length > maxBytes) throw new Error(`File exceeds the ${Math.floor(maxBytes / (1024 * 1024))} MB limit.`);
+  await fs.promises.writeFile(destination, buf, { flag: 'wx' });
+  return buf.length;
+}
+
 async function downloadDriveVideo(supabase, job, destination) {
+  if (job.result?.direct_storage_paths?.[0]) {
+    return downloadStorageToFile(supabase, job.result.direct_storage_paths[0], destination, MAX_VIDEO_BYTES);
+  }
   const { data: connection, error } = await supabase.from(CONNECTIONS).select('*').eq('user_id', job.owner_user_id).eq('status', 'connected').maybeSingle();
   if (error || !connection) throw new Error('The Drive connection is unavailable. Reconnect Drive in Driftpost.');
   const accessToken = await tokenFor(supabase, connection);
-  const response = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(job.drive_file_id)}?alt=media`, {
+  const response = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(job.drive_file_id)}?alt=media&supportsAllDrives=true`, {
     headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(15 * 60 * 1000),
   });
   if (!response.ok || !response.body) throw new Error('Google Drive could not download this video. Check the file and retry.');
@@ -357,10 +594,14 @@ async function convertImageToJpeg(sourcePath, destinationPath) {
 }
 
 async function downloadDriveCarousel(supabase, job, directory) {
-  const { data: connection, error } = await supabase.from(CONNECTIONS).select('*').eq('user_id', job.owner_user_id).eq('status', 'connected').maybeSingle();
-  if (error || !connection) throw new Error('The Drive connection is unavailable. Reconnect Drive in Driftpost.');
-  const accessToken = await tokenFor(supabase, connection);
   const files = job.result?.source_drive_files || [];
+  const hasDirectStorage = files.some((item) => item?.storage_path);
+  let accessToken = '';
+  if (!hasDirectStorage) {
+    const { data: connection, error } = await supabase.from(CONNECTIONS).select('*').eq('user_id', job.owner_user_id).eq('status', 'connected').maybeSingle();
+    if (error || !connection) throw new Error('The Drive connection is unavailable. Reconnect Drive in Driftpost.');
+    accessToken = await tokenFor(supabase, connection);
+  }
   const limitBytes = carouselImageLimitBytes(await jobDestinationPlatforms(supabase, job));
   const media = [];
   for (let index = 0; index < files.length; index++) {
@@ -369,17 +610,21 @@ async function downloadDriveCarousel(supabase, job, directory) {
     if (!isAcceptedCarouselImageType(mime)) {
       throw new Error(`Carousel image ${index + 1} ("${item.name}") is not a supported image format. Drive carousels accept ${ACCEPTED_FORMAT_LABEL} images.`);
     }
-    const response = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(item.id)}?alt=media`, {
-      headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(120_000),
-    });
-    if (!response.ok || !response.body) throw new Error(`Google Drive could not download carousel image ${index + 1}.`);
     const stem = `${directory}/source-${String(index + 1).padStart(2, '0')}`;
     const sourcePath = `${stem}${imageExtensionFor(mime)}`;
-    let received = 0;
-    await pipeline(response.body, new Transform({ transform(chunk, _encoding, callback) {
-      received += chunk.length;
-      callback(received > limitBytes ? new Error(`Carousel image ${index + 1} exceeds the ${Math.floor(limitBytes / (1024 * 1024))} MB limit.`) : null, received <= limitBytes ? chunk : undefined);
-    } }), fs.createWriteStream(sourcePath, { flags: 'wx' }));
+    if (item.storage_path) {
+      await downloadStorageToFile(supabase, item.storage_path, sourcePath, limitBytes);
+    } else {
+      const response = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(item.id)}?alt=media&supportsAllDrives=true`, {
+        headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(120_000),
+      });
+      if (!response.ok || !response.body) throw new Error(`Google Drive could not download carousel image ${index + 1}.`);
+      let received = 0;
+      await pipeline(response.body, new Transform({ transform(chunk, _encoding, callback) {
+        received += chunk.length;
+        callback(received > limitBytes ? new Error(`Carousel image ${index + 1} exceeds the ${Math.floor(limitBytes / (1024 * 1024))} MB limit.`) : null, received <= limitBytes ? chunk : undefined);
+      } }), fs.createWriteStream(sourcePath, { flags: 'wx' }));
+    }
     let mediaPath = sourcePath;
     let mediaMime = mime;
     let stat = await fs.promises.stat(sourcePath);
@@ -406,9 +651,23 @@ async function downloadDriveCarousel(supabase, job, directory) {
   return media;
 }
 
+function progressPercentFor(stage, detail = '') {
+  const s = String(stage || '').toLowerCase();
+  const d = String(detail || '').toLowerCase();
+  if (s === 'queued') return 10;
+  if (s === 'downloading') return 25;
+  if (s === 'analyzing') return d.includes('extract') ? 40 : 55;
+  if (s === 'preparing') return 75;
+  if (s === 'queueing') return 90;
+  if (s === 'publishing') return 94;
+  if (s === 'completed' || s === 'partial' || s === 'failed' || s === 'stopped') return 100;
+  return 15;
+}
+
 async function runClaimedIntakeJob(supabase, job) {
   const heartbeat = setInterval(() => { void supabase.from(TABLE).update({ updated_at: new Date().toISOString() }).eq('id', job.id).eq('status', 'processing'); }, 60_000);
   heartbeat.unref();
+  let requeuedForRetry = false;
   try {
     await processIntakeJob(supabase, job, {
       table: TABLE,
@@ -421,17 +680,51 @@ async function runClaimedIntakeJob(supabase, job) {
       suggestBrands: (frames, transcript, excludedIds) => inferLikelyVideoBrands(frames, transcript, excludedIds),
       download: (current, destination) => downloadDriveVideo(supabase, current, destination),
       downloadMedia: (current, directory) => downloadDriveCarousel(supabase, current, directory),
+      downloadCover: async (current, directory) => {
+        const coverPath = current.result?.custom_cover_storage_path;
+        if (!coverPath) return null;
+        const dest = path.join(directory, 'custom-cover.jpg');
+        await downloadStorageToFile(supabase, coverPath, dest, 10 * 1024 * 1024);
+        return dest;
+      },
       progress: async (stage, detail) => {
-        await supabase.from(TABLE).update({ result: { ...(job.result || {}), progress: { stage, detail, updated_at: new Date().toISOString() } }, updated_at: new Date().toISOString() }).eq('id', job.id).eq('status', 'processing');
+        const percent = progressPercentFor(stage, detail);
+        await supabase.from(TABLE).update({ result: { ...(job.result || {}), progress: { stage, detail, percent, updated_at: new Date().toISOString() } }, updated_at: new Date().toISOString() }).eq('id', job.id).eq('status', 'processing');
       },
       notify: async () => {},
     });
   } catch (error) {
     const message = String(error?.message || 'Could not prepare the automatic post.').slice(0, 800);
-    await supabase.from(TABLE).update({ status: 'failed', error: message, updated_at: new Date().toISOString() }).eq('id', job.id);
-    console.error('[drive-intake] job failed:', job.id, message);
+    const retries = Number(job.result?.auto_retries || 0);
+    const recovery = classifyRecoverableError(error);
+    if (recovery.recoverable && retries < 2) {
+      requeuedForRetry = true;
+      const nextRetry = retries + 1;
+      await supabase.from(TABLE).update({
+        status: 'queued',
+        error: null,
+        result: {
+          ...(job.result || {}),
+          auto_retries: nextRetry,
+          progress: {
+            stage: 'retrying',
+            detail: `${recovery.reason} — retrying automatically (attempt ${nextRetry}/2)…`,
+            percent: Number(job.result?.progress?.percent || 15),
+            updated_at: new Date().toISOString(),
+          },
+        },
+        updated_at: new Date().toISOString(),
+      }).eq('id', job.id).neq('status', 'stopped');
+      console.warn('[drive-intake] auto-retrying job:', job.id, `attempt ${nextRetry}/2`, recovery.reason);
+    } else {
+      await supabase.from(TABLE).update({ status: 'failed', error: message, updated_at: new Date().toISOString() }).eq('id', job.id).neq('status', 'stopped');
+      console.error('[drive-intake] job failed:', job.id, message, error?.stack || '');
+    }
   } finally {
     clearInterval(heartbeat);
+    if (!requeuedForRetry && Array.isArray(job.result?.direct_storage_paths) && job.result.direct_storage_paths.length) {
+      await supabase.storage.from(process.env.MEDIA_BUCKET || 'driftpost-media').remove(job.result.direct_storage_paths).catch(() => {});
+    }
     intakeActive = Math.max(0, intakeActive - 1);
     void processQueued(supabase);
   }
@@ -463,7 +756,7 @@ export async function getDriveReviewFile(supabase, job) {
     .eq('user_id', job.owner_user_id).eq('status', 'connected').maybeSingle();
   if (error || !connection) throw new Error('The private Drive connection is unavailable. Reconnect Drive in Driftpost.');
   const accessToken = await tokenFor(supabase, connection);
-  const response = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(job.drive_file_id)}?alt=media`, {
+  const response = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(job.drive_file_id)}?alt=media&supportsAllDrives=true`, {
     headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(15 * 60 * 1000),
   });
   if (!response.ok || !response.body) throw new Error('Google Drive could not load this video for review. Check the file and retry.');
@@ -488,8 +781,20 @@ async function checkPublishOutcomes(supabase) {
     for (const job of jobs) {
       const destinations = Array.isArray(job.result?.destinations) ? job.result.destinations : [];
       if (!destinations.length) continue;
-      const { data: rows, error: rowError } = await supabase.from('scheduled_posts').select('id, platform, connection_id, status, result_url, error').in('id', destinations.map((item) => item.id));
-      if (rowError || !rows || rows.length !== destinations.length) continue;
+      const { data: rows, error: rowError } = await supabase.from('scheduled_posts').select('id, platform, connection_id, status, result_url, error, updated_at').in('id', destinations.map((item) => item.id));
+      if (rowError || !rows) continue;
+      if (!rows.length) {
+        await supabase.from(TABLE).update({ status: 'failed', error: 'Scheduled destinations were removed.', result: { ...(job.result || {}), progress: { stage: 'failed', detail: 'Destinations removed', percent: 100, updated_at: new Date().toISOString() } }, updated_at: new Date().toISOString() }).eq('id', job.id).eq('status', 'publishing');
+        continue;
+      }
+      const stalePublishBefore = Date.now() - 10 * 60 * 1000;
+      for (const row of rows) {
+        if (row.status === 'publishing' && Date.parse(row.updated_at || 0) < stalePublishBefore) {
+          await supabase.from('scheduled_posts').update({ status: 'failed', error: 'Timed out waiting for platform response.', updated_at: new Date().toISOString() }).eq('id', row.id).eq('status', 'publishing');
+          row.status = 'failed';
+          row.error = 'Timed out waiting for platform response.';
+        }
+      }
       const connectionIds = rows.map((row) => row.connection_id).filter(Boolean);
       const { data: accounts } = connectionIds.length
         ? await supabase.from('platform_connections').select('id, account_name').in('id', connectionIds)
@@ -498,8 +803,10 @@ async function checkPublishOutcomes(supabase) {
       const destinationProgress = rows.map((row) => ({ platform: row.platform, account: accountNames.get(row.connection_id) || 'Connected account', status: row.status, ...(row.error ? { error: row.error } : {}), ...(row.result_url ? { url: row.result_url } : {}) }));
       if (rows.some((row) => ['scheduled', 'publishing'].includes(row.status))) {
         const active = destinationProgress.filter((item) => ['scheduled', 'publishing'].includes(item.status));
+        const settledCount = rows.length - active.length;
+        const percent = Math.min(99, 90 + Math.round((settledCount / Math.max(1, rows.length)) * 9));
         await supabase.from(TABLE).update({
-          result: { ...(job.result || {}), progress: { stage: 'publishing', detail: active.map((item) => `${item.platform} · ${item.account}: ${item.status}`).join(' | '), destinations: destinationProgress, updated_at: new Date().toISOString() } },
+          result: { ...(job.result || {}), progress: { stage: 'publishing', detail: active.map((item) => `${item.platform} · ${item.account}: ${item.status}`).join(' | '), percent, destinations: destinationProgress, updated_at: new Date().toISOString() } },
           updated_at: new Date().toISOString(),
         }).eq('id', job.id).eq('status', 'publishing');
         continue;
@@ -507,22 +814,88 @@ async function checkPublishOutcomes(supabase) {
       const published = rows.filter((row) => row.status === 'published');
       const failed = rows.filter((row) => row.status !== 'published');
       const status = failed.length ? (published.length ? 'partial' : 'failed') : 'completed';
-      await supabase.from(TABLE).update({ status, result: { ...(job.result || {}), progress: { stage: status, detail: status === 'completed' ? `Published to ${published.length} destination${published.length === 1 ? '' : 's'}` : `${published.length} published, ${failed.length} need attention`, destinations: destinationProgress, updated_at: new Date().toISOString() } }, updated_at: new Date().toISOString() }).eq('id', job.id).eq('status', 'publishing');
+      await supabase.from(TABLE).update({ status, result: { ...(job.result || {}), progress: { stage: status, detail: status === 'completed' ? `Published to ${published.length} destination${published.length === 1 ? '' : 's'}` : `${published.length} published, ${failed.length} need attention`, percent: 100, destinations: destinationProgress, updated_at: new Date().toISOString() } }, updated_at: new Date().toISOString() }).eq('id', job.id).eq('status', 'publishing');
     }
   } catch (error) { console.error('[drive-intake] outcome check failed:', String(error?.message || error).slice(0, 220)); }
   finally { outcomeBusy = false; }
 }
 
-async function scanFolders(supabase) {
-  const { data: connections, error } = await supabase.from(CONNECTIONS).select('*').eq('status', 'connected').limit(20);
+async function scanFolders(supabase, onlyUserId = '') {
+  let query = supabase.from(CONNECTIONS).select('*').eq('status', 'connected').limit(20);
+  if (onlyUserId) query = query.eq('user_id', onlyUserId);
+  const { data: connections, error } = await query;
   if (error || !connections?.length) return;
   for (const connection of connections) {
     try {
+      const folderId = String(connection.drive_folder_id || process.env.DRIFTPOST_DRIVE_FOLDER_ID || '').trim();
+      if (!folderId) throw new Error('Drive intake folder ID is not configured.');
       const accessToken = await tokenFor(supabase, connection);
-      const files = await listDriveFiles(accessToken, connection.drive_folder_id, connection.created_at);
-      await enqueueFiles(supabase, connection, files);
-    } catch (error) { console.error('[drive-intake] folder scan failed:', connection.user_id, String(error?.message || error).slice(0, 220)); }
+      const files = await listDriveFiles(accessToken, folderId, connection.created_at);
+      await enqueueFiles(supabase, { ...connection, drive_folder_id: folderId }, files);
+      lastScanErrorByUser.delete(String(connection.user_id));
+    } catch (error) {
+      const msg = String(error?.message || error).slice(0, 220);
+      lastScanErrorByUser.set(String(connection.user_id), msg);
+      console.error('[drive-intake] folder scan failed:', connection.user_id, msg);
+    }
   }
+}
+
+export async function resolveIntakePreviewTarget(supabase, userId, { fileName = '', frames = [], transcript = '' } = {}) {
+  const { data: ownedConnections } = await supabase.from('platform_connections')
+    .select('id, user_id, platform, platform_account_id, account_name')
+    .eq('user_id', userId);
+  const connections = Array.isArray(ownedConnections) ? ownedConnections : [];
+  const parsed = parseDestination(fileName || 'video.mp4');
+  const firstAccount = parsed.accountNames[0] || parsed.accountName || '';
+  let brand = null;
+  let destinations = [];
+
+  if (firstAccount) {
+    const hit = resolveDriveBrand(firstAccount);
+    brand = hit?.brand || null;
+    const mapped = mapBrandDestinations(brand, connections, parsed.platforms);
+    destinations = mapped.destinations || [];
+  }
+
+  if ((!brand || !destinations.length) && frames.length) {
+    try {
+      const candidates = await inferLikelyVideoBrands(frames, transcript);
+      const top = Array.isArray(candidates) ? candidates[0] : null;
+      if (top?.id) {
+        const { getBrandById } = await import('./brand-memory/index.js');
+        const inferredBrand = getBrandById(top.id);
+        if (inferredBrand) {
+          const mapped = mapBrandDestinations(inferredBrand, connections, parsed.platforms);
+          if (mapped.destinations?.length || !brand) {
+            brand = inferredBrand;
+            destinations = mapped.destinations || [];
+          }
+        }
+      }
+    } catch {}
+  }
+
+  const resolvedPlatforms = [...new Set(destinations.map((d) => d.platform))];
+  const platforms = resolvedPlatforms.length
+    ? resolvedPlatforms
+    : (parsed.platforms?.length ? parsed.platforms : ['instagram', 'facebook', 'youtube', 'x']);
+  const instagramTags = brand
+    ? getAssignedInstagramTags({ brandId: brand.id, brandName: brand.name, accountName: firstAccount, accounts: destinations })
+    : [];
+
+  return {
+    brand: brand ? { id: brand.id, name: brand.name, ig: brand.ig || null, cat: brand.cat || '', loc: brand.loc || '' } : null,
+    platforms,
+    destinations: destinations.map((d) => ({ id: d.id, platform: d.platform, account_name: d.account_name })),
+    instagramTags,
+  };
+}
+
+export async function triggerDriveScan(supabase, userId = '') {
+  if (!process.env.DRIFTPOST_DRIVE_FOLDER_ID && !userId) return;
+  await scanFolders(supabase, userId);
+  await processQueued(supabase);
 }
 
 export function startGoogleDriveIntake(supabase) {
@@ -530,6 +903,17 @@ export function startGoogleDriveIntake(supabase) {
     console.info('[drive-intake] disabled; DRIFTPOST_DRIVE_FOLDER_ID is not set.');
     return;
   }
+  // Recover any jobs left in 'processing' or stale 'scheduled_posts' left in 'publishing' from a previous server restart.
+  void supabase.from('scheduled_posts')
+    .update({ status: 'failed', error: 'Publishing was interrupted by a server restart. Please retry or stop.', updated_at: new Date().toISOString() })
+    .eq('status', 'publishing')
+    .then(() => { void checkPublishOutcomes(supabase); })
+    .catch(() => {});
+  void supabase.from(TABLE)
+    .update({ status: 'queued', updated_at: new Date().toISOString() })
+    .eq('status', 'processing')
+    .then(() => { void processQueued(supabase); })
+    .catch(() => {});
   let scanBusy = false;
   const scan = async () => {
     if (scanBusy) return;

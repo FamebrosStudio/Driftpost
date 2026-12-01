@@ -1,4 +1,4 @@
-﻿import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { useSession, getSupabase, pokeSession } from './session.js';
 import { friendlyAuthError } from './authMessages.js';
 import BrandIcon from './brand.jsx';
@@ -8,6 +8,9 @@ import PageLoading from './PageLoading.jsx';
 import ApprovalPage from './workspace/ApprovalPage.jsx';
 import { NotFoundPage, OfflinePage, ServerStartingPage, useConnectivity, useServerReadiness } from './RecoveryPages.jsx';
 import { apiRequestUrl } from './lib.js';
+import CursorGrid from './components/reactbits/CursorGrid.jsx';
+import BorderGlow from './components/reactbits/BorderGlow.jsx';
+import DriftIcon from './components/DriftIcons.jsx';
 
 const Console = lazy(() => import('./console.jsx'));
 
@@ -92,12 +95,86 @@ const PUB_PAGES = [
 ];
 
 const PUBLIC_SEO = {
-  home: { title: 'Driftpost | Social Media Scheduler for Multiple Brands', description: 'Schedule and publish social media posts across Instagram, Facebook, YouTube and X. Manage multiple brands and accounts in one workspace.' },
-  about: { title: 'Multi-Brand Social Media Management for Agencies | Driftpost', description: 'See how Driftpost helps agencies, studios and creators organize client brands, social accounts, content and publishing in one workspace.' },
-  how: { title: 'How to Schedule and Publish Social Media Posts | Driftpost', description: 'Learn how to connect social accounts, organize brands, prepare platform-specific content and schedule posts with Driftpost.' },
-  platforms: { title: 'Publish to Instagram, Facebook, YouTube and X | Driftpost', description: 'Explore Driftpost publishing options for Instagram, Facebook Pages, YouTube channels and X accounts, including platform-specific post settings.' },
-  faq: { title: 'Social Media Scheduler FAQs | Driftpost', description: 'Answers about multi-platform publishing, scheduling, account connections, permissions, privacy and using Driftpost for multiple brands.' },
-  contact: { title: 'Contact Driftpost Support', description: 'Contact the Driftpost team for account connection help, brand onboarding, publishing issues and product questions.' },
+  home: {
+    title: 'Driftpost | Social Media Automation & Multi-Platform Scheduler',
+    description: 'Automate and schedule social media posts, Reels, Shorts, and carousels across Instagram, Facebook, YouTube and X. Manage multiple brands and accounts in one workspace.',
+    keywords: 'social media automation, Driftpost, social media scheduler, multi-platform publishing, Instagram Reels automation, YouTube Shorts scheduler, Facebook Page auto poster, X scheduler, multi-brand social media tool, AI caption generator',
+  },
+  about: {
+    title: 'About Driftpost | Multi-Brand Social Media Management for Agencies',
+    description: 'See how Driftpost helps agencies, studios and creators organize client brands, social accounts, AI captions, approvals and publishing in one workspace.',
+    keywords: 'agency social media management, multi-brand social media workspace, Famebros Studio, Driftpost about, client brand social scheduler',
+  },
+  how: {
+    title: 'How to Schedule and Publish Across 4 Platforms | Driftpost',
+    description: 'Learn how to connect Instagram, Facebook, YouTube and X accounts, organize brands, generate tailored AI captions and schedule posts with Driftpost.',
+    keywords: 'how to schedule social media posts, cross-platform social media workflow, connect Instagram Facebook YouTube X, bulk social media posting',
+  },
+  platforms: {
+    title: 'Instagram, Facebook, YouTube & X Publishing Features | Driftpost',
+    description: 'Explore Driftpost publishing tools for Instagram Reels & carousels, Facebook Pages, YouTube videos & Shorts, and X posts with polls and media.',
+    keywords: 'Instagram Reels API publisher, YouTube Shorts uploader, Facebook Page scheduler, X Twitter post scheduler, comment to DM automation',
+  },
+  faq: {
+    title: 'Social Media Scheduler & Agency Automation FAQs | Driftpost',
+    description: 'Answers about multi-platform publishing, scheduling, account connections, OAuth security, AI captions, and using Driftpost for multiple brands.',
+    keywords: 'Driftpost FAQ, social media scheduler questions, multi-brand Instagram scheduler FAQ, YouTube Facebook X automation help',
+  },
+  contact: {
+    title: 'Contact Driftpost Support | Famebros Studio',
+    description: 'Contact the Driftpost team for account connection help, brand onboarding, publishing support and agency partnership inquiries.',
+    keywords: 'contact Driftpost, Famebros Studio support, social media scheduler support',
+  },
+  security: {
+    title: 'Security & Trust Center | Encrypted OAuth Tokens | Driftpost',
+    description: 'Learn how Driftpost protects social OAuth tokens with AES-256-GCM encryption, row-level database security, and strict access controls.',
+    keywords: 'Driftpost security, encrypted OAuth tokens, secure social media scheduler, Supabase RLS security',
+  },
+  privacy: {
+    title: 'Privacy Policy | Driftpost Social Media Scheduler',
+    description: 'Read how Driftpost handles account data, OAuth tokens, social publishing permissions, and user privacy.',
+    keywords: 'Driftpost privacy policy, social media tool data privacy',
+  },
+  terms: {
+    title: 'Terms of Service | Driftpost',
+    description: 'Terms of Service governing access and use of the Driftpost multi-platform social media scheduling workspace.',
+    keywords: 'Driftpost terms of service, social media scheduler terms',
+  },
+  cookies: {
+    title: 'Cookie Policy | Driftpost',
+    description: 'Details on essential authentication tokens, theme preferences, and session storage used by Driftpost.',
+    keywords: 'Driftpost cookie policy',
+  },
+  'acceptable-use': {
+    title: 'Acceptable Use Policy | Driftpost',
+    description: 'Guidelines for responsible, compliant social media scheduling and publishing on Driftpost.',
+    keywords: 'Driftpost acceptable use policy',
+  },
+  'ai-disclaimer': {
+    title: 'AI Content & Caption Generation Disclaimer | Driftpost',
+    description: 'How Driftpost AI caption generation works with brand memory and human review before publishing.',
+    keywords: 'Driftpost AI disclaimer, AI social media caption generator policy',
+  },
+  'platforms-disclaimer': {
+    title: 'Platform Integrations Disclaimer | YouTube, Meta & X | Driftpost',
+    description: 'Information about official API integrations with YouTube, Instagram, Facebook and X on Driftpost.',
+    keywords: 'Driftpost platform disclaimer, YouTube Meta X API integration',
+  },
+  copyright: {
+    title: 'Copyright & IP Policy | Driftpost',
+    description: 'Copyright, DMCA, and intellectual property guidelines for Driftpost users.',
+    keywords: 'Driftpost copyright policy',
+  },
+  refunds: {
+    title: 'Billing & Refund Policy | Driftpost',
+    description: 'Billing, beta access, cancellation, and refund terms for Driftpost.',
+    keywords: 'Driftpost refund policy',
+  },
+  'data-deletion': {
+    title: 'Account & Data Deletion Instructions | Driftpost',
+    description: 'How to disconnect social accounts or permanently delete your Driftpost account and stored data.',
+    keywords: 'Driftpost data deletion, delete social media scheduler data',
+  },
 };
 
 const pageFromUrl = () => {
@@ -322,80 +399,43 @@ function DocPage({ page }) {
 
 function Landing({ onEnter, session, pubPage, setPubPage }) {
   const rootRef = useRef(null);
-  const pageProgressRef = useRef(null);
+  useEffect(() => {
+    const seo = PUBLIC_SEO[pubPage] || PUBLIC_SEO.home;
+    const canonicalUrl = pubPage === 'home'
+      ? 'https://driftpostpage.vercel.app/'
+      : `https://driftpostpage.vercel.app/${pubPage}`;
+    document.title = seo.title;
+    const setMeta = (sel, attr, val) => {
+      let el = document.head.querySelector(sel);
+      if (!el && sel.startsWith('meta[')) {
+        el = document.createElement('meta');
+        const m = sel.match(/meta\[(name|property)="([^"]+)"\]/);
+        if (m) el.setAttribute(m[1], m[2]);
+        document.head.appendChild(el);
+      }
+      if (el && val) el.setAttribute(attr, val);
+    };
+    setMeta('meta[name="description"]', 'content', seo.description);
+    if (seo.keywords) setMeta('meta[name="keywords"]', 'content', seo.keywords);
+    setMeta('meta[property="og:title"]', 'content', seo.title);
+    setMeta('meta[property="og:description"]', 'content', seo.description);
+    setMeta('meta[property="og:url"]', 'content', canonicalUrl);
+    setMeta('meta[name="twitter:title"]', 'content', seo.title);
+    setMeta('meta[name="twitter:description"]', 'content', seo.description);
+    setMeta('link[rel="canonical"]', 'href', canonicalUrl);
+  }, [pubPage]);
   // Animations are part of the look — but repainting invisible pixels is pure
   // waste. Pause rain + marquee the moment they leave the viewport; they
   // resume pixel-identical the instant they return.
   useEffect(() => {
     const root = rootRef.current;
     if (!root || !('IntersectionObserver' in window)) return;
-    const els = root.querySelectorAll('.marquee-in, .landing-showcase, .zig-row');
+    const els = root.querySelectorAll('.marquee-in');
     const io = new IntersectionObserver((entries) => {
-      for (const en of entries) {
-        if (en.target.matches('.marquee-in')) en.target.classList.toggle('paused', !en.isIntersecting);
-        else if (en.isIntersecting) {
-          en.target.classList.add('is-revealed');
-          io.unobserve(en.target);
-        }
-      }
+      for (const en of entries) en.target.classList.toggle('paused', !en.isIntersecting);
     }, { threshold: 0 });
     els.forEach((el) => io.observe(el));
     return () => { io.disconnect(); };
-  }, [pubPage]);
-  useEffect(() => {
-    if (pubPage !== 'home') return;
-    const updateProgress = () => {
-      const node = pageProgressRef.current;
-      if (!node) return;
-      const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
-      const progress = Math.min(1, Math.max(0, window.scrollY / maxScroll));
-      const circle = node.querySelector('.landing-progress-ring__value');
-      const value = Math.round(progress * 100);
-      if (circle) circle.style.strokeDashoffset = String(100 - value);
-      node.setAttribute('aria-label', `Back to top. Page progress ${value}%`);
-      node.classList.toggle('is-near-end', progress > .94);
-    };
-    let frame = 0;
-    const onScroll = () => {
-      if (frame) cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(updateProgress);
-    };
-    updateProgress();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('resize', onScroll, { passive: true });
-    return () => {
-      if (frame) cancelAnimationFrame(frame);
-      window.removeEventListener('scroll', onScroll);
-      window.removeEventListener('resize', onScroll);
-    };
-  }, [pubPage]);
-  useEffect(() => {
-    const root = rootRef.current;
-    const windowCard = root?.querySelector('.showcase-window');
-    if (!windowCard || window.matchMedia('(prefers-reduced-motion: reduce), (pointer: coarse)').matches) return;
-    let frame = 0;
-    const move = (event) => {
-      if (frame) cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const rect = windowCard.getBoundingClientRect();
-        const x = Math.max(-1, Math.min(1, ((event.clientX - rect.left) / rect.width - .5) * 2));
-        const y = Math.max(-1, Math.min(1, ((event.clientY - rect.top) / rect.height - .5) * 2));
-        windowCard.style.setProperty('--window-rx', `${-y * 1.5}deg`);
-        windowCard.style.setProperty('--window-ry', `${-x * 2.2}deg`);
-      });
-    };
-    const reset = () => {
-      windowCard.style.removeProperty('--window-rx');
-      windowCard.style.removeProperty('--window-ry');
-    };
-    windowCard.addEventListener('pointermove', move);
-    windowCard.addEventListener('pointerleave', reset);
-    return () => {
-      if (frame) cancelAnimationFrame(frame);
-      windowCard.removeEventListener('pointermove', move);
-      windowCard.removeEventListener('pointerleave', reset);
-      reset();
-    };
   }, [pubPage]);
   const dock = [
     { id: 'youtube', tip: 'YouTube — video, titles, tags', href: 'https://www.youtube.com' },
@@ -410,38 +450,52 @@ function Landing({ onEnter, session, pubPage, setPubPage }) {
     { id: 'x', t: 'X, handled', d: '280 characters, polls, reply controls and media, with one tailored post for each connected platform.' },
   ];
   const steps = [
-    { n: '01', t: 'Connect once', d: 'Each brand owner links YouTube, Facebook, Instagram and X one time. Tokens stay encrypted; reconnects are one click.' },
-    { n: '02', t: 'Pick the brand', d: 'Choose Hair Match Salon, SK Furniture, Velvet Salon — Driftpost auto-loads that brand on all four platforms.' },
-    { n: '03', t: 'Drop and write', d: 'Add media and start with one caption, then fine-tune text and media for each platform before publishing.' },
-    { n: '04', t: 'Publish or plan ahead', d: 'Publish now, import caption batches, set a weekly or monthly repeat, or hold a post for review. Check the calendar and available account totals in your workspace.' },
+    { n: '01', icon: 'users', t: 'Connect once', d: 'Each brand owner links YouTube, Facebook, Instagram and X one time. Tokens stay encrypted; reconnects are one click.' },
+    { n: '02', icon: 'brand', t: 'Pick the brand', d: 'Choose Hair Match Salon, SK Furniture, Velvet Salon — Driftpost auto-loads that brand on all four platforms.' },
+    { n: '03', icon: 'sparkles', t: 'Drop and write', d: 'Add media and start with one caption, then fine-tune text and media for each platform before publishing.' },
+    { n: '04', icon: 'calendar', t: 'Publish or plan ahead', d: 'Publish now, import caption batches, set a weekly or monthly repeat, or hold a post for review.' },
   ];
   return (
-    <div className="landing" ref={rootRef}>
-      <nav className="land-nav">
-        <button className="land-logo" onClick={() => setPubPage('home')} title="Driftpost home"><img className="logo-img logo-d" src="/logo-dark-620.png" srcSet="/logo-dark-620.png 620w, /logo-dark.png 1984w" sizes="248px" width="1984" height="512" fetchpriority="high" decoding="async" alt="Driftpost" /></button>
+    <div className="landing landing-apple" ref={rootRef}>
+      <div className="landing-cbg" aria-hidden="true">
+        <div className="landing-ambient-glow" />
+        <CursorGrid color="rgba(125, 211, 252, 0.28)" gridColor="rgba(148, 163, 184, 0.08)" cellSize={64} radius={160} />
+      </div>
+
+      <nav className="land-nav land-nav-apple">
+        <button className="land-logo" onClick={() => setPubPage('home')} title="Driftpost home">
+          <img className="logo-img logo-d" src="/logo-dark-620.png" srcSet="/logo-dark-620.png 620w, /logo-dark.png 1984w" sizes="180px" width="1984" height="512" fetchpriority="high" decoding="async" alt="Driftpost" />
+          <img className="logo-img logo-l" src="/logo-light.png" width="1908" height="512" decoding="async" alt="Driftpost" />
+        </button>
         <div className="land-links">
           {PUB_PAGES.filter((p) => !p.hidden).map((p) => (
             <button key={p.id} className={pubPage === p.id ? 'on' : ''} onClick={() => setPubPage(p.id)}>{p.label}</button>
           ))}
         </div>
-        <div className="btn-glow">
-          <button className="skew-btn grad" onClick={onEnter}><span>{session ? 'Enter console' : 'Get started ’'}</span></button>
-        </div>
+        <button className="land-cta-btn" onClick={onEnter}>
+          <span>{session ? 'Enter console' : 'Get started'}</span>
+          <DriftIcon name="arrowRight" size={14} />
+        </button>
       </nav>
+
       {pubPage === 'home' ? <>
-      <button ref={pageProgressRef} className="landing-progress-ring" type="button" onClick={() => window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })}>
-        <svg viewBox="0 0 40 40" aria-hidden="true"><circle className="landing-progress-ring__track" cx="20" cy="20" r="16" /><circle className="landing-progress-ring__value" cx="20" cy="20" r="16" pathLength="100" /></svg>
-        <span aria-hidden="true">↑</span>
-      </button>
-      <header className="landing-in">
-        <div className="landing-kicker">A Famebros Studio product · One workspace. Four platforms.</div>
-        <h1><SpotLine text="Post once." /><br /><SpotLine text="Everywhere." /></h1>
-        <p>Schedule and publish social media posts across Instagram, Facebook, YouTube and X. Manage multiple brands and accounts in one workspace, with content tailored to each platform. Optional Google Drive intake reads media from a connected team folder to prepare posts for the accounts you select.</p>
-        <div className="landing-cta">
-          <div className="btn-glow">
-            <button className="skew-btn grad" onClick={onEnter}><span>{session ? 'Enter console' : 'Get started free ’'}</span></button>
-          </div>
+      <header className="landing-in land-hero-apple">
+        <div className="landing-kicker land-pill-badge">
+          <DriftIcon name="sparkles" size={14} />
+          <span>Famebros Studio · One workspace. Four platforms.</span>
         </div>
+        <h1><SpotLine text="Post once." /><br /><SpotLine text="Everywhere." /></h1>
+        <p>Schedule and publish across Instagram, Facebook, YouTube and X from one calm, unified workspace, with captions, covers, and approvals tailored to every brand.</p>
+        <div className="landing-cta">
+          <button className="land-cta-btn land-cta-hero" onClick={onEnter}>
+            <span>{session ? 'Enter console' : 'Get started free'}</span>
+            <DriftIcon name="arrowRight" size={16} />
+          </button>
+          <button className="land-cta-ghost" onClick={() => setPubPage('how')}>
+            <span>Explore workflow</span>
+          </button>
+        </div>
+
         <div className="social-dock">
           {dock.map((d) => (
             <span key={d.id} className="icon-content">
@@ -450,80 +504,80 @@ function Landing({ onEnter, session, pubPage, setPubPage }) {
             </span>
           ))}
         </div>
-        <div className="landing-stats">
-          <span><b>4</b>platforms</span>
-          <span><b>47</b>brands</span>
-          <span><b>1</b>screen</span>
+
+        <div className="landing-stats land-stats-apple">
+          <span><b>4</b><small>Platforms</small></span>
+          <span><b>47</b><small>Brands</small></span>
+          <span><b>1</b><small>Unified Screen</small></span>
         </div>
-        <div className="scroll-hint">Scroll to explore ↓</div>
       </header>
-      <section className="landing-showcase" aria-label="Driftpost composer preview">
-        <div className="landing-showcase-copy">
-          <span className="showcase-index">THE PUBLISHING DESK · 01</span>
-          <h2>One idea.<br /><em>Every channel, in tune.</em></h2>
-          <p>Build one post, then review the right format for each connected platform before anything goes live.</p>
-          <button type="button" className="showcase-link" onClick={onEnter}>See your workspace <span aria-hidden="true">↗</span></button>
+
+      <section className="land-bento-wrap">
+        <div className="land-section-head">
+          <span className="land-eyebrow">Built for every channel</span>
+          <h2>Every platform, covered</h2>
         </div>
-        <div className="showcase-window">
-          <div className="showcase-window-bar"><span className="showcase-lights" aria-hidden="true"><i /><i /><i /></span><span>New post · Velvet Studio</span><span className="showcase-draft">Draft saved</span></div>
-          <div className="showcase-content">
-            <div className="showcase-post">
-              <span className="showcase-label">SHARED STARTING POINT</span>
-              <h3>New season, new rituals.</h3>
-              <p>A little more color. A little more room to make it yours.</p>
-          <div className="showcase-media" aria-hidden="true"><span>VS</span><i /><b /></div>
-            </div>
-            <div className="showcase-destinations">
-              <span className="showcase-label">YOUR DESTINATIONS <b>04</b></span>
-              {[
-                ['instagram', 'Instagram', 'Caption refined'],
-                ['facebook', 'Facebook', 'Preview ready'],
-                ['youtube', 'YouTube', 'Title added'],
-                ['x', 'X', 'Within character limit'],
-              ].map(([id, name, status]) => <div className="showcase-destination" key={id}>
-                <span className={`showcase-platform showcase-platform--${id}`}><BrandIcon id={id} size={16} /></span>
-                <span><b>{name}</b><small>{status}</small></span>
-                <i aria-label="Ready" />
-              </div>)}
-              <div className="showcase-publish"><span><i /> Ready when you are</span><b>Review post <span aria-hidden="true">→</span></b></div>
-            </div>
-          </div>
-        </div>
-      </section>
-      <div className="hstrip-wrap">
-        <div className="hstrip-label">Every platform, covered</div>
-        <div className="hstrip">
+        <div className="land-bento-grid">
           {cards.map((c) => (
-            <article key={c.id} className="hcard">
-              <span className="hcard-ic"><BrandIcon id={c.id} size={26} /></span>
+            <div key={c.id} className="land-bento-card">
+              <span className="land-bento-ic"><BrandIcon id={c.id} size={24} /></span>
               <b>{c.t}</b>
               <p>{c.d}</p>
-            </article>
+            </div>
           ))}
-          <article className="hcard hot">
-            <b>One workspace, more control</b>
-            <p>CSV batches, finite repeats, shareable approvals and available account metrics, alongside your connected brands.</p>
-          </article>
-        </div>
-      </div>
-      <section className="zig">
-        {steps.map((s, i) => (
-          <div key={s.n} className={i % 2 ? 'zig-row flip' : 'zig-row'}>
-            <div className="zig-copy"><span className="zig-n">{s.n}</span><h2>{s.t}</h2><p>{s.d}</p></div>
-            <div className="zig-art"><span className="zig-big">{s.n}</span></div>
+          <div className="land-bento-card land-bento-wide">
+            <span className="land-bento-ic land-bento-ic-accent"><DriftIcon name="trio" size={22} /></span>
+            <div>
+              <b>One workspace, total control</b>
+              <p>CSV batches, finite repeats, shareable approval links, Google Drive team intake, and live account metrics alongside your connected brands.</p>
+            </div>
           </div>
-        ))}
+        </div>
       </section>
+
+      <section className="land-steps-wrap">
+        <div className="land-section-head">
+          <span className="land-eyebrow">Workflow</span>
+          <h2>From drop to published in four steps</h2>
+        </div>
+        <div className="land-steps-grid">
+          {steps.map((s) => (
+            <div key={s.n} className="land-step-card">
+              <div className="land-step-top">
+                <span className="land-step-num">{s.n}</span>
+                <span className="land-step-ic"><DriftIcon name={s.icon} size={16} /></span>
+              </div>
+              <h3>{s.t}</h3>
+              <p>{s.d}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
       <div className="marquee" aria-hidden="true"><div className="marquee-in">
-        {['Velvet Salon', 'SK Furniture', 'Kanchanmala Jewellers', 'Sarang Hospital', 'Luxxe Nail Studio', 'MAP Clothing', 'Pixi Grow', 'Anand Furniture', 'Velvet Salon', 'SK Furniture', 'Kanchanmala Jewellers', 'Sarang Hospital', 'Luxxe Nail Studio', 'MAP Clothing', 'Pixi Grow', 'Anand Furniture'].map((b, i) => <span key={i}>{b} …</span>)}
+        {['Velvet Salon', 'SK Furniture', 'Kanchanmala Jewellers', 'Sarang Hospital', 'Luxxe Nail Studio', 'MAP Clothing', 'Pixi Grow', 'Anand Furniture', 'Velvet Salon', 'SK Furniture', 'Kanchanmala Jewellers', 'Sarang Hospital', 'Luxxe Nail Studio', 'MAP Clothing', 'Pixi Grow', 'Anand Furniture'].map((b, i) => <span key={i}>{b} ·</span>)}
       </div></div>
       </> : <DocPage page={pubPage} />}
-      <footer className="land-foot">
-        <h2>Plan and publish from one workspace.</h2>
-        <div className="btn-glow">
-          <button className="skew-btn grad" onClick={onEnter}><span>{session ? 'Enter console' : 'Start free ’'}</span></button>
+
+      <footer className="land-foot land-foot-apple">
+        <div className="land-foot-card">
+          <h2>Plan and publish from one workspace.</h2>
+          <p>Start organizing your brands, schedules, and approvals in seconds.</p>
+          <button className="land-cta-btn land-cta-hero" onClick={onEnter}>
+            <span>{session ? 'Enter console' : 'Start free'}</span>
+            <DriftIcon name="arrowRight" size={16} />
+          </button>
         </div>
         <div className="land-fine">
+          <a
+            className="land-osien-pill"
+            href="https://osien.is-a.dev"
+            target="_blank"
+            rel="noreferrer"
+          >
+            <DriftIcon name="bolt" size={13} />
+            <span>Picked from the trench of OSIEN</span>
+          </a>
           <span>Free while in beta · Your logins never leave the platforms · © {new Date().getFullYear()} Driftpost · Made by Famebros Studio</span>
           <span className="land-legal"><button className="link" onClick={() => setPubPage('terms')}>Terms</button> · <a className="link" href="/privacy">Privacy Policy</a> · <button className="link" onClick={() => setPubPage('cookies')}>Cookies</button> · <button className="link" onClick={() => setPubPage('acceptable-use')}>Acceptable Use</button> · <button className="link" onClick={() => setPubPage('ai-disclaimer')}>AI Disclaimer</button> · <button className="link" onClick={() => setPubPage('platforms-disclaimer')}>Platforms</button> · <button className="link" onClick={() => setPubPage('copyright')}>Copyright</button> · <button className="link" onClick={() => setPubPage('refunds')}>Refunds</button> · <button className="link" onClick={() => setPubPage('data-deletion')}>Data Deletion</button> · <button className="link" onClick={() => setPubPage('security')}>Security</button> · <button className="link" onClick={() => setPubPage('contact')}>Contact</button></span>
         </div>
@@ -539,14 +593,11 @@ function Auth({ mode, setMode, onBack, markFresh, returnTo }) {
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [agreed, setAgreed] = useState(false);
-  const authRequestLock = useRef(false);
   const TOS_VERSION = '2026-09-1';
 
   const submit = async (e) => {
     e.preventDefault();
-    if (authRequestLock.current) return;
     if (mode === 'signup' && !agreed) { setError('Please accept the Terms of Service and Privacy Policy first.'); return; }
-    authRequestLock.current = true;
     setBusy(true); setError(''); setInfo('');
     try {
       const client = await getSupabase();
@@ -559,14 +610,12 @@ function Auth({ mode, setMode, onBack, markFresh, returnTo }) {
       else { pokeSession(); markFresh?.(); }
     } catch (cause) {
       setError(friendlyAuthError(cause, mode === 'login' ? 'sign in' : 'create your account'));
-    } finally { authRequestLock.current = false; setBusy(false); }
+    } finally { setBusy(false); }
   };
 
   const google = async () => {
-    if (authRequestLock.current) return;
-    authRequestLock.current = true;
     setBusy(true); setError(''); setInfo('');
-    if (mode === 'signup' && !agreed) { setError('Please accept the Terms of Service and Privacy Policy first.'); authRequestLock.current = false; setBusy(false); return; }
+    if (mode === 'signup' && !agreed) { setError('Please accept the Terms of Service and Privacy Policy first.'); setBusy(false); return; }
     try {
       const client = await getSupabase();
       if (!client) { setError(friendlyAuthError('Supabase is not configured', mode === 'login' ? 'sign in' : 'create your account')); return; }
@@ -577,40 +626,80 @@ function Auth({ mode, setMode, onBack, markFresh, returnTo }) {
       if (error) setError(friendlyAuthError(error, mode === 'login' ? 'sign in' : 'create your account'));
     } catch (cause) {
       setError(friendlyAuthError(cause, mode === 'login' ? 'sign in' : 'create your account'));
-    } finally { authRequestLock.current = false; setBusy(false); }
+    } finally { setBusy(false); }
   };
 
   return (
-    <div className="auth-wrap">
-      <section className="auth-intro">
-        <span className="auth-intro-kicker">THE PUBLISHING DESK</span>
-        <h2>Good content<br />travels <em>further.</em></h2>
-        <p>Bring your brands, channels and publishing calendar into one considered workspace.</p>
-        <div className="auth-flow" aria-label="Driftpost workflow">
-          <span><b>01</b> Connect</span><i /><span><b>02</b> Create</span><i /><span><b>03</b> Publish</span>
+    <div className="auth-wrap auth-wrap-apple">
+      <div className="auth-ambient-glow" aria-hidden="true" />
+      <div className="auth-card auth-card-apple">
+        <div className="auth-card-top">
+          <button type="button" className="auth-back-btn" onClick={onBack}>
+            <DriftIcon name="arrowLeft" size={14} />
+            <span>Home</span>
+          </button>
+          <div className="brand">
+            <img className="logo-img logo-d" src="/logo-dark-620.png" width="1984" height="512" decoding="async" alt="Driftpost" />
+            <img className="logo-img logo-l" src="/logo-light.png" width="1908" height="512" decoding="async" alt="Driftpost" />
+          </div>
+          <span style={{ width: 54 }} aria-hidden="true" />
         </div>
-        <span className="auth-intro-note">Instagram · Facebook · YouTube · X</span>
-      </section>
-      <div className="auth-card">
-        <div className="brand"><img className="logo-img logo-d" src="/logo-dark.png" width="1984" height="512" decoding="async" alt="Driftpost" /><img className="logo-img logo-l" src="/logo-light.png" width="1908" height="512" decoding="async" alt="Driftpost" /></div>
-        <h1>{mode === 'login' ? 'Welcome back.' : 'Start posting.'}</h1>
-        <p>One calm composer for YouTube, Instagram, Facebook and X. No noise.</p>
-        <form className="login-form" onSubmit={submit}>
-          <button className="user-profile" type="button" disabled={busy} onClick={google}><span className="user-profile-inner"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.7 9.5 24 9.5Z"/><path d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.88c-.58 2.96-2.25 5.47-4.73 7.16l7.63 5.92c4.45-4.1 7.2-10.14 7.2-17.55Z"/><path d="M10.55 28.59a14.49 14.49 0 0 1 0-9.18l-7.98-6.19a23.94 23.94 0 0 0 0 21.56l7.98-6.19Z"/><path d="M24 48c6.47 0 11.91-2.13 15.88-5.8l-7.63-5.92c-2.12 1.43-4.83 2.28-8.25 2.28-6.3 0-11.57-4.22-13.46-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48Z"/></svg>{mode === 'login' ? 'Continue with Google' : 'Sign up with Google'}</span></button>
-          <div className="input-span"><span className="label">Email address</span><input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" /></div>
-          <div className="input-span"><span className="label">Password</span><input type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 6 characters" /></div>
+
+        <div className="auth-mode-tabs" role="tablist" aria-label="Authentication mode">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'login'}
+            className={mode === 'login' ? 'auth-mode-tab active' : 'auth-mode-tab'}
+            onClick={() => { setMode('login'); setError(''); setInfo(''); }}
+          >
+            Sign in
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'signup'}
+            className={mode === 'signup' ? 'auth-mode-tab active' : 'auth-mode-tab'}
+            onClick={() => { setMode('signup'); setError(''); setInfo(''); }}
+          >
+            Create account
+          </button>
+        </div>
+
+        <div className="auth-head">
+          <h1>{mode === 'login' ? 'Welcome back.' : 'Start posting.'}</h1>
+          <p>One calm workspace for YouTube, Instagram, Facebook and X.</p>
+        </div>
+
+        <button className="auth-google-btn" type="button" disabled={busy} onClick={google}>
+          <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.61 20.08H42V20H24v8h11.3c-1.65 4.66-6.08 8-11.3 8-6.63 0-12-5.37-12-12s5.37-12 12-12c3.06 0 5.84 1.15 7.96 3.04l5.66-5.66C34.05 6.05 29.27 4 24 4 12.95 4 4 12.95 4 24s8.95 20 20 20 20-8.95 20-20c0-1.34-.14-2.65-.39-3.92Z"/><path fill="#FF3D00" d="M6.31 14.69l6.57 4.82C14.66 15.11 18.96 12 24 12c3.06 0 5.84 1.15 7.96 3.04l5.66-5.66C34.05 6.05 29.27 4 24 4 16.32 4 9.66 8.34 6.31 14.69Z"/><path fill="#4CAF50" d="M24 44c5.17 0 9.86-1.98 13.41-5.2l-6.19-5.24A11.94 11.94 0 0 1 24 36c-5.2 0-9.62-3.32-11.28-7.95l-6.52 5.02C9.5 39.56 16.23 44 24 44Z"/><path fill="#1976D2" d="M43.61 20.08H42V20H24v8h11.3a12.02 12.02 0 0 1-4.09 5.56l6.19 5.24C36.97 39.2 44 34 44 24c0-1.34-.14-2.65-.39-3.92Z"/></svg>
+          <span>{mode === 'login' ? 'Continue with Google' : 'Sign up with Google'}</span>
+        </button>
+
+        <div className="auth-divider"><span>or continue with email</span></div>
+
+        <form className="auth-form-apple" onSubmit={submit}>
+          <label className="auth-field">
+            <span>Email address</span>
+            <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
+          </label>
+          <label className="auth-field">
+            <span>Password</span>
+            <input type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 6 characters" />
+          </label>
           {mode === 'signup' && (
-            <label className="ck" style={{ alignItems: 'start' }}><input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /><svg viewBox="0 0 64 64"><path className="path" d="M8 33 L26 51 L56 13" /></svg><span style={{ fontWeight: 400 }}>I agree to the <a href="/terms" target="_blank" rel="noreferrer">Terms of Service</a> and <a href="/privacy" target="_blank" rel="noreferrer">Privacy Policy</a></span></label>
+            <label className="auth-terms">
+              <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+              <span>I agree to the <a href="/terms" target="_blank" rel="noreferrer">Terms of Service</a> and <a href="/privacy" target="_blank" rel="noreferrer">Privacy Policy</a></span>
+            </label>
           )}
-          {error && <div className="alert err">{error}</div>}
-          {info && <div className="banner">{info}</div>}
-          <button className="user-profile" disabled={busy}><span className="user-profile-inner"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10Zm0 2c-4.42 0-8 2.24-8 5v2h16v-2c0-2.76-3.58-5-8-5Z"/></svg>{busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}</span></button>
+          {error && <div className="auth-alert err">{error}</div>}
+          {info && <div className="auth-alert ok">{info}</div>}
+          <button type="submit" className="auth-submit-btn" disabled={busy}>
+            <span>{busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}</span>
+            <DriftIcon name="arrowRight" size={15} />
+          </button>
         </form>
-        <p className="note" style={{ textAlign: 'center' }}>
-          {mode === 'login' ? 'New here?' : 'Have an account?'}{' '}
-          <button className="link" onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setError(''); setInfo(''); }}>{mode === 'login' ? 'Create account' : 'Sign in'}</button>
-          {' · '}<button className="link" onClick={onBack}>← Back</button>
-        </p>
       </div>
     </div>
   );
@@ -660,26 +749,180 @@ function McpDeviceAuthorization({ userCode, session }) {
   );
 }
 
+const MCP_OAUTH_STORAGE_KEY = 'driftpost_pending_mcp_oauth';
+
+function readPendingMcpOAuth() {
+  if (typeof window === 'undefined') return null;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('mcp_oauth') === '1' && params.get('redirect_uri')) {
+      const payload = {
+        client_id: params.get('client_id') || '',
+        redirect_uri: params.get('redirect_uri') || '',
+        state: params.get('state') || '',
+        code_challenge: params.get('code_challenge') || '',
+        code_challenge_method: params.get('code_challenge_method') || 'S256',
+        scope: params.get('scope') || '',
+        savedAt: Date.now(),
+      };
+      localStorage.setItem(MCP_OAUTH_STORAGE_KEY, JSON.stringify(payload));
+      window.history.replaceState({}, '', window.location.pathname + window.location.hash);
+      return payload;
+    }
+    const raw = localStorage.getItem(MCP_OAUTH_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed?.redirect_uri || Date.now() - Number(parsed.savedAt || 0) > 15 * 60 * 1000) {
+      localStorage.removeItem(MCP_OAUTH_STORAGE_KEY);
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function McpOAuthAuthorization({ pending, session, onCancel }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const signInWithGoogle = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const client = await getSupabase();
+      if (!client) throw new Error('Supabase is not configured.');
+      const { error: oauthErr } = await client.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: window.location.origin,
+          queryParams: { prompt: 'select_account' },
+        },
+      });
+      if (oauthErr) throw oauthErr;
+    } catch (cause) {
+      setError(cause.message || 'Could not start Google sign-in.');
+      setBusy(false);
+    }
+  };
+
+  const approveAndConnect = async () => {
+    if (!session?.access_token) return;
+    setBusy(true);
+    setError('');
+    try {
+      const response = await fetch(apiRequestUrl('/api/mcp/oauth/approve'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify(pending),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.redirect_to) {
+        throw new Error(payload.error || 'Could not authorize Driftpost MCP.');
+      }
+      try {
+        localStorage.removeItem(MCP_OAUTH_STORAGE_KEY);
+      } catch {}
+      window.location.assign(payload.redirect_to);
+    } catch (cause) {
+      setError(cause.message || 'Could not authorize Driftpost MCP.');
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="auth-wrap">
+      <div className="auth-card">
+        <div className="brand">
+          <img className="logo-img logo-d" src="/logo-dark.png" width="1984" height="512" decoding="async" alt="Driftpost" />
+          <img className="logo-img logo-l" src="/logo-light.png" width="1908" height="512" decoding="async" alt="Driftpost" />
+        </div>
+        <h1>Connect Driftpost MCP</h1>
+        <p>
+          Allow your AI assistant (ChatGPT, Claude, Cursor, etc.) to view your connected social accounts, upload media, and publish or schedule posts.
+        </p>
+        {error && <div className="alert err">{error}</div>}
+        {session ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="banner" style={{ textAlign: 'center', fontSize: 14, fontWeight: 600 }}>
+              Signed in as {session.user?.email}
+            </div>
+            <button className="user-profile" disabled={busy} onClick={approveAndConnect}>
+              <span className="user-profile-inner">
+                {busy ? 'Connecting to AI…' : 'Authorize & Connect to AI'}
+              </span>
+            </button>
+            <button type="button" className="btn-ghost" disabled={busy} onClick={signInWithGoogle}>
+              Switch Google Account
+            </button>
+            <button type="button" className="btn-ghost" disabled={busy} onClick={onCancel}>
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <button className="user-profile" disabled={busy} onClick={signInWithGoogle}>
+              <span className="user-profile-inner">
+                <BrandIcon id="google" size={16} />
+                {busy ? 'Opening Google…' : 'Continue with Google'}
+              </span>
+            </button>
+            <button type="button" className="btn-ghost" disabled={busy} onClick={onCancel}>
+              Cancel
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const { session } = useSession();
   const readApprovalId = () => window.location.pathname.match(/^\/approve\/([0-9a-f-]{36})\/?$/i)?.[1] || '';
   const [approvalId, setApprovalId] = useState(() => typeof window !== 'undefined' ? readApprovalId() : '');
-  const [mode, setMode] = useState('login');
-  const isConsolePath = () => /^\/console(?:\/|$)/.test(window.location.pathname);
-  const [entry, setEntry] = useState(() => typeof window !== 'undefined' && isConsolePath() ? 'console' : 'landing');
+  const [mode, setMode] = useState(() => (typeof window !== 'undefined' && /^\/signup(?:\/|$)/i.test(window.location.pathname) ? 'signup' : 'login'));
+  const isConsolePath = (p = window.location.pathname) => /^\/console(?:\/|$)/.test(p);
+  const isAuthPath = (p = window.location.pathname) => /^\/(login|signup)(?:\/|$)/i.test(p);
+  const isKnownPath = (rawPath) => Boolean(
+    !rawPath
+    || PUB_PAGES.some((page) => page.id === rawPath)
+    || /^(login|signup)$/i.test(rawPath)
+    || /^approve\/[0-9a-f-]{36}$/i.test(rawPath)
+    || /^console(?:\/|$)/i.test(rawPath)
+  );
+  const [entry, setEntry] = useState(() => {
+    if (typeof window === 'undefined') return 'landing';
+    if (isConsolePath()) return 'console';
+    if (isAuthPath()) return 'auth';
+    return 'landing';
+  });
   const [pubPage, setPubPageState] = useState(() => (typeof window !== 'undefined' ? hashPage() : 'home'));
   const [unknownRoute, setUnknownRoute] = useState(() => {
     if (typeof window === 'undefined') return false;
     const path = window.location.pathname.replace(/^\/+|\/+$/g, '');
-    return Boolean(path && !PUB_PAGES.some((page) => page.id === path) && !/^approve\/[0-9a-f-]{36}$/i.test(path) && !/^console(?:\/|$)/.test(path));
+    return !isKnownPath(path);
   });
   const { online, checking, retry } = useConnectivity();
   const signedInConsoleHome = Boolean(session && window.location.pathname === '/');
   const host = typeof window === 'undefined' ? '' : window.location.hostname;
   const monitorServer = Boolean(import.meta.env.PROD && host && !['localhost', '127.0.0.1', '::1'].includes(host));
   const serverReady = useServerReadiness(monitorServer, apiRequestUrl('/health'));
+  const navigateTo = (nextEntry, nextMode = mode) => {
+    setEntry(nextEntry);
+    setUnknownRoute(false);
+    try {
+      if (nextEntry === 'auth') window.history.pushState({}, '', nextMode === 'signup' ? '/signup' : '/login');
+      else if (nextEntry === 'console') window.history.pushState({}, '', '/console');
+      else window.history.pushState({}, '', pubPage === 'home' ? '/' : `/${pubPage}`);
+    } catch {}
+  };
   const setPubPage = (id) => {
     setPubPageState(id);
+    setEntry('landing');
     setUnknownRoute(false);
     try { window.history.pushState({}, '', id === 'home' ? '/' : `/${id}`); } catch {}
   };
@@ -688,8 +931,14 @@ export default function App() {
       const path = window.location.pathname.replace(/^\/+|\/+$/g, '');
       setApprovalId(readApprovalId());
       setPubPageState(pageFromUrl());
-      setUnknownRoute(Boolean(path && !PUB_PAGES.some((page) => page.id === path) && !/^approve\/[0-9a-f-]{36}$/i.test(path) && !/^console(?:\/|$)/.test(path)));
-      if (/^\/console(?:\/|$)/.test(window.location.pathname)) setEntry('console');
+      setUnknownRoute(!isKnownPath(path));
+      if (isConsolePath()) setEntry('console');
+      else if (isAuthPath()) {
+        setMode(/^\/signup/i.test(window.location.pathname) ? 'signup' : 'login');
+        setEntry('auth');
+      } else {
+        setEntry('landing');
+      }
     };
     window.addEventListener('popstate', onUrl);
     window.addEventListener('hashchange', onUrl);
@@ -705,21 +954,36 @@ export default function App() {
   };
 
   useEffect(() => {
-    // Landing page is always public and indexable.
-    // Console/auth are private (noindex for logged-in users).
     const isLanding = entry === 'landing' && !approvalId && !unknownRoute;
-    const seo = PUBLIC_SEO[pubPage] || {
-      title: `${PUB_PAGES.find((p) => p.id === pubPage)?.label || 'Driftpost'} | Driftpost`,
-      description: 'Driftpost is a social media publishing workspace for managing multiple brands and connected platform accounts.',
-    };
-    const pageUrl = `${window.location.origin}${pubPage === 'home' ? '/' : `/${pubPage}`}`;
-    document.title = unknownRoute ? 'Page not found | Driftpost' : !online ? 'Connection paused | Driftpost' : !serverReady ? 'Driftpost is getting ready | Driftpost' : approvalId ? 'Review post | Driftpost' : isLanding
-      ? seo.title
-      : (session ? 'Console | Driftpost' : 'Sign in | Driftpost');
-    document.querySelector('meta[name="robots"]')?.setAttribute('content', isLanding ? 'index, follow, max-image-preview:large' : 'noindex, nofollow');
+    const isIndexable = !approvalId && !unknownRoute;
+    const seo = isLanding
+      ? (PUBLIC_SEO[pubPage] || {
+          title: `${PUB_PAGES.find((p) => p.id === pubPage)?.label || 'Driftpost'} | Driftpost`,
+          description: 'Driftpost is a social media publishing workspace for managing multiple brands and connected platform accounts.',
+        })
+      : {
+          title: session
+            ? 'Console | Driftpost — Social Media Automation Workspace'
+            : (mode === 'signup' ? 'Create account | Driftpost' : 'Sign in | Driftpost'),
+          description: 'Manage connected social accounts, generate brand-aware AI captions, and schedule posts across Instagram, Facebook, YouTube, and X in Driftpost.',
+        };
+    const currentPath = window.location.pathname || '/';
+    const pageUrl = `${window.location.origin}${isLanding ? (pubPage === 'home' ? '/' : `/${pubPage}`) : currentPath}`;
+    document.title = unknownRoute
+      ? 'Page not found | Driftpost'
+      : !online
+        ? 'Connection paused | Driftpost'
+        : isLanding
+          ? seo.title
+          : !serverReady
+            ? 'Driftpost is getting ready | Driftpost'
+            : approvalId
+              ? 'Review post | Driftpost'
+              : seo.title;
+    document.querySelector('meta[name="robots"]')?.setAttribute('content', isIndexable ? 'index, follow, max-image-preview:large' : 'noindex, nofollow');
     document.querySelector('meta[name="description"]')?.setAttribute('content', seo.description);
     const canonical = document.querySelector('link[rel="canonical"]');
-    if (canonical && isLanding) canonical.setAttribute('href', pageUrl);
+    if (canonical && isIndexable) canonical.setAttribute('href', pageUrl);
     const socialMeta = {
       'meta[property="og:title"]': seo.title,
       'meta[property="og:description"]': seo.description,
@@ -728,12 +992,27 @@ export default function App() {
       'meta[name="twitter:description"]': seo.description,
     };
     for (const [selector, value] of Object.entries(socialMeta)) document.querySelector(selector)?.setAttribute('content', value);
-  }, [session, entry, pubPage, approvalId, unknownRoute, online, serverReady]);
+  }, [session, entry, mode, pubPage, approvalId, unknownRoute, online, serverReady]);
 
   useEffect(() => { window.scrollTo(0, 0); }, [pubPage]);
 
   const keepConnectivity = (page) => <>{page}{!online ? <OfflinePage onRetry={retry} checking={checking} /> : !serverReady && <ServerStartingPage />}</>;
+  const [pendingMcpOAuth, setPendingMcpOAuth] = useState(() => readPendingMcpOAuth());
   const mcpUserCode = readMcpUserCode();
+  if (pendingMcpOAuth) {
+    return keepConnectivity(
+      <McpOAuthAuthorization
+        pending={pendingMcpOAuth}
+        session={session}
+        onCancel={() => {
+          try {
+            localStorage.removeItem(MCP_OAUTH_STORAGE_KEY);
+          } catch {}
+          setPendingMcpOAuth(null);
+        }}
+      />
+    );
+  }
   if (mcpUserCode) {
     const returnTo = `${window.location.origin}/#/mcp-connect?user_code=${encodeURIComponent(mcpUserCode)}`;
     if (!session) return keepConnectivity(<Auth mode="login" setMode={setMode} onBack={() => { window.location.hash = ''; setEntry('landing'); }} returnTo={returnTo} />);
@@ -743,10 +1022,18 @@ export default function App() {
   if (unknownRoute) return keepConnectivity(<NotFoundPage onHome={() => { setUnknownRoute(false); setPubPage('home'); setEntry('landing'); }} onEnter={session ? () => { setUnknownRoute(false); setEntry('console'); } : null} />);
 
   // Everyone lands on the landing page first; console is reached
-  // by clicking "Enter console" from there.
-  if (entry === 'landing' && !signedInConsoleHome) return keepConnectivity(<Landing session={session} pubPage={pubPage} setPubPage={setPubPage} onEnter={() => session ? setEntry('console') : setEntry('auth')} />);
-  if (entry === 'auth') return keepConnectivity(<Auth mode={mode} setMode={setMode} onBack={() => setEntry('landing')} />);
-  if (!session) return keepConnectivity(<Auth mode={mode} setMode={setMode} onBack={() => setEntry('landing')} />);
+  // by clicking "Enter console" from there. Public marketing/doc pages
+  // never block on API server warm-up so visitors and search crawlers
+  // see the real page immediately.
+  if (entry === 'landing' && !signedInConsoleHome) {
+    return (
+      <>
+        <Landing session={session} pubPage={pubPage} setPubPage={setPubPage} onEnter={() => session ? navigateTo('console') : navigateTo('auth', 'login')} />
+        {!online && <OfflinePage onRetry={retry} checking={checking} />}
+      </>
+    );
+  }
+  if (entry === 'auth' || !session) return keepConnectivity(<Auth mode={mode} setMode={(next) => { setMode(next); navigateTo('auth', next); }} onBack={() => navigateTo('landing')} />);
   // console
   return keepConnectivity(
     <Suspense fallback={<PageLoading label="Opening your workspace…" />}>

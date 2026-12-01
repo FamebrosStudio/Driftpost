@@ -1,9 +1,8 @@
 import MineralSurface from '../components/ui/MineralSurface.jsx';
 import React, { useEffect, useState } from 'react';
 import BrandIcon from '../brand.jsx';
-import { api } from '../lib.js';
+import { api, listSchedules, cancelSchedule } from '../lib.js';
 import { readDisconnectLog, removeDisconnectLog, readCaptionLog, readPostLog, removePostLog, updatePostLog } from './log.js';
-import { listSchedules, cancelSchedule } from '../lib.js';
 import './history.css';
 import { WorkspaceNav } from '../workspace/Workspace.jsx';
 import { hasAiAccess } from '../ai-access.js';
@@ -148,7 +147,7 @@ export function PostedTab({ token }) {
         const tone = row.status === 'published' ? 'ok' : row.status === 'failed' ? 'fail' : '';
         return <MineralSurface key={row.id} className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><div  className="hist-row">
           <span className="hist-ic"><BrandIcon id={row.platform} size={15} /></span>
-          <span className="hist-body"><b>{row.platform[0].toUpperCase() + row.platform.slice(1)}{row.result_url ? ' · ' : ''}{row.result_url && <a href={row.result_url} target="_blank" rel="noreferrer">View post</a>}</b>
+          <span className="hist-body"><b>{row.platform[0].toUpperCase() + row.platform.slice(1)}{(row.account_name || row.body?.brand || row.body?.account_name) ? ` · ${row.account_name || row.body?.brand || row.body?.account_name}` : ''}{row.result_url ? ' · ' : ''}{row.result_url && <a href={row.result_url} target="_blank" rel="noreferrer">View post</a>}</b>
             <small>{when.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · {when.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })} · <span className={tone ? `hist-status ${tone}` : ''}>{label}</span></small>
             {row.error && <small className="hist-error">{row.error}</small>}
           </span>
@@ -206,6 +205,7 @@ function ScheduledTab({ token }) {
   const [rows, setRows] = useState(null);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const [reloadTick, setReloadTick] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -218,7 +218,7 @@ function ScheduledTab({ token }) {
     // on screen and made completed schedules look stuck.
     const timer = window.setInterval(load, 15_000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [token]);
+  }, [token, reloadTick]);
 
   if (rows === null && error) return <div><p className="hist-note" role="alert">{error}</p><button type="button" className="hist-mini" onClick={() => { setError(''); listSchedules(token).then(setRows).catch((e) => setError(e.message || 'Could not load scheduled posts.')); }}>Retry</button></div>;
   if (rows === null) return <div className="hist-skeleton" role="status" aria-label="Loading scheduled posts"><i /><i /><i /></div>;
@@ -256,7 +256,11 @@ function ScheduledTab({ token }) {
                 disabled={busy === r.id}
                 onClick={async () => {
                   setBusy(r.id);
-                  try { await cancelSchedule(token, r.id); load(); }
+                  try {
+                    await cancelSchedule(token, r.id);
+                    setRows((current) => Array.isArray(current) ? current.map((row) => row.id === r.id ? { ...row, status: 'cancelled' } : row) : current);
+                    setReloadTick((t) => t + 1);
+                  }
                   catch (e) { setError(e.message || 'Could not cancel this schedule.'); }
                   finally { setBusy(''); }
                 }}

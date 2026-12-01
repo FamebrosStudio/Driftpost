@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadBrands, fullPack, deepPack, getFullBrand, deepFooter, getDeepForCompact, getDeepBrand, ensureAutoBrand } from '../src/brand-memory/index.js';
+import { loadBrands, fullPack, deepPack, getFullBrand, deepFooter, getDeepForCompact, getDeepBrand, ensureAutoBrand, canonicalBrandKey, isSameBrand, resolveBrand, listEditableCaptionBrands } from '../src/brand-memory/index.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const memoryDir = path.join(here, '..', 'src', 'brand-memory');
@@ -111,6 +111,13 @@ test('compact brand records retain valid Unicode and resolve to a detailed profi
     const detailed = getDeepForCompact(brand) || getDeepBrand(brand.id);
     if (detailed) assert.ok(detailed.brand_id, `${brand.id} detailed profile must declare its brand ID`);
   }
+});
+
+test('pluralized account names resolve to the same unique multiword brand profile', () => {
+  const resolved = resolveBrand('Ideals Tailors', 20);
+  assert.equal(resolved?.brand.id, 'ideal_tailor');
+  assert.equal(resolveBrand('Ideal Tailor', 20)?.brand.id, 'ideal_tailor');
+  assert.equal(resolveBrand('Glass', 20)?.brand.id, undefined, 'one-word brands are not plural-folded');
 });
 
 test('HerChoice by Asma current identity is consistent across caption data layers', () => {
@@ -233,4 +240,23 @@ test('brand keyword and hashtag banks do not contain another active brand identi
       }
     }
   }
+});
+
+test('Devi & co and Devi & Company resolve to the same canonical brand without conflict', () => {
+  assert.equal(canonicalBrandKey('Devi & co'), canonicalBrandKey('Devi & Company'));
+  assert.equal(isSameBrand({ id: 'devi_co', name: 'Devi & co' }, { id: 'devi_company', name: 'Devi & Company' }), true);
+  assert.equal(resolveBrand('Devi & co')?.brand?.id, 'devi_company');
+  assert.equal(resolveBrand('Devi & Company')?.brand?.id, 'devi_company');
+});
+
+test('listEditableCaptionBrands loads clean sample captions, phones, and full footers without [object Object]', () => {
+  const list = listEditableCaptionBrands();
+  assert.equal(list.length, 47);
+  for (const item of list) {
+    assert.equal(String(item.sampleCaption || '').includes('[object Object]'), false, `${item.id} sampleCaption must not be [object Object]`);
+    assert.ok(Array.isArray(item.footer) && item.footer.length > 0, `${item.id} must have editable footer lines`);
+  }
+  const devi = list.find((b) => b.id === 'devi_company');
+  assert.ok(devi.footer.length >= 5, 'Devi & Company editable footer must retain all branch lines');
+  assert.ok(devi.phones.length >= 1, 'Devi & Company editable phones must be populated');
 });

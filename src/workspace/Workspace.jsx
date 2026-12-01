@@ -4,26 +4,20 @@ import { api, listSchedules, cancelSchedule, moveSchedule, matchesSearchText, PL
 import CampaignComposer from './CampaignComposer.jsx';
 import { readPostLog } from '../history/log.js';
 import { isAiAccount } from '../ai-access.js';
-import MineralSurface from '../components/ui/MineralSurface.jsx';
+import BorderGlow from '../components/reactbits/BorderGlow.jsx';
+import DriftIcon from '../components/DriftIcons.jsx';
+import { useDevice } from '../utils/device.js';
+import { isSfxEnabled, setSfxEnabled } from '../utils/sfx.js';
+import { CURSOR_STYLES, getCursorStyle, setCursorStyle } from '../utils/interactivePhysics.js';
 import './workspace.css';
+import '../ios-polish.css';
 
 const NAV_GROUPS = [
-  { label: 'Publishing', items: [['home', 'Overview', 'home'], ['create', 'Create post', 'plus'], ['calendar', 'Calendar', 'calendar'], ['history', 'History', 'clock']] },
-  { label: 'Insights & tools', items: [['analytics', 'Analytics', 'chart'], ['automations', 'Automations', 'gear']] },
+  { label: 'Publishing desk', items: [['home', 'Overview', 'home'], ['create', 'Compose', 'plus'], ['calendar', 'Calendar', 'calendar'], ['history', 'History', 'clock']] },
+  { label: 'Insights & tools', items: [['analytics', 'Analytics', 'chart'], ['automations', 'Automations', 'bolt']] },
   { label: 'Workspace', items: [['accounts', 'Accounts', 'users']] },
-  { label: 'Studio', gated: true, items: [['team-video', 'Team video', 'video'], ['team-video-review', 'Video review', 'review']] },
+  { label: 'Studio', gated: true, items: [['team-video', 'Team video', 'video'], ['team-video-review', 'Video review', 'review'], ['feed-it', 'Feed It', 'feed']] },
 ];
-const prefetchers = {
-  create: () => import('../stage1/StageOnePage.jsx'),
-  accounts: () => import('../connect/ConnectPage.jsx'),
-  automations: () => import('./AutomationsPage.jsx'),
-  history: () => import('../history/HistoryPage.jsx'),
-  'team-video': () => import('./TeamVideoPage.jsx'),
-  'team-video-review': () => import('./TeamVideoReviewPage.jsx'),
-};
-export function prefetchWorkspaceRoute(view) {
-  try { void prefetchers[view]?.().catch(() => {}); } catch {}
-}
 const platformName = (id) => PLATFORMS.find((p) => p.id === id)?.name || id;
 // Normalize display names and @handles so "@brandstudio" and "Brand Studio"
 // can select the same client group, while preserving distinct suffixes such as
@@ -51,81 +45,423 @@ function metricIssue(account) {
 }
 
 function Icon({ name, size = 16 }) {
-  const common = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' };
-  const shapes = {
-    home: <><path d="m3 10 9-7 9 7"/><path d="M5 9v11h14V9M9 20v-6h6v6"/></>,
-    plus: <path d="M12 5v14M5 12h14"/>,
-    calendar: <><rect x="3.5" y="5" width="17" height="16" rx="1.5"/><path d="M7.5 3v4M16.5 3v4M3.5 10h17M8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01"/></>,
-    chart: <><path d="M4 19V5M4 19h17"/><path d="m7 15 4-4 3 2 6-7"/></>,
-    clock: <><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></>,
-    users: <><circle cx="9" cy="8" r="3"/><path d="M3.5 20a5.5 5.5 0 0 1 11 0M16 5.5a3 3 0 0 1 0 5.8M17 14a5 5 0 0 1 3.5 4.8"/></>,
-    sliders: <><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h9M17 18h3"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="18" r="2"/></>,
-    gear: <><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2.4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M19.07 4.93l-2.12 2.12M7.05 16.95l-2.12 2.12"/></>,
-    video: <><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></>,
-    review: <><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5M7.5 10.5l2 2 4-4"/></>,
-    arrowRight: <><path d="M4 12h15M13 6l6 6-6 6"/></>,
-    arrowLeft: <><path d="M20 12H5M11 6l-6 6 6 6"/></>,
-    sparkles: <><path d="m12 3 1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3Z"/><path d="m19 14 .9 2.1L22 17l-2.1.9L19 20l-.9-2.1L16 17l2.1-.9L19 14ZM5 3l.7 1.8L7.5 5.5l-1.8.7L5 8l-.7-1.8-1.8-.7 1.8-.7L5 3Z"/></>,
-  };
-  return <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" focusable="false" {...common}>{shapes[name] || shapes.sparkles}</svg>;
+  return <DriftIcon name={name} size={size} />;
 }
 
-const Glyph = ({ d, children }) => (
-  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">{children}</svg>
-);
-const SunGlyph = () => <Glyph><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" /></Glyph>;
-const MoonGlyph = () => <Glyph><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /></Glyph>;
-const SignOutGlyph = () => <Glyph><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" /></Glyph>;
+const SunGlyph = () => <DriftIcon name="sun" size={18} />;
+const MoonGlyph = () => <DriftIcon name="moon" size={18} />;
+const SignOutGlyph = () => <DriftIcon name="signOut" size={18} />;
+const MoreGridGlyph = () => <DriftIcon name="moreGrid" size={18} />;
+
+const MOOD_THEMES = [
+  { id: 'osien', label: 'OSIEN', note: 'Obsidian & Violet', bg: '#05050a', panel: '#120d22', color: '#8b5cf6' },
+  { id: 'dark', label: 'Midnight', note: 'Obsidian & Blue', bg: '#09090b', panel: '#111114', color: '#3b82f6' },
+  { id: 'daylight', label: 'Daylight', note: 'Crisp Alabaster', bg: '#f4f7fb', panel: '#ffffff', color: '#0284c7' },
+  { id: 'tokyo-drift', label: 'Tokyo Drift', note: 'Neon Shibuya', bg: '#08070d', panel: '#100e1a', color: '#ff2a85' },
+  { id: 'sea', label: 'Sea', note: 'Deep Pelagic', bg: '#041018', panel: '#081924', color: '#14b8a6' },
+  { id: 'perfect', label: 'Perfect', note: 'Titanium Pro', bg: '#09090b', panel: '#111114', color: '#38bdf8' },
+];
+
+function getActiveAccentColor() {
+  try {
+    const scope = document.querySelector('.ws') || document.documentElement;
+    return getComputedStyle(scope).getPropertyValue('--go').trim() || '#3b82f6';
+  } catch {
+    return '#3b82f6';
+  }
+}
+
+function spawnThemeShockwave(origin) {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return;
+  if (document.documentElement.dataset.motion === 'reduced' || document.documentElement.dataset.reducedMotion === 'true') return;
+  const x = Number.isFinite(origin?.clientX) && origin.clientX > 0 ? origin.clientX : window.innerWidth / 2;
+  const y = Number.isFinite(origin?.clientY) && origin.clientY > 0 ? origin.clientY : window.innerHeight / 2;
+  const maxR = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+  const accent = getActiveAccentColor();
+
+  const portal = document.createElement('span');
+  portal.className = 'dp-theme-portal';
+  portal.style.left = `${x}px`;
+  portal.style.top = `${y}px`;
+  portal.style.setProperty('--dp-shock-size', `${Math.ceil(maxR * 2.15)}px`);
+  portal.style.setProperty('--dp-portal-accent', accent);
+  document.body.appendChild(portal);
+
+  const ring = document.createElement('span');
+  ring.className = 'dp-theme-shockwave';
+  ring.style.left = `${x}px`;
+  ring.style.top = `${y}px`;
+  ring.style.setProperty('--dp-shock-size', `${Math.ceil(maxR * 2.2)}px`);
+  ring.style.setProperty('--dp-portal-accent', accent);
+  document.body.appendChild(ring);
+
+  window.setTimeout(() => {
+    portal.remove();
+    ring.remove();
+  }, 850);
+}
+
+function applyMoodSelection(moodId, origin = null, onCommit = null) {
+  const theme = moodId === 'light' ? 'light' : 'dark';
+  const commitDom = () => {
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.mood = moodId;
+    try {
+      localStorage.setItem('driftpost-console-theme', theme);
+      localStorage.setItem('driftpost-console-mood', moodId);
+    } catch {}
+    if (typeof onCommit === 'function') onCommit();
+  };
+
+  const reduced = document.documentElement.dataset.motion === 'reduced' || document.documentElement.dataset.reducedMotion === 'true';
+  if (reduced || !origin) {
+    commitDom();
+    return;
+  }
+
+  const x = Number.isFinite(origin?.clientX) && origin.clientX > 0 ? origin.clientX : window.innerWidth / 2;
+  const y = Number.isFinite(origin?.clientY) && origin.clientY > 0 ? origin.clientY : window.innerHeight / 2;
+  const endRadius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+
+  if (typeof document.startViewTransition === 'function') {
+    document.documentElement.classList.add('dp-theme-vt-active');
+    const transition = document.startViewTransition(() => {
+      commitDom();
+    });
+    transition.ready.then(() => {
+      document.documentElement.animate(
+        {
+          clipPath: [
+            `circle(0px at ${x}px ${y}px)`,
+            `circle(${Math.ceil(endRadius)}px at ${x}px ${y}px)`,
+          ],
+        },
+        {
+          duration: 620,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          pseudoElement: '::view-transition-new(root)',
+        },
+      );
+      spawnThemeShockwave({ clientX: x, clientY: y });
+    }).catch(() => {
+      spawnThemeShockwave({ clientX: x, clientY: y });
+    });
+    transition.finished.finally(() => {
+      document.documentElement.classList.remove('dp-theme-vt-active');
+    });
+    return;
+  }
+
+  commitDom();
+  spawnThemeShockwave({ clientX: x, clientY: y });
+}
 
 export function WorkspaceNav({ page, onNavigate, email, onSignOut }) {
-  const [theme, setTheme] = useState(() => {
-    try { return localStorage.getItem('driftpost-console-theme') === 'light' ? 'light' : 'dark'; }
-    catch { return 'dark'; }
+  const device = useDevice();
+  const isMobileDevice = device === 'mobile';
+  const [mood, setMood] = useState(() => {
+    try {
+      const saved = localStorage.getItem('driftpost-console-mood');
+      if (saved && MOOD_THEMES.some((m) => m.id === saved)) return saved;
+      return localStorage.getItem('driftpost-console-theme') === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
   });
+  const theme = mood === 'light' ? 'light' : 'dark';
+  const setTheme = (next) => {
+    const resolved = typeof next === 'function' ? next(theme) : next;
+    setMood(resolved === 'light' ? 'light' : (mood === 'light' ? 'dark' : mood));
+  };
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [pcMoreOpen, setPcMoreOpen] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [cmdQuery, setCmdQuery] = useState('');
+  const [cmdIndex, setCmdIndex] = useState(0);
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    try { localStorage.setItem('driftpost-console-theme', theme); } catch {}
-  }, [theme]);
-  // Cursor-close border glow (MagicBento reference technique) on the main
+    setMobileMoreOpen(false);
+    setPcMoreOpen(false);
+    setCmdOpen(false);
+  }, [page]);
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdOpen((open) => !open);
+        setCmdQuery('');
+        setCmdIndex(0);
+      } else if (e.altKey && !e.ctrlKey && !e.metaKey && ['1', '2', '3', '4', '5', '6'].includes(e.key)) {
+        const quickRoutes = ['home', 'create', 'calendar', 'analytics', 'history', 'accounts'];
+        const target = quickRoutes[Number(e.key) - 1];
+        if (target) {
+          e.preventDefault();
+          onNavigate(target);
+        }
+      } else if (e.key === 'Escape') {
+        setCmdOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+  useEffect(() => {
+    applyMoodSelection(mood);
+  }, [mood]);
+  const navPage = page === 'connect' ? 'accounts' : page;
+  const isTeam = isAiAccount(email);
+  const visibleNavGroups = NAV_GROUPS.filter((group) => !group.gated || isTeam);
+  const topNavItems = [
+    ...visibleNavGroups.flatMap((group) => group.items.map(([id, label, icon]) => ({
+      id, label, icon, group: group.label, active: navPage === id || page === id,
+    }))),
+    { id: 'settings', label: 'Settings', icon: 'gear', active: page === 'settings' },
+  ];
+  const mobilePrimaryIds = isTeam ? ['home', 'create', 'calendar', 'team-video'] : ['home', 'create', 'calendar', 'accounts'];
+  const mobilePrimaryItems = topNavItems.filter((item) => mobilePrimaryIds.includes(item.id));
+  const mobileMoreItems = topNavItems.filter((item) => !mobilePrimaryIds.includes(item.id));
+  const mobileMoreActive = mobileMoreItems.some((item) => item.active);
+  const cmdItems = useMemo(() => {
+    const q = cmdQuery.trim().toLowerCase();
+    const pageActions = topNavItems.map((item) => ({
+      key: `page:${item.id}`,
+      group: 'Navigate',
+      label: item.label,
+      icon: item.icon,
+      run: () => onNavigate(item.id),
+    }));
+    const themeActions = MOOD_THEMES.map((m) => ({
+      key: `mood:${m.id}`,
+      group: 'Theme',
+      label: `Theme: ${m.label}`,
+      icon: 'palette',
+      run: () => applyMoodSelection(m.id, { clientX: window.innerWidth / 2, clientY: window.innerHeight / 2 }, () => setMood(m.id)),
+    }));
+    const cursorActions = !isMobileDevice
+      ? CURSOR_STYLES.map((c) => ({
+          key: `cursor:${c.id}`,
+          group: 'Cursor',
+          label: `Cursor: ${c.label}`,
+          icon: 'cursor',
+          run: () => setCursorStyle(c.id),
+        }))
+      : [];
+    const all = [...pageActions, ...themeActions, ...cursorActions];
+    if (!q) return all.slice(0, 12);
+    return all.filter((item) => item.label.toLowerCase().includes(q) || item.group.toLowerCase().includes(q)).slice(0, 12);
+  }, [cmdQuery, topNavItems, isMobileDevice, onNavigate]);
   return <>
-    <aside className="ws-sidebar" aria-label="Main navigation">
+    <header className="ws-topbar">
       <button type="button" className="ws-wordmark" onClick={() => onNavigate('home')} aria-label="Driftpost overview">
         <img className="logo-img logo-d" src="/logo-dark-620.png" srcSet="/logo-dark-620.png 620w, /logo-dark.png 1984w" sizes="168px" width="1984" height="512" decoding="async" alt="Driftpost" />
         <img className="logo-img logo-l" src="/logo-light.png" width="1908" height="512" decoding="async" alt="Driftpost" />
       </button>
-       <nav className="ws-nav-list">
-         {NAV_GROUPS.filter((group) => !group.gated || isAiAccount(email)).map((group) => <div className="ws-nav-group" key={group.label}>
-           <span className="ws-nav-label">{group.label}</span>
-           {group.items.map(([id, label, icon]) => {
-             const active = (page === 'connect' ? 'accounts' : page) === id;
-             return <button type="button" key={id} className={`ws-nav-item${active ? ' is-active' : ''}`} aria-current={active ? 'page' : undefined} onMouseEnter={() => prefetchWorkspaceRoute(id)} onFocus={() => prefetchWorkspaceRoute(id)} onClick={() => onNavigate(id)}>
-               <Icon name={icon} size={18} /><span>{label}</span>{id === 'create' && <kbd>+</kbd>}
-             </button>;
-           })}
-         </div>)}
-       </nav>
-      <div className="ws-sidebar-foot">
-        <button type="button" className="ws-nav-item" onClick={() => setTheme((value) => value === 'dark' ? 'light' : 'dark')} aria-label={theme === 'dark' ? 'Switch to light appearance' : 'Switch to dark appearance'}>
-          {theme === 'dark' ? <SunGlyph /> : <MoonGlyph />}<span>{theme === 'dark' ? 'Light appearance' : 'Dark appearance'}</span>
-        </button>
-        <div className="ws-account-chip"><span className="ws-user-dot">{(email || 'U')[0].toUpperCase()}</span><span className="ws-user-email">{email || 'Workspace'}</span>
-          {onSignOut && <button type="button" className="ws-account-exit" onClick={onSignOut} aria-label="Sign out"><SignOutGlyph /></button>}
-        </div>
-      </div>
-    </aside>
-    <header className="ws-mobile-head">
-      <button type="button" className="ws-wordmark" onClick={() => onNavigate('home')} aria-label="Driftpost overview">
-        <img className="logo-img logo-d" src="/logo-dark-620.png" width="1984" height="512" decoding="async" alt="Driftpost" />
-        <img className="logo-img logo-l" src="/logo-light.png" width="1908" height="512" decoding="async" alt="Driftpost" />
-      </button>
-      {page === 'create' && <button type="button" className="ws-overview-link" onClick={() => onNavigate('home')}><Icon name="arrowLeft" size={15} /> Overview</button>}
-      <div className="ws-mobile-actions">
-        <button type="button" onClick={() => setTheme((value) => value === 'dark' ? 'light' : 'dark')} aria-label={theme === 'dark' ? 'Switch to light appearance' : 'Switch to dark appearance'}>
+      <div className="ws-user">
+        {!isMobileDevice && (
+          <button
+            type="button"
+            className="ws-cmd-trigger"
+            onClick={() => { setCmdOpen(true); setCmdQuery(''); setCmdIndex(0); }}
+            title="Quick Jump (Ctrl+K)"
+            aria-label="Open quick jump palette"
+          >
+            <Icon name="search" size={13} />
+            <span>Search</span>
+            <kbd>Ctrl K</kbd>
+          </button>
+        )}
+        <button
+          type="button"
+          className="ws-topbar-icon-btn"
+          onClick={() => setTheme((value) => value === 'dark' ? 'light' : 'dark')}
+          title={theme === 'dark' ? 'Switch to light appearance' : 'Switch to dark appearance'}
+          aria-label={theme === 'dark' ? 'Switch to light appearance' : 'Switch to dark appearance'}
+        >
           {theme === 'dark' ? <SunGlyph /> : <MoonGlyph />}
         </button>
-        {onSignOut && <button type="button" onClick={onSignOut} aria-label="Sign out"><SignOutGlyph /></button>}
+        <button
+          type="button"
+          className={page === 'settings' ? 'ws-topbar-icon-btn active' : 'ws-topbar-icon-btn'}
+          onClick={() => onNavigate('settings')}
+          title="Settings"
+          aria-label="Settings"
+        >
+          <Icon name="gear" size={16} />
+        </button>
+        {onSignOut && (
+          <button
+            type="button"
+            className="ws-topbar-icon-btn ws-topbar-signout"
+            onClick={onSignOut}
+            title="Sign out"
+            aria-label="Sign out"
+          >
+            <SignOutGlyph />
+          </button>
+        )}
       </div>
     </header>
+    {cmdOpen && (
+      <div className="ws-cmd-backdrop" onClick={() => setCmdOpen(false)} role="presentation">
+        <div
+          className="ws-cmd-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Quick Command Palette"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="ws-cmd-input-row">
+            <Icon name="sparkles" size={16} />
+            <input
+              type="text"
+              autoFocus
+              value={cmdQuery}
+              onChange={(e) => { setCmdQuery(e.target.value); setCmdIndex(0); }}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  setCmdIndex((i) => (cmdItems.length ? (i + 1) % cmdItems.length : 0));
+                } else if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  setCmdIndex((i) => (cmdItems.length ? (i - 1 + cmdItems.length) % cmdItems.length : 0));
+                } else if (e.key === 'Enter' && cmdItems[cmdIndex]) {
+                  e.preventDefault();
+                  cmdItems[cmdIndex].run();
+                  setCmdOpen(false);
+                }
+              }}
+              placeholder="Jump to page, switch theme, or change cursor..."
+            />
+            <kbd>ESC</kbd>
+          </div>
+          <div className="ws-cmd-list">
+            {!cmdItems.length ? (
+              <p className="ws-cmd-empty">No matching commands found.</p>
+            ) : cmdItems.map((item, idx) => (
+              <button
+                key={item.key}
+                type="button"
+                className={idx === cmdIndex ? 'ws-cmd-item active' : 'ws-cmd-item'}
+                onMouseEnter={() => setCmdIndex(idx)}
+                onClick={() => { item.run(); setCmdOpen(false); }}
+              >
+                <Icon name={item.icon} size={15} />
+                <span>{item.label}</span>
+                <small>{item.group}</small>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    )}
+    {!isMobileDevice && (
+      <div className="ws-pc-dock-wrap">
+        {pcMoreOpen && (
+          <>
+            <div
+              className="ws-pc-more-backdrop"
+              onClick={() => setPcMoreOpen(false)}
+              aria-hidden="true"
+            />
+            <div className="ws-pc-more-menu" role="menu" aria-label="More workspace pages">
+              {visibleNavGroups.map((group) => {
+                const items = mobileMoreItems.filter((item) => item.group === group.label);
+                if (!items.length) return null;
+                return <div className="ws-more-group" key={group.label}><span>{group.label}</span>{items.map((item) => (
+                  <button key={item.id} type="button" role="menuitem" className={item.active ? 'ws-pc-more-item active' : 'ws-pc-more-item'} onClick={() => { setPcMoreOpen(false); onNavigate(item.id); }}>
+                    <Icon name={item.icon} size={16} /><span>{item.label}</span>
+                  </button>
+                ))}</div>;
+              })}
+              {mobileMoreItems.filter((item) => !item.group).map((item) => <button key={item.id} type="button" role="menuitem" className={item.active ? 'ws-pc-more-item active' : 'ws-pc-more-item'} onClick={() => { setPcMoreOpen(false); onNavigate(item.id); }}><Icon name={item.icon} size={16} /><span>{item.label}</span></button>)}
+            </div>
+          </>
+        )}
+        <nav className="ws-topnav" aria-label="Workspace navigation">
+          {mobilePrimaryItems.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={item.active ? 'ws-topnav-pill active' : 'ws-topnav-pill'}
+              onClick={() => { setPcMoreOpen(false); onNavigate(item.id); }}
+            >
+              <Icon name={item.icon} size={15} />
+              <span>{item.label}</span>
+            </button>
+          ))}
+          <button
+            type="button"
+            className={pcMoreOpen || mobileMoreActive ? 'ws-topnav-pill ws-topnav-more active' : 'ws-topnav-pill ws-topnav-more'}
+            onClick={() => setPcMoreOpen((open) => !open)}
+            aria-expanded={pcMoreOpen}
+            aria-label="More workspace pages"
+          >
+            <MoreGridGlyph />
+            <span>More</span>
+          </button>
+        </nav>
+      </div>
+    )}
+    {isMobileDevice && (
+      <div className="ws-mobile-dock-wrap">
+        {mobileMoreOpen && (
+          <>
+            <div
+              className="ws-mobile-more-backdrop"
+              onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
+              onClick={(e) => { e.preventDefault(); e.stopPropagation(); setMobileMoreOpen(false); }}
+              aria-hidden="true"
+            />
+            <div
+              className="ws-mobile-more-menu"
+              role="menu"
+              aria-label="More workspace pages"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+            >
+               {visibleNavGroups.map((group) => {
+                 const items = mobileMoreItems.filter((item) => item.group === group.label);
+                 if (!items.length) return null;
+                 return <div className="ws-more-group" key={group.label}><span>{group.label}</span>{items.map((item) => (
+                   <button key={item.id} type="button" role="menuitem" className={item.active ? 'ws-mobile-more-item active' : 'ws-mobile-more-item'} onClick={(e) => { e.stopPropagation(); setMobileMoreOpen(false); onNavigate(item.id); }}>
+                     <Icon name={item.icon} size={17} /><span>{item.label}</span>
+                   </button>
+                 ))}</div>;
+               })}
+               {mobileMoreItems.filter((item) => !item.group).map((item) => <button key={item.id} type="button" role="menuitem" className={item.active ? 'ws-mobile-more-item active' : 'ws-mobile-more-item'} onClick={(e) => { e.stopPropagation(); setMobileMoreOpen(false); onNavigate(item.id); }}><Icon name={item.icon} size={17} /><span>{item.label}</span></button>)}
+            </div>
+          </>
+        )}
+        <nav
+          className="ws-mobile-dock"
+          aria-label="Mobile navigation"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {mobilePrimaryItems.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={item.active ? 'ws-mobile-dock-btn active' : 'ws-mobile-dock-btn'}
+              onClick={(e) => { e.stopPropagation(); setMobileMoreOpen(false); onNavigate(item.id); }}
+              aria-label={item.label}
+              title={item.label}
+            >
+              <Icon name={item.icon} size={20} />
+            </button>
+          ))}
+          <button
+            type="button"
+            className={mobileMoreOpen || mobileMoreActive ? 'ws-mobile-dock-btn ws-mobile-dock-more active' : 'ws-mobile-dock-btn ws-mobile-dock-more'}
+            onClick={(e) => { e.stopPropagation(); setMobileMoreOpen((open) => !open); }}
+            aria-expanded={mobileMoreOpen}
+            aria-label="More navigation options"
+            title="More"
+          >
+            <MoreGridGlyph />
+          </button>
+        </nav>
+      </div>
+    )}
   </>;
 }
 
@@ -136,7 +472,7 @@ function PageFrame({ page, onNavigate, email, onSignOut, eyebrow, title, intro, 
       ? { label: 'Insights & tools', items: [['analytics', 'Analytics'], ['automations', 'Automations']] }
       : null;
   return <div className="ws"><WorkspaceNav page={page} onNavigate={onNavigate} email={email} onSignOut={onSignOut} />
-    <main className="ws-main"><div className="ws-heading"><div><span className="ws-eyebrow">{eyebrow}</span><h1>{title}</h1>{intro && <p>{intro}</p>}</div>{action && <div className="ws-heading-action">{action}</div>}</div>
+    <main className="ws-main" key={page}><div className="ws-heading"><div><span className="ws-eyebrow">{eyebrow}</span><h1>{title}</h1>{intro && <p>{intro}</p>}</div>{action && <div className="ws-heading-action">{action}</div>}</div>
       {sections && <nav className="ws-section-tabs" aria-label={sections.label}>{sections.items.map(([id, label]) => <button key={id} type="button" className={page === id ? 'is-active' : ''} aria-current={page === id ? 'page' : undefined} onClick={() => onNavigate(id)}>{label}</button>)}</nav>}
       {children}</main>
   </div>;
@@ -158,47 +494,20 @@ export function DashboardPage({ session, onNavigate, onCreate, onSignOut }) {
   const posts = useMemo(readPostLog, []);
   const upcoming = (schedules || []).filter((s) => s.status === 'scheduled').slice(0, 4);
   const connectedPlatforms = PLATFORMS.filter((platform) => connections?.some((account) => account.platform === platform.id));
-  return <PageFrame page="home" onNavigate={onNavigate} email={session.user?.email} onSignOut={onSignOut} eyebrow="Publishing overview" title="Overview" intro="See what’s scheduled, check your connected channels, and plan what goes out next.">
-    <section className={`ws-welcome${connections?.length === 0 ? ' is-first-run' : ''}`}>
-      <div>
-        <span className="ws-eyebrow">{connections?.length === 0 ? 'Your workspace is ready' : 'Publishing desk'}</span>
-        <h2>{connections?.length === 0 ? 'Start by connecting a channel.' : 'One post, across your channels'}</h2>
-        <p>{connections?.length === 0
-          ? 'Connect Instagram, Facebook, YouTube or X. Then we’ll guide you through choosing a brand and preparing your first post.'
-          : 'Choose your destinations, prepare a post, then publish now or schedule it.'}</p>
-        <div className="ws-welcome-actions">
-          <MineralSurface className="btn-glow ws-btn-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.3} glowRadius={22}>
-            <button className="ws-primary" onClick={() => connections?.length === 0 ? onNavigate('accounts') : onCreate}>
-              {connections?.length === 0 ? 'Connect an account' : 'Create a post'} <Icon name="arrowRight" size={15} />
-            </button>
-          </MineralSurface>
-          {isAiAccount(session.user?.email) && <MineralSurface className="btn-glow ws-btn-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.3} glowRadius={22}>
-            <button className="ws-secondary ws-team-entry" onClick={() => onNavigate('team-video')}>Send a team video <Icon name="arrowRight" size={15} /></button>
-          </MineralSurface>}
-        </div>
-      </div>
-      <div className="ws-welcome-route" aria-label={`${connectedPlatforms.length} connected publishing channels`}>
-        {connectedPlatforms.length ? connectedPlatforms.map((platform) => <span className="ws-route-stop" key={platform.id} title={platform.name}><BrandIcon id={platform.id} size={18} /><small>{platform.name}</small></span>) : <span className="ws-route-empty">Your connected channels will appear here.</span>}
-      </div>
-    </section>
+  return <PageFrame page="home" onNavigate={onNavigate} email={session.user?.email} onSignOut={onSignOut} eyebrow="Overview" title="Overview" intro="">
+    <BorderGlow className="bg-glow" backgroundColor="#111114" borderRadius={14} glowColor="217 91 60" colors={['#3b82f6', '#60a5fa', '#93c5fd']} fillOpacity={0.12} glowRadius={22}><section className="ws-welcome"><div><span className="ws-eyebrow">Publishing desk</span><h2>One post, across your channels</h2><div className="ws-welcome-actions"><BorderGlow className="btn-glow ws-btn-glow" backgroundColor="#111114" borderRadius={10} glowColor="217 91 60" colors={['#3b82f6', '#60a5fa', '#93c5fd']} fillOpacity={0.3} glowRadius={22}><button className="ws-primary" onClick={onCreate}>Create a post <Icon name="arrowRight" size={15} /></button></BorderGlow>{isAiAccount(session.user?.email) && <BorderGlow className="btn-glow ws-btn-glow" backgroundColor="#111114" borderRadius={10} glowColor="217 91 60" colors={['#3b82f6', '#60a5fa', '#93c5fd']} fillOpacity={0.3} glowRadius={22}><button className="ws-secondary ws-team-entry" onClick={() => onNavigate('team-video')}>Send a team video <Icon name="arrowRight" size={15} /></button></BorderGlow>}</div></div><div className="ws-welcome-route" aria-label={`${connectedPlatforms.length} connected publishing channels`}>{connectedPlatforms.length ? connectedPlatforms.map((platform, index) => <span className="ws-route-stop" key={platform.id} style={{ '--route-order': index }} title={platform.name}><BrandIcon id={platform.id} size={18} /><small>{platform.name}</small></span>) : <span className="ws-route-empty">No channels connected</span>}</div></section></BorderGlow>
     <div className="ws-stat-grid">
-      <MineralSurface className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><article className="ws-stat"><span>Connected accounts</span><OdometerValue value={connections === null ? '—' : connections.length} label="Connected accounts" /><small>{connections?.length ? 'Ready to publish' : 'Connect your first channel'}</small><button onClick={() => onNavigate('accounts')}>Manage accounts <Icon name="arrowRight" size={13} /></button></article></MineralSurface>
-      <MineralSurface className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><article className="ws-stat"><span>Scheduled posts</span><OdometerValue value={schedules === null ? '—' : schedules.filter((s) => s.status === 'scheduled').length} label="Scheduled posts" /><small>Waiting in your calendar</small><button onClick={() => onNavigate('calendar')}>Open calendar <Icon name="arrowRight" size={13} /></button></article></MineralSurface>
-      <MineralSurface className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><article className="ws-stat"><span>Posts in this browser</span><OdometerValue value={posts.length} label="Posts in this browser" /><small>Saved publishing history</small><button onClick={() => onNavigate('analytics')}>View analytics <Icon name="arrowRight" size={13} /></button></article></MineralSurface>
+      <BorderGlow className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><article className="ws-stat"><span>Connected accounts</span><strong>{connections === null ? '—' : connections.length}</strong><small>{connections?.length ? 'Ready to publish' : 'Connect your first channel'}</small><button onClick={() => onNavigate('accounts')}>Manage accounts <Icon name="arrowRight" size={13} /></button></article></BorderGlow>
+      <BorderGlow className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><article className="ws-stat"><span>Scheduled posts</span><strong>{schedules === null ? '—' : schedules.filter((s) => s.status === 'scheduled').length}</strong><small>Waiting in your calendar</small><button onClick={() => onNavigate('calendar')}>Open calendar <Icon name="arrowRight" size={13} /></button></article></BorderGlow>
+      <BorderGlow className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><article className="ws-stat"><span>Posts in this browser</span><strong>{posts.length}</strong><small>Saved publishing history</small><button onClick={() => onNavigate('analytics')}>View analytics <Icon name="arrowRight" size={13} /></button></article></BorderGlow>
     </div>
     <div className="ws-dashboard-grid">
-      <MineralSurface className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><section className="ws-panel"><div className="ws-panel-head"><div><span className="ws-eyebrow">Coming up</span><h2>Next on your calendar</h2></div><button className="ws-text-button" onClick={() => onNavigate('calendar')}>View calendar <Icon name="arrowRight" size={13} /></button></div>
+      <BorderGlow className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><section className="ws-panel"><div className="ws-panel-head"><div><span className="ws-eyebrow">Coming up</span><h2>Next on your calendar</h2></div><button className="ws-text-button" onClick={() => onNavigate('calendar')}>View calendar <Icon name="arrowRight" size={13} /></button></div>
         {upcoming.length ? <div className="ws-upcoming">{upcoming.map((item) => <div className="ws-upcoming-row" key={item.id}><span className="ws-icon"><BrandIcon id={item.platform} size={17} /></span><div><b>{platformName(item.platform)}</b><small>{item.body?.text || item.body?.caption || 'Scheduled post'}</small></div><time>{new Date(item.scheduled_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}<small>{new Date(item.scheduled_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</small></time></div>)}</div> : <div className="ws-empty"><span><Icon name="calendar" size={22} /></span><b>No upcoming posts</b><small>Your next scheduled post will show up here.</small><button onClick={() => onNavigate('calendar')}>Plan a post <Icon name="arrowRight" size={13} /></button></div>}
-      </section></MineralSurface>
+      </section></BorderGlow>
     </div>
     <footer className="ws-footnote">Your publishing details stay in your account. Overview metrics reflect the post history saved in this browser.</footer>
   </PageFrame>;
-}
-
-function OdometerValue({ value, label }) {
-  return <strong className="ws-odometer" aria-label={`${label}: ${value}`}>
-    <span key={String(value)} aria-hidden="true">{value}</span>
-  </strong>;
 }
 
 export function CalendarPage({ session, onNavigate, onCreate, onSignOut }) {
@@ -247,7 +556,7 @@ export function CalendarPage({ session, onNavigate, onCreate, onSignOut }) {
       return;
     }
     const row = rows.find((item) => item.id === id);
-    if (!row || row.status !== 'scheduled' || busy === id) return;
+    if (!row || row.status !== 'scheduled') return;
     const original = new Date(row.scheduled_at);
     const time = `${String(original.getHours()).padStart(2, '0')}:${String(original.getMinutes()).padStart(2, '0')}:00`;
     const next = new Date(`${day}T${time}`);
@@ -261,34 +570,25 @@ export function CalendarPage({ session, onNavigate, onCreate, onSignOut }) {
       setNotice('Scheduled posts can only be moved within the next year.');
       return;
     }
-    const previousRows = rows;
-    const optimisticSchedule = { ...row, scheduled_at: next.toISOString() };
-    setRows((old) => old.map((item) => item.id === id ? optimisticSchedule : item));
     setBusy(id);
-    setNotice('Moving scheduled post…');
     try {
       const data = await moveSchedule(session.access_token, id, next.toISOString());
       setRows((old) => old.map((item) => item.id === id ? data.schedule : item));
       setNotice(`Moved post to ${next.toLocaleString()}.`);
-    } catch (e) {
-      setRows((old) => old.map((item) => item.id === id ? previousRows.find((previous) => previous.id === id) || item : item));
-      setNotice(`${e.message || 'Could not move scheduled post.'} The post was returned to its previous time.`);
-    }
+    } catch (e) { setNotice(e.message || 'Could not move scheduled post.'); }
     finally { setBusy(''); }
   };
-  return <PageFrame page="calendar" onNavigate={onNavigate} email={session.user?.email} onSignOut={onSignOut} eyebrow="Plan ahead" title="Calendar" intro="Plan individual posts or build one campaign with a shared caption and separate media for every account." action={<div className="ws-calendar-heading-actions"><MineralSurface className="btn-glow ws-btn-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.3} glowRadius={22}><button className="ws-secondary" onClick={() => onCreate(selected)}><Icon name="plus" size={15} /> Single post</button></MineralSurface><MineralSurface className="btn-glow ws-btn-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.3} glowRadius={22}><button className="ws-primary" onClick={() => setCampaignOpen((open) => !open)}><Icon name="plus" size={15} /> Multi-account campaign</button></MineralSurface></div>}>
+  return <PageFrame page="calendar" onNavigate={onNavigate} email={session.user?.email} onSignOut={onSignOut} eyebrow="Plan ahead" title="Calendar" intro="Plan individual posts or build one campaign with a shared caption and separate media for every account." action={<div className="ws-calendar-heading-actions"><BorderGlow className="btn-glow ws-btn-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.3} glowRadius={22}><button className="ws-secondary" onClick={() => onCreate(selected)}><Icon name="plus" size={15} /> Single post</button></BorderGlow><BorderGlow className="btn-glow ws-btn-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.3} glowRadius={22}><button className="ws-primary" onClick={() => setCampaignOpen((open) => !open)}><Icon name="plus" size={15} /> Multi-account campaign</button></BorderGlow></div>}>
     {connectionsError && <div className="ws-inline-state" role="status">{connectionsError}</div>}
     {campaignOpen && <CampaignComposer session={session} accounts={connections} day={selected} onClose={() => setCampaignOpen(false)} onSaved={() => setReloadTick((n) => n + 1)} />}
-    <div className="ws-calendar-layout">
-    <MineralSurface className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><section className="ws-panel ws-calendar-panel"><div className="ws-calendar-toolbar"><div><h2>{month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</h2><span className="ws-legend"><i /> Scheduled</span></div><div className="ws-month-actions"><button aria-label="Previous month" onClick={() => changeMonth(-1)}><Icon name="arrowLeft" size={15} /></button><button onClick={() => { const now = new Date(); setMonth(new Date(now.getFullYear(), now.getMonth(), 1)); setSelected(localIso(now)); }}>Today</button><button aria-label="Next month" onClick={() => changeMonth(1)}><Icon name="arrowRight" size={15} /></button></div></div>
+    <BorderGlow className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><section className="ws-panel ws-calendar-panel"><div className="ws-calendar-toolbar"><div><h2>{month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</h2><span className="ws-legend"><i /> Scheduled</span></div><div className="ws-month-actions"><button aria-label="Previous month" onClick={() => changeMonth(-1)}><Icon name="arrowLeft" size={15} /></button><button onClick={() => { const now = new Date(); setMonth(new Date(now.getFullYear(), now.getMonth(), 1)); setSelected(localIso(now)); }}>Today</button><button aria-label="Next month" onClick={() => changeMonth(1)}><Icon name="arrowRight" size={15} /></button></div></div>
       <div className="ws-calendar-grid ws-weekdays">{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => <span key={d}>{d}</span>)}</div>
       <div className="ws-calendar-grid ws-days">{dates.map((date) => { const key = localIso(date); const items = byDate[key] || []; const today = key === localIso(new Date()); return <button key={key} className={`ws-day ${date.getMonth() === month.getMonth() ? '' : 'outside'} ${selected === key ? 'selected' : ''} ${today ? 'today' : ''}`} onClick={() => setSelected(key)} onDragOver={(event) => event.preventDefault()} onDrop={(event) => move(event, key)} title="Drop a scheduled post here to move it to this date"><span className="ws-day-number">{date.getDate()}</span>{items.slice(0, 2).map((item) => <span className={`ws-event ${item.status} ${item.status === 'scheduled' ? 'draggable' : ''}`} key={item.id} draggable={item.status === 'scheduled'} onDragStart={(event) => { event.dataTransfer.setData('text/plain', item.id); event.dataTransfer.effectAllowed = 'move'; }} title={`${platformName(item.platform)} · Drag to another date to reschedule`}><BrandIcon id={item.platform} size={12} /><b>{platformName(item.platform)}</b></span>)}{items.length > 2 && <small className="ws-more">+{items.length - 2} more</small>}</button>; })}</div>
       {loading && <div className="ws-inline-state">Loading schedule…</div>}{notice && <div className="ws-inline-state" role="status">{notice}</div>}
-    </section></MineralSurface>
-    <MineralSurface className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><section className="ws-panel ws-day-panel"><div className="ws-panel-head"><div><span className="ws-eyebrow">Selected day</span><h2>{new Date(`${selected}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</h2></div><MineralSurface className="btn-glow ws-btn-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.3} glowRadius={22}><button className="ws-secondary" onClick={() => onCreate(selected)}><Icon name="plus" size={14} /> Plan for this day</button></MineralSurface></div>
+    </section></BorderGlow>
+    <BorderGlow className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><section className="ws-panel ws-day-panel"><div className="ws-panel-head"><div><span className="ws-eyebrow">Selected day</span><h2>{new Date(`${selected}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</h2></div><BorderGlow className="btn-glow ws-btn-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.3} glowRadius={22}><button className="ws-secondary" onClick={() => onCreate(selected)}><Icon name="plus" size={14} /> Plan for this day</button></BorderGlow></div>
       {!dayRows.length ? <div className="ws-empty compact"><b>{loading ? 'Checking your schedule…' : 'Nothing planned for this day'}</b><small>Choose another date or create a post to get started.</small></div> : <div className="ws-upcoming">{dayRows.map((row) => { const needsApproval = row.body?.approval_status === 'pending'; return <div className="ws-upcoming-row" key={row.id}><span className="ws-icon"><BrandIcon id={row.platform} size={17} /></span><div><b>{platformName(row.platform)} <em className={`ws-status ${needsApproval ? 'approval-needed' : row.status}`}>{needsApproval ? 'Needs approval' : row.status}</em></b><small>{row.body?.text || row.body?.caption || 'Scheduled post'}</small></div><time>{new Date(row.scheduled_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</time>{['scheduled', 'publishing'].includes(row.status) && <button className="ws-cancel" disabled={busy === row.id} onClick={() => cancel(row.id)}>{busy === row.id ? '…' : 'Cancel'}</button>}</div>; })}</div>}
-    </section></MineralSurface>
-    </div>
+    </section></BorderGlow>
     <footer className="ws-footnote">Scheduled posts publish automatically at the selected time. Past, failed, and cancelled items remain available in History.</footer>
   </PageFrame>;
 }
@@ -385,15 +685,8 @@ export function AnalyticsPage({ session, onNavigate, onSignOut }) {
   }, [session.access_token, metricsRefresh]);
   const contentCutoff = contentPeriod === 'all' ? 0 : Date.now() - Number(contentPeriod) * 24 * 60 * 60 * 1000;
   const dateLabel = contentPeriod === 'all' ? 'Latest 25 posts' : `Last ${contentPeriod} days`;
-  return <PageFrame page="analytics" onNavigate={onNavigate} email={session.user?.email} onSignOut={onSignOut} eyebrow="Your results, at a glance" title="Analytics" intro="Search for an account to see analytics available from supported platforms." action={<div className="ws-analytics-actions"><MineralSurface className="btn-glow ws-btn-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.3} glowRadius={22}><button className="ws-secondary" disabled={metricsBusy || contentBusy} onClick={() => setMetricsRefresh((n) => n + 1)}>{metricsBusy || contentBusy ? 'Refreshing…' : 'Refresh'}</button></MineralSurface><MineralSurface className="btn-glow ws-btn-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.3} glowRadius={22}><button className="ws-secondary" onClick={() => onNavigate('history')}>View history <Icon name="arrowRight" size={13} /></button></MineralSurface></div>}>
-    <section className="analytics-scope" aria-live="polite">
-      <span className="analytics-scope-icon"><Icon name="chart" size={19} /></span>
-      <div className="analytics-scope-copy"><b>{selectedAccountChoice ? selectedAccountChoice.name : 'Choose an account to explore performance'}</b>
-        <small>{selectedAccounts.length ? `${selectedAccounts.length} connected ${selectedAccounts.length === 1 ? 'channel' : 'channels'} · ${dateLabel.toLowerCase()}` : `${accountChoices.length} account ${accountChoices.length === 1 ? 'name' : 'names'} available across supported analytics platforms`}</small>
-      </div>
-      <span className="analytics-scope-meta"><i className={metricsBusy ? 'is-loading' : ''} />{metricsBusy ? 'Updating' : metricsUpdatedAt ? `Synced ${new Date(metricsUpdatedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : 'Account insights'}</span>
-    </section>
-    <MineralSurface className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><section className="ws-panel ws-account-picker">
+  return <PageFrame page="analytics" onNavigate={onNavigate} email={session.user?.email} onSignOut={onSignOut} eyebrow="Your results, at a glance" title="Analytics" intro="Search for an account to see analytics available from supported platforms." action={<div className="ws-analytics-actions"><BorderGlow className="btn-glow ws-btn-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.3} glowRadius={22}><button className="ws-secondary" disabled={metricsBusy || contentBusy} onClick={() => setMetricsRefresh((n) => n + 1)}>{metricsBusy || contentBusy ? 'Refreshing…' : 'Refresh'}</button></BorderGlow><BorderGlow className="btn-glow ws-btn-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.3} glowRadius={22}><button className="ws-secondary" onClick={() => onNavigate('history')}>View history <Icon name="arrowRight" size={13} /></button></BorderGlow></div>}>
+    <BorderGlow className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><section className="ws-panel ws-account-picker">
       <div className="ws-account-field">
         <label htmlFor="analytics-account-search">Search account name</label>
         <input id="analytics-account-search" type="search" value={accountSearch} onChange={(event) => setAccountSearch(event.target.value)} placeholder="Type an account name…" />
@@ -408,8 +701,8 @@ export function AnalyticsPage({ session, onNavigate, onSignOut }) {
       {!metricsBusy && !accountMetrics.length && <p>No account analytics are available yet. <button type="button" onClick={() => onNavigate('accounts')}>Manage connected accounts <Icon name="arrowRight" size={12} /></button></p>}
       {!metricsBusy && metricsError && !accountMetrics.length && <p className="ws-account-picker-error" role="alert">{metricsError} <button type="button" onClick={() => setMetricsRefresh((n) => n + 1)}>Try again</button></p>}
       {!metricsBusy && accountMetrics.length > 0 && !filteredAccountChoices.length && <p className="ws-account-picker-error" role="status">No account names match “{accountSearch}”.</p>}
-    </section></MineralSurface>
-    {!selectedAccounts.length ? <MineralSurface className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><section className="ws-panel ws-account-prompt"><span className="ws-insight-mark"><Icon name="chart" /></span><div><b>{metricsError && !accountMetrics.length ? 'Could not load account analytics' : 'Search and select an account name'}</b><p>{metricsError && !accountMetrics.length ? 'Refresh to try again. Your analytics will appear here after connected accounts load.' : 'Available platform analytics for that account will appear here.'}</p></div></section></MineralSurface> : <>
+    </section></BorderGlow>
+    {!selectedAccounts.length ? <BorderGlow className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><section className="ws-panel ws-account-prompt"><span className="ws-insight-mark"><Icon name="chart" /></span><div><b>{metricsError && !accountMetrics.length ? 'Could not load account analytics' : 'Search and select an account name'}</b><p>{metricsError && !accountMetrics.length ? 'Refresh to try again. Your analytics will appear here after connected accounts load.' : 'Available platform analytics for that account will appear here.'}</p></div></section></BorderGlow> : <>
       <div className="ws-content-period ws-content-period-global" aria-label="Choose analytics period">{[['7', '7 days'], ['30', '30 days'], ['all', 'Latest 25']].map(([value, label]) => <button type="button" key={value} className={contentPeriod === value ? 'active' : ''} aria-pressed={contentPeriod === value} onClick={() => setContentPeriod(value)}>{label}</button>)}</div>
       {contentBusy && <div className="ws-inline-state" role="status">Loading post interactions…</div>}
       <div className="ws-platform-analytics-grid">{selectedAccounts.map((account) => {
@@ -433,7 +726,7 @@ export function AnalyticsPage({ session, onNavigate, onSignOut }) {
           return { day, count: refs.filter((post) => Number(post.at) >= day.getTime() && Number(post.at) < nextDay.getTime()).length };
         });
         const maxDailyPosts = Math.max(1, ...dailyPosts.map((item) => item.count));
-        return <MineralSurface key={account.id} className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><section className="ws-panel ws-platform-analytics" >
+        return <BorderGlow key={account.id} className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><section className="ws-panel ws-platform-analytics" >
           <div className="ws-platform-analytics-heading"><span className="ws-icon"><BrandIcon id={account.platform} size={18} /></span><div><span className="ws-eyebrow">{platformName(account.platform)}</span><h2>{account.name}</h2></div><span className="ws-live-status"><i className={metricsBusy ? 'is-refreshing' : ''} />{metricsBusy ? 'Refreshing' : metricsUpdatedAt ? `Updated ${new Date(metricsUpdatedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : 'Live totals'}</span></div>
           {account.error ? <div className="ws-metric-error ws-selected-account-error"><b>{metricIssue(account).title}</b><p>{metricIssue(account).message}</p><button type="button" onClick={() => onNavigate('accounts')}>Review connection <Icon name="arrowRight" size={12} /></button><details><summary>Technical details</summary><small>{account.error}</small></details></div>
             : accountMetricValues.length ? <div className="ws-metric-values ws-selected-account-values">{accountMetricValues.map(([key, value]) => <span key={key}><b>{Number(value).toLocaleString()}</b><small>{({ followers: 'Followers', following: 'Following', subscribers: 'Subscribers', views: 'Lifetime views', posts: account.platform === 'youtube' ? 'Videos' : 'Posts' })[key] || key}</small></span>)}</div>
@@ -453,10 +746,221 @@ export function AnalyticsPage({ session, onNavigate, onSignOut }) {
                 </article>)}</div>}
           <div className="ws-platform-section-heading"><div><span className="ws-eyebrow">Publishing cadence</span><h3>Posts over the last 7 days</h3></div></div>
           <div className="ws-chart" role="img" aria-label={`${platformName(account.platform)} published posts per day for the last seven days`}>{dailyPosts.map((item) => <div className="ws-chart-day" key={item.day.toISOString()}><div className="ws-chart-track"><i style={{ height: `${Math.max(item.count ? 10 : 3, item.count / maxDailyPosts * 100)}%` }} title={`${item.count} posts`} /></div><b>{item.count}</b><small>{item.day.toLocaleDateString(undefined, { weekday: 'short' })}</small></div>)}</div>
-        </section></MineralSurface>;
+        </section></BorderGlow>;
       })}</div>
-      <MineralSurface className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><section className="ws-panel ws-insight"><span className="ws-insight-mark"><Icon name="sparkles" /></span><div><b>Analytics for {selectedAccounts[0]?.name}</b><p>Each platform is reported separately. Interaction totals use platform APIs where available; publishing cadence uses this browser’s saved History.</p></div><button className="ws-text-button" onClick={() => onNavigate('history')}>Open history <Icon name="arrowRight" size={13} /></button></section></MineralSurface>
+      <BorderGlow className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><section className="ws-panel ws-insight"><span className="ws-insight-mark"><Icon name="sparkles" /></span><div><b>Analytics for {selectedAccounts[0]?.name}</b><p>Each platform is reported separately. Interaction totals use platform APIs where available; publishing cadence uses this browser’s saved History.</p></div><button className="ws-text-button" onClick={() => onNavigate('history')}>Open history <Icon name="arrowRight" size={13} /></button></section></BorderGlow>
       <footer className="ws-footnote">Account totals come from connected platform APIs when the account and granted permissions support them. Publishing cadence comes from this browser's saved post history.</footer>
     </>}
   </PageFrame>;
+}
+
+export function SettingsPage({ session, onNavigate, onSignOut }) {
+  const email = session?.user?.email || '';
+  const isTeam = isAiAccount(email);
+  const { isMobile } = useDevice();
+  const showCursorSettings = !isMobile
+    && (typeof window === 'undefined' || typeof window.matchMedia !== 'function' || window.matchMedia('(pointer: fine)').matches);
+  const [tab, setTab] = useState('appearance');
+  const [mood, setMood] = useState(() => {
+    try {
+      const saved = localStorage.getItem('driftpost-console-mood');
+      if (saved && MOOD_THEMES.some((m) => m.id === saved)) return saved;
+      return localStorage.getItem('driftpost-console-theme') === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+  const [cursorStyle, setCursorStyleState] = useState(() => getCursorStyle());
+  const [sfxOn, setSfxOn] = useState(() => isSfxEnabled());
+  const [reducedMotion, setReducedMotion] = useState(() => {
+    try { return localStorage.getItem('driftpost-reduced-motion') === 'true'; }
+    catch { return false; }
+  });
+
+  const selectMood = (id, event = null) => {
+    const origin = event ? { clientX: event.clientX, clientY: event.clientY } : { clientX: window.innerWidth / 2, clientY: window.innerHeight / 2 };
+    applyMoodSelection(id, origin, () => setMood(id));
+  };
+
+  const selectCursor = (id, event = null) => {
+    const origin = event ? { clientX: event.clientX, clientY: event.clientY } : null;
+    setCursorStyleState(setCursorStyle(id, origin));
+  };
+
+  useEffect(() => {
+    document.documentElement.dataset.motion = reducedMotion ? 'reduced' : 'full';
+    try { localStorage.setItem('driftpost-reduced-motion', reducedMotion ? 'true' : 'false'); } catch {}
+  }, [reducedMotion]);
+
+  return (
+    <PageFrame
+      page="settings"
+      onNavigate={onNavigate}
+      email={email}
+      onSignOut={onSignOut}
+      eyebrow="Preferences"
+      title="Settings"
+      intro={showCursorSettings
+        ? 'Customize your workspace appearance, cursor, feedback, and account.'
+        : 'Customize your workspace appearance, feedback, and account.'}
+    >
+      <div className="ws-settings-page">
+        <div className="ws-settings-tabs" role="tablist" aria-label="Settings categories">
+          {[
+            { id: 'appearance', label: showCursorSettings ? 'Appearance & Cursor' : 'Appearance', icon: 'sparkles' },
+            { id: 'experience', label: 'Sound & Motion', icon: 'volumeOn' },
+            { id: 'account', label: 'Account', icon: 'users' },
+          ].map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === item.id}
+              className={tab === item.id ? 'ws-settings-tab active' : 'ws-settings-tab'}
+              onClick={() => setTab(item.id)}
+            >
+              <Icon name={item.icon} size={15} />
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </div>
+
+        {tab === 'appearance' && (
+          <>
+            <section className="ws-panel ws-settings-section">
+              <div className="ws-settings-section-head">
+                <div>
+                  <span className="ws-eyebrow">Theme Studio</span>
+                  <h2>Color Themes & Moods</h2>
+                </div>
+                <span className="ws-settings-pill">{MOOD_THEMES.find((m) => m.id === mood)?.label || 'Midnight'}</span>
+              </div>
+              <div className="ws-mood-studio-grid" role="radiogroup" aria-label="Color theme mood">
+                {MOOD_THEMES.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={mood === item.id}
+                    className={mood === item.id ? 'ws-mood-card active' : 'ws-mood-card'}
+                    onClick={(e) => selectMood(item.id, e)}
+                  >
+                    <span className="ws-mood-swatches" aria-hidden="true">
+                      <i style={{ background: item.bg }} />
+                      <i style={{ background: item.panel }} />
+                      <i style={{ background: item.color }} />
+                    </span>
+                    <span className="ws-mood-card-copy">
+                      <b>{item.label}</b>
+                      <small>{item.note}</small>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            {showCursorSettings && (
+              <section className="ws-panel ws-settings-section">
+                <div className="ws-settings-section-head">
+                  <div>
+                    <span className="ws-eyebrow">Pointer Studio</span>
+                    <h2>Cursor Varieties</h2>
+                  </div>
+                  <span className="ws-settings-pill">{CURSOR_STYLES.find((c) => c.id === cursorStyle)?.label || 'Precision Vector'}</span>
+                </div>
+                <div className="ws-cursor-grid" role="radiogroup" aria-label="Cursor style">
+                  {CURSOR_STYLES.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={cursorStyle === item.id}
+                      className={cursorStyle === item.id ? 'ws-cursor-card active' : 'ws-cursor-card'}
+                      onClick={(e) => selectCursor(item.id, e)}
+                    >
+                      <span className="ws-cursor-preview" aria-hidden="true"><img alt="" src={`data:image/svg+xml,${encodeURIComponent(item.svg.replaceAll('__ACCENT__', '#7dd3fc'))}`} /></span>
+                      <span className="ws-mood-card-copy">
+                        <b>{item.label}</b>
+                        <small>{item.note}</small>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+          </>
+        )}
+
+        {tab === 'experience' && (
+          <section className="ws-panel ws-settings-section">
+            <span className="ws-eyebrow">Experience</span>
+            <h2>Sound & Motion</h2>
+            <div className="ws-settings-list">
+              <div className="ws-settings-row">
+                <div>
+                  <b>Interface Sound (SFX)</b>
+                  <small>Crisp tactile audio feedback on taps and actions</small>
+                </div>
+                <button
+                  type="button"
+                  className={sfxOn ? 'ws-settings-toggle on' : 'ws-settings-toggle'}
+                  onClick={() => {
+                    const next = !sfxOn;
+                    setSfxOn(next);
+                    setSfxEnabled(next);
+                  }}
+                  aria-pressed={sfxOn}
+                >
+                  <span>{sfxOn ? 'On' : 'Off'}</span>
+                </button>
+              </div>
+              <div className="ws-settings-row">
+                <div>
+                  <b>Reduce Motion</b>
+                  <small>Minimize spring animations and page transitions</small>
+                </div>
+                <button
+                  type="button"
+                  className={reducedMotion ? 'ws-settings-toggle on' : 'ws-settings-toggle'}
+                  onClick={() => setReducedMotion((v) => !v)}
+                  aria-pressed={reducedMotion}
+                >
+                  <span>{reducedMotion ? 'On' : 'Off'}</span>
+                </button>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {tab === 'account' && (
+          <section className="ws-panel ws-settings-section">
+            <span className="ws-eyebrow">Identity</span>
+            <h2>Account & Shortcuts</h2>
+            <div className="ws-settings-list">
+              <div className="ws-settings-row">
+                <div>
+                  <b>Signed in as</b>
+                  <small>{email || 'Workspace account'}</small>
+                </div>
+                <span className="ws-settings-pill">{isTeam ? 'Team Studio' : 'Personal'}</span>
+              </div>
+              <div className="ws-settings-foot">
+                <button type="button" className="ws-secondary" onClick={() => onNavigate('accounts')}>
+                  Connected accounts
+                </button>
+                <button type="button" className="ws-secondary" onClick={() => onNavigate('history')}>
+                  Publishing history
+                </button>
+                {onSignOut && (
+                  <button type="button" className="ws-secondary ws-settings-signout" onClick={onSignOut}>
+                    Sign out
+                  </button>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
+      </div>
+    </PageFrame>
+  );
 }
