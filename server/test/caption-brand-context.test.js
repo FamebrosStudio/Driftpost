@@ -10,11 +10,9 @@ test('team workflow captions use the exact Feed It brand ID and label', () => {
     teamBrandLabel: 'Custom Fed Brand',
   }), { brand: 'Custom Fed Brand', brandId: 'custom_fed_brand' });
 });
-
 test('ordinary common-brand captions keep the account label without treating it as a profile ID', () => {
   assert.deepEqual(captionBrandContext(
     { teamWorkflow: false, type: 'common_brand' },
     { key: 'instagram:account-1', label: 'Connected Business' },
   ), { brand: 'Connected Business', brandId: '' });
 });
-

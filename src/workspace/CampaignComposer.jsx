@@ -1,4 +1,4 @@
-import BorderGlow from '../components/reactbits/BorderGlow.jsx';
+import MineralSurface from '../components/ui/MineralSurface.jsx';
 import React, { useEffect, useMemo, useState } from 'react';
 import { api, submitCampaign } from '../lib.js';
 
@@ -120,11 +120,13 @@ export default function CampaignComposer({ session, accounts, day, onClose, onSa
   };
   const locked = busy || !!campaignId || submitted;
 
-  return <BorderGlow className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><section className="ws-panel ws-campaign" aria-labelledby="campaign-title">
-    <div className="ws-panel-head"><div><span className="ws-eyebrow">One caption, account-specific media</span><h2 id="campaign-title">Create a campaign</h2></div><BorderGlow className="btn-glow ws-btn-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.3} glowRadius={22}><button type="button" className="ws-secondary" onClick={onClose}>Close</button></BorderGlow></div>
+  return <MineralSurface className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><section className="ws-panel ws-campaign" aria-labelledby="campaign-title">
+    <div className="ws-panel-head"><div><span className="ws-eyebrow">One caption, account-specific media</span><h2 id="campaign-title">Create a campaign</h2></div><MineralSurface className="btn-glow ws-btn-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.3} glowRadius={22}><button type="button" className="ws-secondary" onClick={onClose}>Close</button></MineralSurface></div>
     <p className="ws-campaign-intro">Select any connected accounts, drop each account’s own design or video onto its card, write one shared caption, then publish now or schedule them together.</p>
-    {!accounts.length ? <div className="ws-inline-state">No connected accounts found. Connect a social account first.</div> : <>
-      <div className="ws-campaign-account-head"><h3>Connected accounts</h3><span>{selected.length} selected</span></div>
+     {!accounts.length ? <div className="ws-inline-state">No connected accounts found. Connect a social account first.</div> : <>
+       <div className="ws-campaign-layout">
+       <div className="ws-campaign-targets">
+       <div className="ws-campaign-account-head"><h3>Connected accounts</h3><span>{selected.length} selected</span></div>
       <div className="ws-campaign-accounts" role="group" aria-label="Connected accounts">
         {accounts.map((account) => <label key={account.id} className={`ws-campaign-account ${selectedIds.includes(account.id) ? 'selected' : ''}`}>
           <input type="checkbox" checked={selectedIds.includes(account.id)} onChange={() => toggle(account.id)} />
@@ -138,14 +140,18 @@ export default function CampaignComposer({ session, accounts, day, onClose, onSa
           <input aria-label={`Choose media for ${account.account_name || account.name || platformLabel(account.platform)}`} type="file" accept="image/*,video/*" multiple={account.platform !== 'youtube'} onChange={(event) => setFiles(account, event.target.files)} />
         </label>)}
       </div>}
+       </div>
+       <div className="ws-campaign-copy">
       {selected.some((account) => account.platform === 'youtube') && <label className="ws-campaign-field"><span>YouTube title</span><input maxLength={100} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Shared video title" /></label>}
       <label className="ws-campaign-field"><span>Campaign name <small>Optional, for your team</small></span><input maxLength={120} value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Diwali 2026" /></label>
       <label className="ws-campaign-field"><span>Shared caption</span><textarea rows={5} value={caption} onChange={(event) => setCaption(event.target.value)} placeholder="This caption will be used for every selected account." /></label>
       <label className="ws-campaign-field"><span>Schedule date and time <small>Shown in your local time</small></span><input type="datetime-local" min={minDateTime} value={scheduledAt} onChange={(event) => setScheduledAt(event.target.value)} /></label>
+       </div>
+       </div>
       {notice && <p className="ws-inline-state" role="status">{notice}</p>}
       {error && <p className="ws-inline-state ws-campaign-error" role="alert">{error}</p>}
       {jobs.length > 0 && <div className="ws-campaign-progress" aria-live="polite">{jobs.map((post) => <div key={post.id}><b>{platformLabel(post.platform)}</b><span>{post.status}{post.error ? `: ${post.error}` : post.result_url ? ': published' : ''}</span></div>)}</div>}
-      <div className="ws-campaign-actions"><BorderGlow className="btn-glow ws-btn-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.3} glowRadius={22}><button className="ws-secondary" type="button" disabled={locked || !selected.length} onClick={() => submit('')}>{busy && !campaignId ? 'Starting…' : 'Post now'}</button></BorderGlow><BorderGlow className="btn-glow ws-btn-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.3} glowRadius={22}><button className="ws-primary" type="button" disabled={locked || !selected.length || !scheduledAt} onClick={() => submit(scheduledAt)}>Schedule campaign</button></BorderGlow></div>
+      <div className="ws-campaign-actions"><MineralSurface className="btn-glow ws-btn-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.3} glowRadius={22}><button className="ws-secondary" type="button" disabled={locked || !selected.length} onClick={() => submit('')}>{busy && !campaignId ? 'Starting…' : 'Post now'}</button></MineralSurface><MineralSurface className="btn-glow ws-btn-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.3} glowRadius={22}><button className="ws-primary" type="button" disabled={locked || !selected.length || !scheduledAt} onClick={() => submit(scheduledAt)}>Schedule campaign</button></MineralSurface></div>
     </>}
-  </section></BorderGlow>;
+  </section></MineralSurface>;
 }

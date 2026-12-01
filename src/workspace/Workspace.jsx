@@ -12,9 +12,11 @@ import { CURSOR_STYLES, getCursorStyle, setCursorStyle } from '../utils/interact
 import './workspace.css';
 import '../ios-polish.css';
 
-const NAV = [
-  ['home', 'Overview', 'home'], ['create', 'Create post', 'plus'], ['calendar', 'Calendar', 'calendar'],
-  ['analytics', 'Analytics', 'chart'], ['automations', 'Automations', 'bolt'], ['history', 'Publishing history', 'clock'], ['accounts', 'Connected accounts', 'users'],
+const NAV_GROUPS = [
+  { label: 'Publishing desk', items: [['home', 'Overview', 'home'], ['create', 'Compose', 'plus'], ['calendar', 'Calendar', 'calendar'], ['history', 'History', 'clock']] },
+  { label: 'Insights & tools', items: [['analytics', 'Analytics', 'chart'], ['automations', 'Automations', 'bolt']] },
+  { label: 'Workspace', items: [['accounts', 'Accounts', 'users']] },
+  { label: 'Studio', gated: true, items: [['team-video', 'Team video', 'video'], ['team-video-review', 'Video review', 'review'], ['feed-it', 'Feed It', 'feed']] },
 ];
 const platformName = (id) => PLATFORMS.find((p) => p.id === id)?.name || id;
 // Normalize display names and @handles so "@brandstudio" and "Brand Studio"
@@ -207,18 +209,11 @@ export function WorkspaceNav({ page, onNavigate, email, onSignOut }) {
   }, [mood]);
   const navPage = page === 'connect' ? 'accounts' : page;
   const isTeam = isAiAccount(email);
+  const visibleNavGroups = NAV_GROUPS.filter((group) => !group.gated || isTeam);
   const topNavItems = [
-    ...NAV.map(([id, label, icon]) => ({
-      id,
-      label: id === 'create' ? 'Compose' : id === 'history' ? 'History' : id === 'accounts' ? 'Accounts' : label,
-      icon,
-      active: navPage === id,
-    })),
-    ...(isTeam ? [
-      { id: 'team-video', label: 'Team Video', icon: 'video', active: page === 'team-video' },
-      { id: 'team-video-review', label: 'Review', icon: 'review', active: page === 'team-video-review' },
-      { id: 'feed-it', label: 'Feed It', icon: 'feed', active: page === 'feed-it' },
-    ] : []),
+    ...visibleNavGroups.flatMap((group) => group.items.map(([id, label, icon]) => ({
+      id, label, icon, group: group.label, active: navPage === id || page === id,
+    }))),
     { id: 'settings', label: 'Settings', icon: 'gear', active: page === 'settings' },
   ];
   const mobilePrimaryIds = isTeam ? ['home', 'create', 'calendar', 'team-video'] : ['home', 'create', 'calendar', 'accounts'];
@@ -368,18 +363,16 @@ export function WorkspaceNav({ page, onNavigate, email, onSignOut }) {
               aria-hidden="true"
             />
             <div className="ws-pc-more-menu" role="menu" aria-label="More workspace pages">
-              {mobileMoreItems.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="menuitem"
-                  className={item.active ? 'ws-pc-more-item active' : 'ws-pc-more-item'}
-                  onClick={() => { setPcMoreOpen(false); onNavigate(item.id); }}
-                >
-                  <Icon name={item.icon} size={16} />
-                  <span>{item.label}</span>
-                </button>
-              ))}
+              {visibleNavGroups.map((group) => {
+                const items = mobileMoreItems.filter((item) => item.group === group.label);
+                if (!items.length) return null;
+                return <div className="ws-more-group" key={group.label}><span>{group.label}</span>{items.map((item) => (
+                  <button key={item.id} type="button" role="menuitem" className={item.active ? 'ws-pc-more-item active' : 'ws-pc-more-item'} onClick={() => { setPcMoreOpen(false); onNavigate(item.id); }}>
+                    <Icon name={item.icon} size={16} /><span>{item.label}</span>
+                  </button>
+                ))}</div>;
+              })}
+              {mobileMoreItems.filter((item) => !item.group).map((item) => <button key={item.id} type="button" role="menuitem" className={item.active ? 'ws-pc-more-item active' : 'ws-pc-more-item'} onClick={() => { setPcMoreOpen(false); onNavigate(item.id); }}><Icon name={item.icon} size={16} /><span>{item.label}</span></button>)}
             </div>
           </>
         )}
@@ -425,18 +418,16 @@ export function WorkspaceNav({ page, onNavigate, email, onSignOut }) {
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => e.stopPropagation()}
             >
-              {mobileMoreItems.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="menuitem"
-                  className={item.active ? 'ws-mobile-more-item active' : 'ws-mobile-more-item'}
-                  onClick={(e) => { e.stopPropagation(); setMobileMoreOpen(false); onNavigate(item.id); }}
-                >
-                  <Icon name={item.icon} size={17} />
-                  <span>{item.label}</span>
-                </button>
-              ))}
+               {visibleNavGroups.map((group) => {
+                 const items = mobileMoreItems.filter((item) => item.group === group.label);
+                 if (!items.length) return null;
+                 return <div className="ws-more-group" key={group.label}><span>{group.label}</span>{items.map((item) => (
+                   <button key={item.id} type="button" role="menuitem" className={item.active ? 'ws-mobile-more-item active' : 'ws-mobile-more-item'} onClick={(e) => { e.stopPropagation(); setMobileMoreOpen(false); onNavigate(item.id); }}>
+                     <Icon name={item.icon} size={17} /><span>{item.label}</span>
+                   </button>
+                 ))}</div>;
+               })}
+               {mobileMoreItems.filter((item) => !item.group).map((item) => <button key={item.id} type="button" role="menuitem" className={item.active ? 'ws-mobile-more-item active' : 'ws-mobile-more-item'} onClick={(e) => { e.stopPropagation(); setMobileMoreOpen(false); onNavigate(item.id); }}><Icon name={item.icon} size={17} /><span>{item.label}</span></button>)}
             </div>
           </>
         )}
@@ -475,8 +466,15 @@ export function WorkspaceNav({ page, onNavigate, email, onSignOut }) {
 }
 
 function PageFrame({ page, onNavigate, email, onSignOut, eyebrow, title, intro, children, action }) {
+  const sections = page === 'home' || page === 'calendar' || page === 'history'
+    ? { label: 'Publishing desk', items: [['home', 'Overview'], ['calendar', 'Calendar'], ['history', 'History']] }
+    : page === 'analytics' || page === 'automations'
+      ? { label: 'Insights & tools', items: [['analytics', 'Analytics'], ['automations', 'Automations']] }
+      : null;
   return <div className="ws"><WorkspaceNav page={page} onNavigate={onNavigate} email={email} onSignOut={onSignOut} />
-    <main className="ws-main" key={page}><div className="ws-heading"><div><span className="ws-eyebrow">{eyebrow}</span><h1>{title}</h1>{intro && <p>{intro}</p>}</div>{action && <div className="ws-heading-action">{action}</div>}</div>{children}</main>
+    <main className="ws-main" key={page}><div className="ws-heading"><div><span className="ws-eyebrow">{eyebrow}</span><h1>{title}</h1>{intro && <p>{intro}</p>}</div>{action && <div className="ws-heading-action">{action}</div>}</div>
+      {sections && <nav className="ws-section-tabs" aria-label={sections.label}>{sections.items.map(([id, label]) => <button key={id} type="button" className={page === id ? 'is-active' : ''} aria-current={page === id ? 'page' : undefined} onClick={() => onNavigate(id)}>{label}</button>)}</nav>}
+      {children}</main>
   </div>;
 }
 
@@ -880,7 +878,7 @@ export function SettingsPage({ session, onNavigate, onSignOut }) {
                       className={cursorStyle === item.id ? 'ws-cursor-card active' : 'ws-cursor-card'}
                       onClick={(e) => selectCursor(item.id, e)}
                     >
-                      <span className="ws-cursor-preview" aria-hidden="true" dangerouslySetInnerHTML={{ __html: item.svg.replaceAll('__ACCENT__', 'var(--go, #7dd3fc)') }} />
+                      <span className="ws-cursor-preview" aria-hidden="true"><img alt="" src={`data:image/svg+xml,${encodeURIComponent(item.svg.replaceAll('__ACCENT__', '#7dd3fc'))}`} /></span>
                       <span className="ws-mood-card-copy">
                         <b>{item.label}</b>
                         <small>{item.note}</small>

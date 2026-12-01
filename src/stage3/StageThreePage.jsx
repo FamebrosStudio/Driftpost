@@ -1,5 +1,6 @@
-import BorderGlow from '../components/reactbits/BorderGlow.jsx';
+import MineralSurface from '../components/ui/MineralSurface.jsx';
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import BrandIcon from '../brand.jsx';
 import { api, apiUrl, friendlyErrorMessage, groupBrands, PLATFORMS, resetPostState, schedulePost, fetchWithAuth } from '../lib.js';
 import { readVault, updateVault, vaultFiles } from '../stage2/mediaVault.js';
 import { requestCaptions, mapResponse, approveCaption } from '../stage2/ai.js';
@@ -1303,20 +1304,27 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
           <p>Review your platform content before publishing.</p>
         </header>
         <ProgressSteps current={3} onStep={onStep} />
+        {!success && <section className="s3-review-summary" aria-live="polite">
+          <span className={`s3-review-indicator${allReviewed ? ' is-ready' : ''}`} aria-hidden="true">{allReviewed ? '✓' : `${reviewedCount}/${effective.length}`}</span>
+          <div><b>{allReviewed ? 'Review complete' : 'Review before publishing'}</b>
+            <small>{allReviewed ? 'Your destinations are ready to publish or schedule.' : `${Math.max(0, effective.length - reviewedCount)} destination${effective.length - reviewedCount === 1 ? '' : 's'} left to check.`}</small>
+          </div>
+          <span className="s3-review-destinations">{effective.map((pid) => <BrandIcon key={pid} id={pid} size={16} />)}</span>
+        </section>}
         {isTeamWorkflow && teamWarning && <p className="team-analysis-warning" role="status">{teamWarning} Driftpost will continue with available video frames and without an optional custom cover where needed.</p>}
         {isTeamWorkflow && teamTranscript && <details className="team-transcript"><summary>Review detected transcript{teamTranscript.length >= 5000 ? ' · first 5,000 characters' : ''}</summary><p>{teamTranscript}</p></details>}
         {connsError && !connections.length && (
-          <BorderGlow className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><div className="s3-work">
+          <MineralSurface className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><div className="s3-work">
             <p className="s3-err" style={{ margin: 0 }}>{connsError} Nothing can post until accounts load.</p>
             <div className="s3-acts"><button type="button" onClick={() => setConnsTick((t) => t + 1)}>Retry loading accounts</button></div>
-          </div></BorderGlow>
+          </div></MineralSurface>
         )}
 
         {!platforms.length ? (
-          <BorderGlow className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><div className="s3-work">
+          <MineralSurface className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><div className="s3-work">
             <p className="s3-err" style={{ margin: 0 }}>No platforms from Stage 1 — go back and finish the earlier stages first.</p>
             <div className="s3-acts"><button type="button" onClick={onBack}>← Back to Stage 2</button></div>
-          </div></BorderGlow>
+          </div></MineralSurface>
         ) : success ? (
           <div className="s3-done">
             <h2>Posted everywhere ✓</h2>

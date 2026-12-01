@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api, groupBrands, matchesSearchText, PLATFORMS } from '../lib.js';
 import BrandIcon from '../brand.jsx';
-import BorderGlow from '../components/reactbits/BorderGlow.jsx';
+import MineralSurface from '../components/ui/MineralSurface.jsx';
 import './connect.css';
 
 const HINTS = {
@@ -110,10 +110,17 @@ export default function ConnectPage({ session, onContinue, onHistory, onSignOut,
         </div>}
 
         <header className="cn-head">
-          <span className="cn-badge">Before you start</span>
+          <span className="cn-badge">01 / Connect channels</span>
           <h1>Connect your accounts</h1>
-          <p>Link the social accounts you post from. You choose how to organise them in the next step.</p>
+          <p>Bring your publishing accounts into one secure workspace. Pick exactly which destinations receive each post.</p>
         </header>
+
+        <section className="cn-connect-overview" aria-live="polite">
+          <span className="cn-connect-count">{total.toString().padStart(2, '0')}</span>
+          <div><b>{total ? `${total} connected account${total === 1 ? '' : 's'}` : 'Your workspace starts here'}</b>
+            <small>{total ? 'You can add or remove accounts any time.' : 'Connect at least one channel to continue to account setup.'}</small></div>
+          <span className="cn-connect-next">Next · Organize <span aria-hidden="true">→</span></span>
+        </section>
 
         <div className="cn-strip" aria-label="Your journey">
           <span className="cn-step now"><b>1</b> Accounts</span>
@@ -130,7 +137,9 @@ export default function ConnectPage({ session, onContinue, onHistory, onSignOut,
           </div>
         )}
         {loading ? (
-          <div className="cn-empty" style={{ marginTop: 22 }}>Loading your accounts…</div>
+          <div className="cn-loading-grid" role="status" aria-label="Loading connected accounts">
+            {PLATFORMS.map((platform) => <div className="cn-loading-card" key={platform.id}><i /><b /><span /><span /></div>)}
+          </div>
         ) : (
           <>
             <div className="cn-summary">
@@ -151,7 +160,7 @@ export default function ConnectPage({ session, onContinue, onHistory, onSignOut,
                 const searchingAccounts = !!String(accountSearch[p.id] || '').trim();
                 const isOpen = Boolean(openPlatforms[p.id] || searchingAccounts);
                 return (
-                  <BorderGlow key={p.id} className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><div className={list.length ? 'cn-card linked' : 'cn-card'}>
+                  <MineralSurface key={p.id} className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><div className={list.length ? 'cn-card linked' : 'cn-card'}>
                     <div className="cn-card-head">
                       <span className="cn-ic"><BrandIcon id={p.id} size={18} /></span>
                       <span>
@@ -219,7 +228,7 @@ export default function ConnectPage({ session, onContinue, onHistory, onSignOut,
                     >
                       {busy === p.id ? 'Opening…' : list.length ? `Connect another ${p.name} account` : `Connect ${p.name}`}
                     </button>
-                  </div></BorderGlow>
+                  </div></MineralSurface>
                 );
               })}
             </div>

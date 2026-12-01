@@ -4,25 +4,24 @@ import React from 'react';
 // Expands with its tool UI only when selected; otherwise just the card.
 export default function SetupCard({ id, selected, onSelect, icon, title, summary, children }) {
   return (
-    <div
-      role="radio"
-      aria-checked={!!selected}
-      tabIndex={0}
-      onClick={() => onSelect(id)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(id); }
-      }}
-      className={selected ? 'setup-card sel' : 'setup-card'}
-    >
-      <span className="setup-check" aria-hidden="true">✓</span>
-      <span className="setup-icon" aria-hidden="true">{icon}</span>
-      <h2>{title}</h2>
-      <p className="sum">{summary}</p>
+    <section className={selected ? 'setup-card sel' : 'setup-card'}>
+      <button
+        type="button"
+        className="setup-select"
+        aria-expanded={!!selected}
+        aria-controls={selected ? `${id}-details` : undefined}
+        onClick={() => onSelect(id)}
+      >
+        <span className="setup-check" aria-hidden="true">✓</span>
+        <span className="setup-icon" aria-hidden="true">{icon}</span>
+        <h2>{title}</h2>
+        <span className="sum">{summary}</span>
+      </button>
       {selected && (
-        <div className="setup-body" onClick={(e) => e.stopPropagation()}>
+        <div className="setup-body" id={`${id}-details`} onClick={(e) => e.stopPropagation()}>
           {children}
         </div>
       )}
-    </div>
+    </section>
   );
 }

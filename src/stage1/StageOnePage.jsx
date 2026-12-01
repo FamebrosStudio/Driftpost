@@ -237,14 +237,23 @@ export default function StageOnePage({ session, onNext, onNavigate, onSignOut })
           <p>Choose the setup that works best for your workflow. You can change this later.</p>
         </header>
         <ProgressSteps current={1} />
-        <p className="s1-ways">Two ways to set up — post for <b>one brand</b>, or bundle accounts into a <b>group</b>. Pick one.</p>
+        <section className="s1-route-summary" aria-live="polite">
+          <span className="s1-route-number">01</span>
+          <div><b>{type === 'common_brand' ? 'One brand, all its channels' : type === 'platform_selection' ? 'Choose channels individually' : type === 'create_groups' ? 'Build a reusable account group' : 'Use a saved account group'}</b>
+            <small>{type === 'platform_selection' ? `${platforms.length} platform${platforms.length === 1 ? '' : 's'} selected` : type === 'create_groups' || type === 'existing_groups' ? `${activeGroup?.name || groups.length + ' groups available'}` : brand?.label || 'Choose a brand to gather its connected channels'}</small>
+          </div>
+          <span className="s1-route-next">Next · Prepare content <span aria-hidden="true">→</span></span>
+        </section>
+        <p className="s1-ways">Choose a brand or pick channels for this post. Save account groups when you reuse the same destinations.</p>
         {connsError && (
           <p className="s1-loaderr">{connsError} <button type="button" className="s1-mini" onClick={() => setReloadTick((t) => t + 1)}>Retry</button></p>
         )}
         {loading ? (
-          <div className="stage1-loading">Loading your accounts…</div>
+          <div className="stage1-skeleton" role="status" aria-label="Loading your connected accounts">
+            {[0, 1, 2, 3].map((item) => <div className="stage1-skeleton-card" key={item}><i /><b /><span /><span /></div>)}
+          </div>
         ) : (
-          <div className="stage1-cards" role="radiogroup" aria-label="Account setup options">
+          <div className="stage1-cards" role="group" aria-label="Account setup options">
             <SetupCard id="common_brand" selected={type === 'common_brand'} onSelect={pick} icon={ICONS.brand} title="Pick One Common Brand" summary="Choose one brand and manage all connected platforms together.">
               {brand ? (
                 <div className="s1-pick">

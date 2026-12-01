@@ -10,16 +10,16 @@ function buildResearchPrompt(brandQuery) {
 Return the complete brand profile in this exact simple format so I can paste it directly into Driftpost:
 
 Brand Name: ${target}
-Aliases: 
-Category: 
-Location: 
-Address: 
-Phone: 
+Aliases:
+Category:
+Location:
+Address:
+Phone:
 Instagram: @
-Language: 
-Tone: 
-Products / Services & USP: 
-Target Audience: 
+Language:
+Tone:
+Products / Services & USP:
+Target Audience:
 Approved Footer:
 📍 [Confirmed Address]
 📞 [Confirmed Phone]
