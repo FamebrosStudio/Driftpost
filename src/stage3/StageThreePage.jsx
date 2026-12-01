@@ -1250,6 +1250,13 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
           <p>Review your platform content before publishing.</p>
         </header>
         <ProgressSteps current={3} onStep={onStep} />
+        {!success && <section className="s3-review-summary" aria-live="polite">
+          <span className={`s3-review-indicator${allReviewed ? ' is-ready' : ''}`} aria-hidden="true">{allReviewed ? '✓' : `${reviewedCount}/${effective.length}`}</span>
+          <div><b>{allReviewed ? 'Review complete' : 'Review before publishing'}</b>
+            <small>{allReviewed ? 'Your destinations are ready to publish or schedule.' : `${Math.max(0, effective.length - reviewedCount)} destination${effective.length - reviewedCount === 1 ? '' : 's'} left to check.`}</small>
+          </div>
+          <span className="s3-review-destinations">{effective.map((pid) => <BrandIcon key={pid} id={pid} size={16} />)}</span>
+        </section>}
         {isTeamWorkflow && teamWarning && <p className="team-analysis-warning" role="status">{teamWarning} Driftpost will continue with available video frames and without an optional custom cover where needed.</p>}
         {isTeamWorkflow && teamTranscript && <details className="team-transcript"><summary>Review detected transcript{teamTranscript.length >= 5000 ? ' · first 5,000 characters' : ''}</summary><p>{teamTranscript}</p></details>}
         {connsError && !connections.length && (

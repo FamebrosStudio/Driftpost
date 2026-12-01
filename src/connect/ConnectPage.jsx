@@ -106,10 +106,17 @@ export default function ConnectPage({ session, onContinue, onHistory, onSignOut,
         </div>}
 
         <header className="cn-head">
-          <span className="cn-badge">Before you start</span>
+          <span className="cn-badge">01 / Connect channels</span>
           <h1>Connect your accounts</h1>
-          <p>Link the social accounts you post from. You choose how to organise them in the next step.</p>
+          <p>Bring your publishing accounts into one secure workspace. Pick exactly which destinations receive each post.</p>
         </header>
+
+        <section className="cn-connect-overview" aria-live="polite">
+          <span className="cn-connect-count">{total.toString().padStart(2, '0')}</span>
+          <div><b>{total ? `${total} connected account${total === 1 ? '' : 's'}` : 'Your workspace starts here'}</b>
+            <small>{total ? 'You can add or remove accounts any time.' : 'Connect at least one channel to continue to account setup.'}</small></div>
+          <span className="cn-connect-next">Next · Organize <span aria-hidden="true">→</span></span>
+        </section>
 
         <div className="cn-strip" aria-label="Your journey">
           <span className="cn-step now"><b>1</b> Accounts</span>
@@ -126,7 +133,9 @@ export default function ConnectPage({ session, onContinue, onHistory, onSignOut,
           </div>
         )}
         {loading ? (
-          <div className="cn-empty" style={{ marginTop: 22 }}>Loading your accounts…</div>
+          <div className="cn-loading-grid" role="status" aria-label="Loading connected accounts">
+            {PLATFORMS.map((platform) => <div className="cn-loading-card" key={platform.id}><i /><b /><span /><span /></div>)}
+          </div>
         ) : (
           <>
             <div className="cn-summary">

@@ -221,7 +221,7 @@ function ScheduledTab({ token }) {
   }, [token]);
 
   if (rows === null && error) return <div><p className="hist-note" role="alert">{error}</p><button type="button" className="hist-mini" onClick={() => { setError(''); listSchedules(token).then(setRows).catch((e) => setError(e.message || 'Could not load scheduled posts.')); }}>Retry</button></div>;
-  if (rows === null) return <p className="hist-empty">Loading scheduled posts…</p>;
+  if (rows === null) return <div className="hist-skeleton" role="status" aria-label="Loading scheduled posts"><i /><i /><i /></div>;
   if (!rows.length) {
     return (
       <div>

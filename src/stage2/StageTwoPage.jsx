@@ -271,7 +271,15 @@ export default function StageTwoPage({ session, onBack, onSignOut, onNavigate, o
           <p>{canUseAi ? 'Upload your media, customize your format and let AI create platform-ready content.' : 'Upload your media and prepare platform-ready drafts to review before posting.'}</p>
         </header>
         <ProgressSteps current={2} onStep={onStep} />
+        <section className="s2-route-summary" aria-label="Post preparation summary">
+          <span className="s2-route-mark">{files.length.toString().padStart(2, '0')}</span>
+          <div><b>{files.length ? `${files.length} media item${files.length === 1 ? '' : 's'} added` : 'Start with your media'}</b>
+            <small>{targetPlatforms.length} destination{targetPlatforms.length === 1 ? '' : 's'} · {canUseAi ? 'AI-assisted drafts available' : 'Write platform drafts directly'}</small></div>
+          <div className="s2-route-platforms">{targetPlatforms.map((pid) => <span key={pid} title={PLATFORMS.find((p) => p.id === pid)?.name || pid}><BrandIcon id={pid} size={16} /></span>)}</div>
+        </section>
 
+        <div className="s2-composer-layout">
+          <div className="s2-composer-media">
         <section className="s2-sec" aria-label="Add media">
           <div className="s2-sec-head">
             <h2>Add media</h2>
@@ -281,7 +289,9 @@ export default function StageTwoPage({ session, onBack, onSignOut, onNavigate, o
           <MediaUploader count={files.length} onFiles={addFiles} canUseAi={canUseAi} />
           <MediaGallery files={files} onRemove={removeAt} onEdit={setEditing} />
         </section>
+          </div>
 
+          <div className="s2-composer-writing">
         <section className="s2-sec" aria-label={canUseAi ? 'Write prompt' : 'Write content'}>
           <h2>{canUseAi ? 'Write prompt' : 'Write your content'}</h2>
           {canUseAi ? <>
@@ -324,6 +334,8 @@ export default function StageTwoPage({ session, onBack, onSignOut, onNavigate, o
             <OutputContainer platforms={targetPlatforms} outputs={outputs} onSave={saveOutput} regen={regen} onRegen={canUseAi ? regenOne : undefined} busy={busy} />
           </section>
         )}
+          </div>
+        </div>
       </div>
       <ContinueButton disabled={!canContinue} saved={saveTick} onClick={cont} />
       {editing >= 0 && files[editing] && (

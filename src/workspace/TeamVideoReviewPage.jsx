@@ -195,6 +195,7 @@ export default function TeamVideoReviewPage({ session, onNavigate, onSignOut }) 
       <header className="team-review-heading"><span>BRAND SAFETY INBOX</span><h1>Stopped videos</h1><p>AI-held Drive and browser-upload videos stay unpublished until you choose a brand and destination. Review the evidence, edit copy, then send or stop.</p><button type="button" className="team-review-refresh" onClick={() => refresh().catch((e) => setError(e.message))}>Refresh inbox</button></header>
       {error && <p className="team-review-error" role="alert">{error}</p>}
       {notice && <p className="team-review-notice" role="status">{notice}</p>}
+      {!loading && <section className="team-review-summary" aria-live="polite"><span>{String(jobs.length).padStart(2, '0')}</span><div><b>{jobs.length ? `${jobs.length} video${jobs.length === 1 ? '' : 's'} need a decision` : 'Inbox clear'}</b><small>{selectedJob ? `Reviewing ${selectedJob.file_name}` : 'Select a stopped video to inspect its evidence.'}</small></div><i className={jobs.length ? 'has-work' : ''} /></section>}
       {loading ? <p className="team-video-empty">Loading stopped videos…</p> : <div className="team-review-layout">
         <MineralSurface className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><aside className="team-review-list" aria-label="Stopped videos">
           {!jobs.length && <p className="team-video-empty">No videos are waiting for a brand decision.</p>}

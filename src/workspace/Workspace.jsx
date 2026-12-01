@@ -7,9 +7,11 @@ import { isAiAccount } from '../ai-access.js';
 import MineralSurface from '../components/ui/MineralSurface.jsx';
 import './workspace.css';
 
-const NAV = [
-  ['home', 'Overview', 'home'], ['create', 'Create post', 'plus'], ['calendar', 'Calendar', 'calendar'],
-  ['analytics', 'Analytics', 'chart'], ['automations', 'Automations', 'gear'], ['history', 'Publishing history', 'clock'], ['accounts', 'Connected accounts', 'users'],
+const NAV_GROUPS = [
+  { label: 'Publishing', items: [['home', 'Overview', 'home'], ['create', 'Create post', 'plus'], ['calendar', 'Calendar', 'calendar'], ['history', 'History', 'clock']] },
+  { label: 'Insights & tools', items: [['analytics', 'Analytics', 'chart'], ['automations', 'Automations', 'gear']] },
+  { label: 'Workspace', items: [['accounts', 'Accounts', 'users']] },
+  { label: 'Studio', gated: true, items: [['team-video', 'Team video', 'video'], ['team-video-review', 'Video review', 'review']] },
 ];
 const prefetchers = {
   create: () => import('../stage1/StageOnePage.jsx'),
@@ -91,20 +93,17 @@ export function WorkspaceNav({ page, onNavigate, email, onSignOut }) {
         <img className="logo-img logo-d" src="/logo-dark-620.png" srcSet="/logo-dark-620.png 620w, /logo-dark.png 1984w" sizes="168px" width="1984" height="512" decoding="async" alt="Driftpost" />
         <img className="logo-img logo-l" src="/logo-light.png" width="1908" height="512" decoding="async" alt="Driftpost" />
       </button>
-      <span className="ws-nav-label">Workspace</span>
-      <nav className="ws-nav-list">
-        {NAV.map(([id, label, icon]) => {
-          const active = (page === 'connect' ? 'accounts' : page) === id;
-          return <button type="button" key={id} className={`ws-nav-item${active ? ' is-active' : ''}`} aria-current={active ? 'page' : undefined} onMouseEnter={() => prefetchWorkspaceRoute(id)} onFocus={() => prefetchWorkspaceRoute(id)} onClick={() => onNavigate(id)}>
-            <Icon name={icon} size={18} /><span>{label}</span>{id === 'create' && <kbd>+</kbd>}
-          </button>;
-        })}
-        {isAiAccount(email) && <>
-          <span className="ws-nav-label ws-nav-label--secondary">Studio</span>
-          <button type="button" className={`ws-nav-item${page === 'team-video' ? ' is-active' : ''}`} onMouseEnter={() => prefetchWorkspaceRoute('team-video')} onFocus={() => prefetchWorkspaceRoute('team-video')} onClick={() => onNavigate('team-video')}><Icon name="video" size={18} /><span>Team video</span></button>
-          <button type="button" className={`ws-nav-item${page === 'team-video-review' ? ' is-active' : ''}`} onMouseEnter={() => prefetchWorkspaceRoute('team-video-review')} onFocus={() => prefetchWorkspaceRoute('team-video-review')} onClick={() => onNavigate('team-video-review')}><Icon name="review" size={18} /><span>Video review</span></button>
-        </>}
-      </nav>
+       <nav className="ws-nav-list">
+         {NAV_GROUPS.filter((group) => !group.gated || isAiAccount(email)).map((group) => <div className="ws-nav-group" key={group.label}>
+           <span className="ws-nav-label">{group.label}</span>
+           {group.items.map(([id, label, icon]) => {
+             const active = (page === 'connect' ? 'accounts' : page) === id;
+             return <button type="button" key={id} className={`ws-nav-item${active ? ' is-active' : ''}`} aria-current={active ? 'page' : undefined} onMouseEnter={() => prefetchWorkspaceRoute(id)} onFocus={() => prefetchWorkspaceRoute(id)} onClick={() => onNavigate(id)}>
+               <Icon name={icon} size={18} /><span>{label}</span>{id === 'create' && <kbd>+</kbd>}
+             </button>;
+           })}
+         </div>)}
+       </nav>
       <div className="ws-sidebar-foot">
         <button type="button" className="ws-nav-item" onClick={() => setTheme((value) => value === 'dark' ? 'light' : 'dark')} aria-label={theme === 'dark' ? 'Switch to light appearance' : 'Switch to dark appearance'}>
           {theme === 'dark' ? <SunGlyph /> : <MoonGlyph />}<span>{theme === 'dark' ? 'Light appearance' : 'Dark appearance'}</span>
@@ -131,8 +130,15 @@ export function WorkspaceNav({ page, onNavigate, email, onSignOut }) {
 }
 
 function PageFrame({ page, onNavigate, email, onSignOut, eyebrow, title, intro, children, action }) {
+  const sections = page === 'home' || page === 'calendar' || page === 'history'
+    ? { label: 'Publishing desk', items: [['home', 'Overview'], ['calendar', 'Calendar'], ['history', 'History']] }
+    : page === 'analytics' || page === 'automations'
+      ? { label: 'Insights & tools', items: [['analytics', 'Analytics'], ['automations', 'Automations']] }
+      : null;
   return <div className="ws"><WorkspaceNav page={page} onNavigate={onNavigate} email={email} onSignOut={onSignOut} />
-    <main className="ws-main"><div className="ws-heading"><div><span className="ws-eyebrow">{eyebrow}</span><h1>{title}</h1>{intro && <p>{intro}</p>}</div>{action && <div className="ws-heading-action">{action}</div>}</div>{children}</main>
+    <main className="ws-main"><div className="ws-heading"><div><span className="ws-eyebrow">{eyebrow}</span><h1>{title}</h1>{intro && <p>{intro}</p>}</div>{action && <div className="ws-heading-action">{action}</div>}</div>
+      {sections && <nav className="ws-section-tabs" aria-label={sections.label}>{sections.items.map(([id, label]) => <button key={id} type="button" className={page === id ? 'is-active' : ''} aria-current={page === id ? 'page' : undefined} onClick={() => onNavigate(id)}>{label}</button>)}</nav>}
+      {children}</main>
   </div>;
 }
 
@@ -273,6 +279,7 @@ export function CalendarPage({ session, onNavigate, onCreate, onSignOut }) {
   return <PageFrame page="calendar" onNavigate={onNavigate} email={session.user?.email} onSignOut={onSignOut} eyebrow="Plan ahead" title="Calendar" intro="Plan individual posts or build one campaign with a shared caption and separate media for every account." action={<div className="ws-calendar-heading-actions"><MineralSurface className="btn-glow ws-btn-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.3} glowRadius={22}><button className="ws-secondary" onClick={() => onCreate(selected)}><Icon name="plus" size={15} /> Single post</button></MineralSurface><MineralSurface className="btn-glow ws-btn-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.3} glowRadius={22}><button className="ws-primary" onClick={() => setCampaignOpen((open) => !open)}><Icon name="plus" size={15} /> Multi-account campaign</button></MineralSurface></div>}>
     {connectionsError && <div className="ws-inline-state" role="status">{connectionsError}</div>}
     {campaignOpen && <CampaignComposer session={session} accounts={connections} day={selected} onClose={() => setCampaignOpen(false)} onSaved={() => setReloadTick((n) => n + 1)} />}
+    <div className="ws-calendar-layout">
     <MineralSurface className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><section className="ws-panel ws-calendar-panel"><div className="ws-calendar-toolbar"><div><h2>{month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</h2><span className="ws-legend"><i /> Scheduled</span></div><div className="ws-month-actions"><button aria-label="Previous month" onClick={() => changeMonth(-1)}><Icon name="arrowLeft" size={15} /></button><button onClick={() => { const now = new Date(); setMonth(new Date(now.getFullYear(), now.getMonth(), 1)); setSelected(localIso(now)); }}>Today</button><button aria-label="Next month" onClick={() => changeMonth(1)}><Icon name="arrowRight" size={15} /></button></div></div>
       <div className="ws-calendar-grid ws-weekdays">{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => <span key={d}>{d}</span>)}</div>
       <div className="ws-calendar-grid ws-days">{dates.map((date) => { const key = localIso(date); const items = byDate[key] || []; const today = key === localIso(new Date()); return <button key={key} className={`ws-day ${date.getMonth() === month.getMonth() ? '' : 'outside'} ${selected === key ? 'selected' : ''} ${today ? 'today' : ''}`} onClick={() => setSelected(key)} onDragOver={(event) => event.preventDefault()} onDrop={(event) => move(event, key)} title="Drop a scheduled post here to move it to this date"><span className="ws-day-number">{date.getDate()}</span>{items.slice(0, 2).map((item) => <span className={`ws-event ${item.status} ${item.status === 'scheduled' ? 'draggable' : ''}`} key={item.id} draggable={item.status === 'scheduled'} onDragStart={(event) => { event.dataTransfer.setData('text/plain', item.id); event.dataTransfer.effectAllowed = 'move'; }} title={`${platformName(item.platform)} · Drag to another date to reschedule`}><BrandIcon id={item.platform} size={12} /><b>{platformName(item.platform)}</b></span>)}{items.length > 2 && <small className="ws-more">+{items.length - 2} more</small>}</button>; })}</div>
@@ -281,6 +288,7 @@ export function CalendarPage({ session, onNavigate, onCreate, onSignOut }) {
     <MineralSurface className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><section className="ws-panel ws-day-panel"><div className="ws-panel-head"><div><span className="ws-eyebrow">Selected day</span><h2>{new Date(`${selected}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</h2></div><MineralSurface className="btn-glow ws-btn-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.3} glowRadius={22}><button className="ws-secondary" onClick={() => onCreate(selected)}><Icon name="plus" size={14} /> Plan for this day</button></MineralSurface></div>
       {!dayRows.length ? <div className="ws-empty compact"><b>{loading ? 'Checking your schedule…' : 'Nothing planned for this day'}</b><small>Choose another date or create a post to get started.</small></div> : <div className="ws-upcoming">{dayRows.map((row) => { const needsApproval = row.body?.approval_status === 'pending'; return <div className="ws-upcoming-row" key={row.id}><span className="ws-icon"><BrandIcon id={row.platform} size={17} /></span><div><b>{platformName(row.platform)} <em className={`ws-status ${needsApproval ? 'approval-needed' : row.status}`}>{needsApproval ? 'Needs approval' : row.status}</em></b><small>{row.body?.text || row.body?.caption || 'Scheduled post'}</small></div><time>{new Date(row.scheduled_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</time>{['scheduled', 'publishing'].includes(row.status) && <button className="ws-cancel" disabled={busy === row.id} onClick={() => cancel(row.id)}>{busy === row.id ? '…' : 'Cancel'}</button>}</div>; })}</div>}
     </section></MineralSurface>
+    </div>
     <footer className="ws-footnote">Scheduled posts publish automatically at the selected time. Past, failed, and cancelled items remain available in History.</footer>
   </PageFrame>;
 }
@@ -378,6 +386,13 @@ export function AnalyticsPage({ session, onNavigate, onSignOut }) {
   const contentCutoff = contentPeriod === 'all' ? 0 : Date.now() - Number(contentPeriod) * 24 * 60 * 60 * 1000;
   const dateLabel = contentPeriod === 'all' ? 'Latest 25 posts' : `Last ${contentPeriod} days`;
   return <PageFrame page="analytics" onNavigate={onNavigate} email={session.user?.email} onSignOut={onSignOut} eyebrow="Your results, at a glance" title="Analytics" intro="Search for an account to see analytics available from supported platforms." action={<div className="ws-analytics-actions"><MineralSurface className="btn-glow ws-btn-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.3} glowRadius={22}><button className="ws-secondary" disabled={metricsBusy || contentBusy} onClick={() => setMetricsRefresh((n) => n + 1)}>{metricsBusy || contentBusy ? 'Refreshing…' : 'Refresh'}</button></MineralSurface><MineralSurface className="btn-glow ws-btn-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.3} glowRadius={22}><button className="ws-secondary" onClick={() => onNavigate('history')}>View history <Icon name="arrowRight" size={13} /></button></MineralSurface></div>}>
+    <section className="analytics-scope" aria-live="polite">
+      <span className="analytics-scope-icon"><Icon name="chart" size={19} /></span>
+      <div className="analytics-scope-copy"><b>{selectedAccountChoice ? selectedAccountChoice.name : 'Choose an account to explore performance'}</b>
+        <small>{selectedAccounts.length ? `${selectedAccounts.length} connected ${selectedAccounts.length === 1 ? 'channel' : 'channels'} · ${dateLabel.toLowerCase()}` : `${accountChoices.length} account ${accountChoices.length === 1 ? 'name' : 'names'} available across supported analytics platforms`}</small>
+      </div>
+      <span className="analytics-scope-meta"><i className={metricsBusy ? 'is-loading' : ''} />{metricsBusy ? 'Updating' : metricsUpdatedAt ? `Synced ${new Date(metricsUpdatedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : 'Account insights'}</span>
+    </section>
     <MineralSurface className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><section className="ws-panel ws-account-picker">
       <div className="ws-account-field">
         <label htmlFor="analytics-account-search">Search account name</label>

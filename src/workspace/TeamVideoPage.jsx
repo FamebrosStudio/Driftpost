@@ -360,6 +360,16 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut, onOpenRe
     <main className="team-video-main">
       <header className="team-video-heading"><span>PRIVATE TEAM WORKFLOW</span><h1>Send one video. Prepare every destination.</h1><p>Driftpost analyzes the video, writes for the selected brand, validates each destination, and automatically publishes when enabled.</p><button type="button" className="team-review-refresh" onClick={() => onNavigate('team-video-review')}>Open stopped-video review</button></header>
       {!isAiAccount(session.user?.email) && <div className="team-video-alert" role="alert">This private workflow is only available to approved team accounts.</div>}
+      <section className="team-video-flow" aria-live="polite">
+        <span className={`team-video-flow-mark${driveState.connected ? ' complete' : ''}`}>01</span>
+        <div><b>{driveState.connected ? 'Team inbox connected' : 'Connect the team inbox'}</b><small>{driveState.connected ? 'New files are monitored in Drive.' : 'Or upload directly below.'}</small></div>
+        <i aria-hidden="true" />
+        <span className={`team-video-flow-mark${brandKey ? ' complete' : ''}`}>02</span>
+        <div><b>{brandKey ? (brands.find((item) => item.key === brandKey)?.label || 'Brand selected') : 'Choose a brand'}</b><small>We use it to validate destinations and tailor captions.</small></div>
+        <i aria-hidden="true" />
+        <span className={`team-video-flow-mark${chosen.length ? ' complete' : ''}`}>03</span>
+        <div><b>{chosen.length ? `${chosen.length} destination${chosen.length === 1 ? '' : 's'}` : 'Choose destinations'}</b><small>Review before publishing.</small></div>
+      </section>
       {(loadError || brandLoadError) && <div className="team-video-alert" role="alert">{loadError || brandLoadError} <button type="button" onClick={() => setRetryTick((tick) => tick + 1)} disabled={connectionsLoading || brandLoading}>Retry loading</button></div>}
       <MineralSurface className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><section className="team-video-panel drive-intake-panel">
         <div className="team-video-section-title"><span>↗</span><div><h2>Editor video drop-off</h2><p>Connect the private team Drive once. Editors can upload batches of videos for different accounts; Driftpost queues them FIFO and analyzes one video/brand at a time, keeping each file’s destination separate.</p></div></div>

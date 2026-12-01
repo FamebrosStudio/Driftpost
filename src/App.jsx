@@ -582,6 +582,15 @@ function Auth({ mode, setMode, onBack, markFresh, returnTo }) {
 
   return (
     <div className="auth-wrap">
+      <section className="auth-intro">
+        <span className="auth-intro-kicker">THE PUBLISHING DESK</span>
+        <h2>Good content<br />travels <em>further.</em></h2>
+        <p>Bring your brands, channels and publishing calendar into one considered workspace.</p>
+        <div className="auth-flow" aria-label="Driftpost workflow">
+          <span><b>01</b> Connect</span><i /><span><b>02</b> Create</span><i /><span><b>03</b> Publish</span>
+        </div>
+        <span className="auth-intro-note">Instagram · Facebook · YouTube · X</span>
+      </section>
       <div className="auth-card">
         <div className="brand"><img className="logo-img logo-d" src="/logo-dark.png" width="1984" height="512" decoding="async" alt="Driftpost" /><img className="logo-img logo-l" src="/logo-light.png" width="1908" height="512" decoding="async" alt="Driftpost" /></div>
         <h1>{mode === 'login' ? 'Welcome back.' : 'Start posting.'}</h1>
