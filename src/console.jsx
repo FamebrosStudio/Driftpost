@@ -1,4 +1,4 @@
-import BorderGlow from './components/reactbits/BorderGlow.jsx';
+import MineralSurface from './components/ui/MineralSurface.jsx';
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import PageLoading from './PageLoading.jsx';
 import { isAiAccount } from './ai-access.js';
@@ -42,6 +42,15 @@ const CONSOLE_PATHS = {
 };
 const consoleRoute = () => CONSOLE_PATHS[window.location.pathname.replace(/\/$/, '') || '/console'] || ['home', ''];
 const routeFor = (view, stage) => view === 'create' ? `/console/create/${stage || '1'}` : view === 'home' ? '/console' : view === 'team-video-review' ? '/console/team-video/review' : `/console/${view}`;
+function transitionUpdate(update) {
+  try {
+    if (document.startViewTransition && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      document.startViewTransition(update);
+      return;
+    }
+  } catch {}
+  update();
+}
 
 function BackgroundPublishNotice({ notice, onDismiss }) {
   if (!notice) return null;
@@ -90,7 +99,7 @@ export default function Console({ session, onSwitchAccount, onSignOut }) {
   useEffect(() => {
     const sync = () => {
       const [nextView, nextStage] = consoleRoute();
-      setView(nextView);
+      transitionUpdate(() => setView(nextView));
       if (nextStage) {
         setStage(nextStage);
         try { localStorage.setItem('driftpost-stage', nextStage); } catch {}
@@ -104,7 +113,7 @@ export default function Console({ session, onSwitchAccount, onSignOut }) {
   // state and localStorage can never drift apart on a number/string mismatch.
   const go = (next) => {
     const n = String(next);
-    setStage(n);
+    transitionUpdate(() => setStage(n));
     try {
       if (n === 'connect') localStorage.removeItem('driftpost-stage');
       else localStorage.setItem('driftpost-stage', n);
@@ -117,11 +126,11 @@ export default function Console({ session, onSwitchAccount, onSignOut }) {
     if (next === 'create') {
       if (isAiAccount(session.user?.email)) {
         setCreateModePicker(true);
-        setView('choose-create-mode');
+        transitionUpdate(() => setView('choose-create-mode'));
         try { window.history.pushState({}, '', '/console/create'); } catch {}
         return;
       }
-      setView('create');
+      transitionUpdate(() => setView('create'));
       go('1');
       return;
     }
@@ -130,19 +139,19 @@ export default function Console({ session, onSwitchAccount, onSignOut }) {
       return;
     }
     setCreateModePicker(false);
-    setView(next);
+    transitionUpdate(() => setView(next));
     try { window.history.pushState({}, '', routeFor(next, stage)); } catch {}
   };
   const chooseBasic = () => {
     setCreateModePicker(false);
-    setView('create');
+    transitionUpdate(() => setView('create'));
     go('1');
   };
   const openHistory = () => navigate('history');
   const withBackgroundNotice = (page) => <>{page}<BackgroundPublishNotice notice={backgroundPublishNotice} onDismiss={() => setBackgroundPublishNotice(null)} /></>;
   if (view === 'team-video' && isAiAccount(session.user?.email)) return withBackgroundNotice(loadPage(<TeamVideoPage session={session} onNavigate={navigate} onSignOut={onSignOut} onOpenReview={() => { setView('create'); go('3'); }} />));
   if (view === 'team-video-review' && isAiAccount(session.user?.email)) return withBackgroundNotice(loadPage(<TeamVideoReviewPage session={session} onNavigate={navigate} onSignOut={onSignOut} onOpenStageThree={() => { setView('create'); go('3'); }} />));
-  if (view === 'choose-create-mode' && createModePicker && isAiAccount(session.user?.email)) return withBackgroundNotice(<div className="ws"><WorkspaceNav page="create" onNavigate={navigate} email={session.user?.email} onSignOut={onSignOut} /><main className="ws-main ws-create-mode"><div className="ws-heading"><div><span className="ws-eyebrow">Create a post</span><h1>Choose your workflow</h1><p>Pick the posting flow for this video. Your choice only affects this post.</p></div></div><div className="ws-create-mode-grid"><button type="button" className="ws-create-mode-card" onClick={chooseBasic}><span className="ws-eyebrow">BASIC</span><strong>Standard post</strong><span>Use the regular composer to choose accounts, add media, write captions, and review your post.</span><i>Continue to basic posting →</i></button><button type="button" className="ws-create-mode-card ws-create-mode-card--advanced" onClick={() => { setCreateModePicker(false); setView('team-video'); }}><span className="ws-eyebrow">ADVANCED</span><strong>Automated video workflow</strong><span>Send a video into the private team pipeline for video analysis, brand-aware content, covers, and publishing.</span><i>Open advanced workflow →</i></button></div><BorderGlow className="btn-glow ws-btn-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.3} glowRadius={22}><button type="button" className="ws-secondary" onClick={() => { setCreateModePicker(false); setView('home'); }}>Back to overview</button></BorderGlow></main></div>);
+  if (view === 'choose-create-mode' && createModePicker && isAiAccount(session.user?.email)) return withBackgroundNotice(<div className="ws"><WorkspaceNav page="create" onNavigate={navigate} email={session.user?.email} onSignOut={onSignOut} /><main className="ws-main ws-create-mode"><div className="ws-heading"><div><span className="ws-eyebrow">Create a post</span><h1>Choose your workflow</h1><p>Pick the posting flow for this video. Your choice only affects this post.</p></div></div><div className="ws-create-mode-grid"><button type="button" className="ws-create-mode-card" onClick={chooseBasic}><span className="ws-eyebrow">BASIC</span><strong>Standard post</strong><span>Use the regular composer to choose accounts, add media, write captions, and review your post.</span><i>Continue to basic posting →</i></button><button type="button" className="ws-create-mode-card ws-create-mode-card--advanced" onClick={() => { setCreateModePicker(false); setView('team-video'); }}><span className="ws-eyebrow">ADVANCED</span><strong>Automated video workflow</strong><span>Send a video into the private team pipeline for video analysis, brand-aware content, covers, and publishing.</span><i>Open advanced workflow →</i></button></div><MineralSurface className="btn-glow ws-btn-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.3} glowRadius={22}><button type="button" className="ws-secondary" onClick={() => { setCreateModePicker(false); setView('home'); }}>Back to overview</button></MineralSurface></main></div>);
   if (view === 'home') return withBackgroundNotice(loadPage(<DashboardPage session={session} onNavigate={navigate} onCreate={() => navigate('create')} onSignOut={onSignOut} />));
   if (view === 'calendar') return withBackgroundNotice(loadPage(<CalendarPage session={session} onNavigate={navigate} onCreate={(date) => {
     try { sessionStorage.setItem('driftpost-calendar-prefill', JSON.stringify({ date, createdAt: Date.now() })); } catch {}

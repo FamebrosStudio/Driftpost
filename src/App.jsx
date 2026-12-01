@@ -8,8 +8,6 @@ import PageLoading from './PageLoading.jsx';
 import ApprovalPage from './workspace/ApprovalPage.jsx';
 import { NotFoundPage, OfflinePage, ServerStartingPage, useConnectivity, useServerReadiness } from './RecoveryPages.jsx';
 import { apiRequestUrl } from './lib.js';
-import CursorGrid from './components/reactbits/CursorGrid.jsx';
-import BorderGlow from './components/reactbits/BorderGlow.jsx';
 
 const Console = lazy(() => import('./console.jsx'));
 
@@ -324,18 +322,80 @@ function DocPage({ page }) {
 
 function Landing({ onEnter, session, pubPage, setPubPage }) {
   const rootRef = useRef(null);
+  const pageProgressRef = useRef(null);
   // Animations are part of the look — but repainting invisible pixels is pure
   // waste. Pause rain + marquee the moment they leave the viewport; they
   // resume pixel-identical the instant they return.
   useEffect(() => {
     const root = rootRef.current;
     if (!root || !('IntersectionObserver' in window)) return;
-    const els = root.querySelectorAll('.marquee-in');
+    const els = root.querySelectorAll('.marquee-in, .landing-showcase, .zig-row');
     const io = new IntersectionObserver((entries) => {
-      for (const en of entries) en.target.classList.toggle('paused', !en.isIntersecting);
+      for (const en of entries) {
+        if (en.target.matches('.marquee-in')) en.target.classList.toggle('paused', !en.isIntersecting);
+        else if (en.isIntersecting) {
+          en.target.classList.add('is-revealed');
+          io.unobserve(en.target);
+        }
+      }
     }, { threshold: 0 });
     els.forEach((el) => io.observe(el));
     return () => { io.disconnect(); };
+  }, [pubPage]);
+  useEffect(() => {
+    if (pubPage !== 'home') return;
+    const updateProgress = () => {
+      const node = pageProgressRef.current;
+      if (!node) return;
+      const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+      const progress = Math.min(1, Math.max(0, window.scrollY / maxScroll));
+      const circle = node.querySelector('.landing-progress-ring__value');
+      const value = Math.round(progress * 100);
+      if (circle) circle.style.strokeDashoffset = String(100 - value);
+      node.setAttribute('aria-label', `Back to top. Page progress ${value}%`);
+      node.classList.toggle('is-near-end', progress > .94);
+    };
+    let frame = 0;
+    const onScroll = () => {
+      if (frame) cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(updateProgress);
+    };
+    updateProgress();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+    };
+  }, [pubPage]);
+  useEffect(() => {
+    const root = rootRef.current;
+    const windowCard = root?.querySelector('.showcase-window');
+    if (!windowCard || window.matchMedia('(prefers-reduced-motion: reduce), (pointer: coarse)').matches) return;
+    let frame = 0;
+    const move = (event) => {
+      if (frame) cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const rect = windowCard.getBoundingClientRect();
+        const x = Math.max(-1, Math.min(1, ((event.clientX - rect.left) / rect.width - .5) * 2));
+        const y = Math.max(-1, Math.min(1, ((event.clientY - rect.top) / rect.height - .5) * 2));
+        windowCard.style.setProperty('--window-rx', `${-y * 1.5}deg`);
+        windowCard.style.setProperty('--window-ry', `${-x * 2.2}deg`);
+      });
+    };
+    const reset = () => {
+      windowCard.style.removeProperty('--window-rx');
+      windowCard.style.removeProperty('--window-ry');
+    };
+    windowCard.addEventListener('pointermove', move);
+    windowCard.addEventListener('pointerleave', reset);
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      windowCard.removeEventListener('pointermove', move);
+      windowCard.removeEventListener('pointerleave', reset);
+      reset();
+    };
   }, [pubPage]);
   const dock = [
     { id: 'youtube', tip: 'YouTube — video, titles, tags', href: 'https://www.youtube.com' },
@@ -357,7 +417,6 @@ function Landing({ onEnter, session, pubPage, setPubPage }) {
   ];
   return (
     <div className="landing" ref={rootRef}>
-      <div className="landing-cbg" aria-hidden="true"><CursorGrid color="#7dd3fc" gridColor="#081b23" cellSize={64} radius={160} /></div>
       <nav className="land-nav">
         <button className="land-logo" onClick={() => setPubPage('home')} title="Driftpost home"><img className="logo-img logo-d" src="/logo-dark-620.png" srcSet="/logo-dark-620.png 620w, /logo-dark.png 1984w" sizes="248px" width="1984" height="512" fetchpriority="high" decoding="async" alt="Driftpost" /></button>
         <div className="land-links">
@@ -365,19 +424,23 @@ function Landing({ onEnter, session, pubPage, setPubPage }) {
             <button key={p.id} className={pubPage === p.id ? 'on' : ''} onClick={() => setPubPage(p.id)}>{p.label}</button>
           ))}
         </div>
-        <BorderGlow className="btn-glow" backgroundColor="#071019" borderRadius={8} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.35} glowRadius={24}>
+        <div className="btn-glow">
           <button className="skew-btn grad" onClick={onEnter}><span>{session ? 'Enter console' : 'Get started ’'}</span></button>
-        </BorderGlow>
+        </div>
       </nav>
       {pubPage === 'home' ? <>
+      <button ref={pageProgressRef} className="landing-progress-ring" type="button" onClick={() => window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })}>
+        <svg viewBox="0 0 40 40" aria-hidden="true"><circle className="landing-progress-ring__track" cx="20" cy="20" r="16" /><circle className="landing-progress-ring__value" cx="20" cy="20" r="16" pathLength="100" /></svg>
+        <span aria-hidden="true">↑</span>
+      </button>
       <header className="landing-in">
         <div className="landing-kicker">A Famebros Studio product · One workspace. Four platforms.</div>
         <h1><SpotLine text="Post once." /><br /><SpotLine text="Everywhere." /></h1>
         <p>Schedule and publish social media posts across Instagram, Facebook, YouTube and X. Manage multiple brands and accounts in one workspace, with content tailored to each platform. Optional Google Drive intake reads media from a connected team folder to prepare posts for the accounts you select.</p>
         <div className="landing-cta">
-          <BorderGlow className="btn-glow" backgroundColor="#071019" borderRadius={8} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.35} glowRadius={24}>
+          <div className="btn-glow">
             <button className="skew-btn grad" onClick={onEnter}><span>{session ? 'Enter console' : 'Get started free ’'}</span></button>
-          </BorderGlow>
+          </div>
         </div>
         <div className="social-dock">
           {dock.map((d) => (
@@ -394,20 +457,53 @@ function Landing({ onEnter, session, pubPage, setPubPage }) {
         </div>
         <div className="scroll-hint">Scroll to explore ↓</div>
       </header>
+      <section className="landing-showcase" aria-label="Driftpost composer preview">
+        <div className="landing-showcase-copy">
+          <span className="showcase-index">THE PUBLISHING DESK · 01</span>
+          <h2>One idea.<br /><em>Every channel, in tune.</em></h2>
+          <p>Build one post, then review the right format for each connected platform before anything goes live.</p>
+          <button type="button" className="showcase-link" onClick={onEnter}>See your workspace <span aria-hidden="true">↗</span></button>
+        </div>
+        <div className="showcase-window">
+          <div className="showcase-window-bar"><span className="showcase-lights" aria-hidden="true"><i /><i /><i /></span><span>New post · Velvet Studio</span><span className="showcase-draft">Draft saved</span></div>
+          <div className="showcase-content">
+            <div className="showcase-post">
+              <span className="showcase-label">SHARED STARTING POINT</span>
+              <h3>New season, new rituals.</h3>
+              <p>A little more color. A little more room to make it yours.</p>
+          <div className="showcase-media" aria-hidden="true"><span>VS</span><i /><b /></div>
+            </div>
+            <div className="showcase-destinations">
+              <span className="showcase-label">YOUR DESTINATIONS <b>04</b></span>
+              {[
+                ['instagram', 'Instagram', 'Caption refined'],
+                ['facebook', 'Facebook', 'Preview ready'],
+                ['youtube', 'YouTube', 'Title added'],
+                ['x', 'X', 'Within character limit'],
+              ].map(([id, name, status]) => <div className="showcase-destination" key={id}>
+                <span className={`showcase-platform showcase-platform--${id}`}><BrandIcon id={id} size={16} /></span>
+                <span><b>{name}</b><small>{status}</small></span>
+                <i aria-label="Ready" />
+              </div>)}
+              <div className="showcase-publish"><span><i /> Ready when you are</span><b>Review post <span aria-hidden="true">→</span></b></div>
+            </div>
+          </div>
+        </div>
+      </section>
       <div className="hstrip-wrap">
         <div className="hstrip-label">Every platform, covered</div>
         <div className="hstrip">
           {cards.map((c) => (
-            <BorderGlow key={c.id} className="bg-glow" backgroundColor="#0b0b0e" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><div  className="hcard">
+            <article key={c.id} className="hcard">
               <span className="hcard-ic"><BrandIcon id={c.id} size={26} /></span>
               <b>{c.t}</b>
               <p>{c.d}</p>
-            </div></BorderGlow>
+            </article>
           ))}
-          <BorderGlow className="bg-glow" backgroundColor="#0b0b0e" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><div className="hcard hot">
+          <article className="hcard hot">
             <b>One workspace, more control</b>
             <p>CSV batches, finite repeats, shareable approvals and available account metrics, alongside your connected brands.</p>
-          </div></BorderGlow>
+          </article>
         </div>
       </div>
       <section className="zig">
@@ -424,9 +520,9 @@ function Landing({ onEnter, session, pubPage, setPubPage }) {
       </> : <DocPage page={pubPage} />}
       <footer className="land-foot">
         <h2>Plan and publish from one workspace.</h2>
-        <BorderGlow className="btn-glow" backgroundColor="#071019" borderRadius={8} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.35} glowRadius={24}>
+        <div className="btn-glow">
           <button className="skew-btn grad" onClick={onEnter}><span>{session ? 'Enter console' : 'Start free ’'}</span></button>
-        </BorderGlow>
+        </div>
         <div className="land-fine">
           <span>Free while in beta · Your logins never leave the platforms · © {new Date().getFullYear()} Driftpost · Made by Famebros Studio</span>
           <span className="land-legal"><button className="link" onClick={() => setPubPage('terms')}>Terms</button> · <a className="link" href="/privacy">Privacy Policy</a> · <button className="link" onClick={() => setPubPage('cookies')}>Cookies</button> · <button className="link" onClick={() => setPubPage('acceptable-use')}>Acceptable Use</button> · <button className="link" onClick={() => setPubPage('ai-disclaimer')}>AI Disclaimer</button> · <button className="link" onClick={() => setPubPage('platforms-disclaimer')}>Platforms</button> · <button className="link" onClick={() => setPubPage('copyright')}>Copyright</button> · <button className="link" onClick={() => setPubPage('refunds')}>Refunds</button> · <button className="link" onClick={() => setPubPage('data-deletion')}>Data Deletion</button> · <button className="link" onClick={() => setPubPage('security')}>Security</button> · <button className="link" onClick={() => setPubPage('contact')}>Contact</button></span>
@@ -443,11 +539,14 @@ function Auth({ mode, setMode, onBack, markFresh, returnTo }) {
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [agreed, setAgreed] = useState(false);
+  const authRequestLock = useRef(false);
   const TOS_VERSION = '2026-09-1';
 
   const submit = async (e) => {
     e.preventDefault();
+    if (authRequestLock.current) return;
     if (mode === 'signup' && !agreed) { setError('Please accept the Terms of Service and Privacy Policy first.'); return; }
+    authRequestLock.current = true;
     setBusy(true); setError(''); setInfo('');
     try {
       const client = await getSupabase();
@@ -460,12 +559,14 @@ function Auth({ mode, setMode, onBack, markFresh, returnTo }) {
       else { pokeSession(); markFresh?.(); }
     } catch (cause) {
       setError(friendlyAuthError(cause, mode === 'login' ? 'sign in' : 'create your account'));
-    } finally { setBusy(false); }
+    } finally { authRequestLock.current = false; setBusy(false); }
   };
 
   const google = async () => {
+    if (authRequestLock.current) return;
+    authRequestLock.current = true;
     setBusy(true); setError(''); setInfo('');
-    if (mode === 'signup' && !agreed) { setError('Please accept the Terms of Service and Privacy Policy first.'); setBusy(false); return; }
+    if (mode === 'signup' && !agreed) { setError('Please accept the Terms of Service and Privacy Policy first.'); authRequestLock.current = false; setBusy(false); return; }
     try {
       const client = await getSupabase();
       if (!client) { setError(friendlyAuthError('Supabase is not configured', mode === 'login' ? 'sign in' : 'create your account')); return; }
@@ -476,7 +577,7 @@ function Auth({ mode, setMode, onBack, markFresh, returnTo }) {
       if (error) setError(friendlyAuthError(error, mode === 'login' ? 'sign in' : 'create your account'));
     } catch (cause) {
       setError(friendlyAuthError(cause, mode === 'login' ? 'sign in' : 'create your account'));
-    } finally { setBusy(false); }
+    } finally { authRequestLock.current = false; setBusy(false); }
   };
 
   return (
