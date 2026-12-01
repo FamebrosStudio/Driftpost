@@ -92,7 +92,7 @@ test('Hair Match branding never overwrites a high-rating reply with the apology'
 
   // Hair Match's own low-rating migration keeps working, even while paused.
   const low = reviewAutoReplyAction({
-    review: { name: 'reviews/hm-1', starRating: 'ONE', reviewReply: { comment: 'Thanks for your feedback' } },
+    review: { name: 'reviews/hm-1', starRating: 'ONE', reviewReply: { comment: DEFAULT_REVIEW_REPLIES[1][0] } },
     rules,
     locationName,
     enabled: false,
@@ -117,6 +117,20 @@ test('Hair Match branding never overwrites a high-rating reply with the apology'
     locationName,
   });
   assert.equal(staysBranded.action, 'none');
+
+  // Unknown Hair Match replies may be manual owner replies and must not be
+  // replaced by the branded migration.
+  const manualHairMatch = reviewAutoReplyAction({
+    review: {
+      name: 'reviews/hm-manual',
+      starRating: 'ONE',
+      reviewReply: { comment: 'Thanks for your feedback — please call me directly.' },
+    },
+    rules,
+    locationName,
+  });
+  assert.equal(manualHairMatch.action, 'none');
+  assert.equal(manualHairMatch.reason, 'manual-or-unknown-reply');
 });
 
 test('a manually written owner reply is never rewritten automatically', () => {

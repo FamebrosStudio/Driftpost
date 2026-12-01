@@ -292,9 +292,12 @@ export function reviewAutoReplyAction({ review, rules = {}, locationName = '', e
   if (existing === desired) return none('already-replied');
 
   // Hair Match keeps its one-time branded replacement on 1-2 star reviews,
-  // including while the automation is paused (its own migration path).
+  // including while the automation is paused (its own migration path). Only
+  // replace text we can identify as app-generated; an unknown reply may have
+  // been written manually by the business owner.
   if (hairMatchBranding) {
     if (existing === HAIR_MATCH_SALON_REPLY) return none('already-branded');
+    if (!reviewReplyBuckets(rules).has(existing)) return none('manual-or-unknown-reply');
     return { action: 'replace', reply: desired, rating, reason: 'hair-match-branding' };
   }
 
