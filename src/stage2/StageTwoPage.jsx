@@ -312,8 +312,8 @@ export default function StageTwoPage({ session, onBack, onSignOut, onNavigate, o
         </div>
         <header className="s2-head">
           <span className="s2-badge">Stage 2 of 3</span>
-          <h1>Create Your Content</h1>
-          <p>{canUseAi ? 'Upload your media, customize your format and let AI create platform-ready content.' : 'Upload your media and prepare platform-ready drafts to review before posting.'}</p>
+          <h1>Build your post</h1>
+          <p>{canUseAi ? 'Add media and write a prompt for platform-ready drafts.' : 'Add media and prepare a draft for each platform.'}</p>
         </header>
         <ProgressSteps current={2} onStep={onStep} />
         <section className="s2-route-summary" aria-label="Post preparation summary">

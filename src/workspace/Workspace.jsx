@@ -462,18 +462,49 @@ export function WorkspaceNav({ page, onNavigate, email, onSignOut }) {
         </nav>
       </div>
     )}
+    {!isMobileDevice && (
+      <aside className="ws-sidebar" aria-label="Workspace">
+        <button type="button" className="ws-wordmark" onClick={() => onNavigate('home')} aria-label="Driftpost overview">
+          <img className="logo-img logo-d" src="/logo-dark-620.png" alt="Driftpost" />
+          <img className="logo-img logo-l" src="/logo-light.png" alt="Driftpost" />
+        </button>
+        <nav className="ws-nav-list" aria-label="Main navigation">
+          {visibleNavGroups.map((group) => (
+            <section className="ws-nav-group" key={group.label}>
+              <span className="ws-nav-label">{group.label}</span>
+              {group.items.map(([id, label, icon]) => {
+                const active = navPage === id || page === id;
+                return <button
+                  key={id}
+                  type="button"
+                  className={active ? 'ws-nav-item is-active' : 'ws-nav-item'}
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => onNavigate(id)}
+                >
+                  <Icon name={icon} size={17} /><span>{label}</span>
+                </button>;
+              })}
+            </section>
+          ))}
+        </nav>
+        <div className="ws-sidebar-foot">
+          <button type="button" className={page === 'settings' ? 'ws-nav-item is-active' : 'ws-nav-item'} aria-current={page === 'settings' ? 'page' : undefined} onClick={() => onNavigate('settings')}>
+            <Icon name="gear" size={17} /><span>Settings</span>
+          </button>
+          <div className="ws-account-chip">
+            <span className="ws-user-dot" aria-hidden="true">{(email || 'D').trim().charAt(0).toUpperCase()}</span>
+            <span className="ws-user-email" title={email}>{email || 'Workspace account'}</span>
+            {onSignOut && <button type="button" className="ws-account-exit" onClick={onSignOut} aria-label="Sign out" title="Sign out"><SignOutGlyph /></button>}
+          </div>
+        </div>
+      </aside>
+    )}
   </>;
 }
 
 function PageFrame({ page, onNavigate, email, onSignOut, eyebrow, title, intro, children, action }) {
-  const sections = page === 'home' || page === 'calendar' || page === 'history'
-    ? { label: 'Publishing desk', items: [['home', 'Overview'], ['calendar', 'Calendar'], ['history', 'History']] }
-    : page === 'analytics' || page === 'automations'
-      ? { label: 'Insights & tools', items: [['analytics', 'Analytics'], ['automations', 'Automations']] }
-      : null;
   return <div className="ws"><WorkspaceNav page={page} onNavigate={onNavigate} email={email} onSignOut={onSignOut} />
     <main className="ws-main" key={page}><div className="ws-heading"><div><span className="ws-eyebrow">{eyebrow}</span><h1>{title}</h1>{intro && <p>{intro}</p>}</div>{action && <div className="ws-heading-action">{action}</div>}</div>
-      {sections && <nav className="ws-section-tabs" aria-label={sections.label}>{sections.items.map(([id, label]) => <button key={id} type="button" className={page === id ? 'is-active' : ''} aria-current={page === id ? 'page' : undefined} onClick={() => onNavigate(id)}>{label}</button>)}</nav>}
       {children}</main>
   </div>;
 }
@@ -494,8 +525,32 @@ export function DashboardPage({ session, onNavigate, onCreate, onSignOut }) {
   const posts = useMemo(readPostLog, []);
   const upcoming = (schedules || []).filter((s) => s.status === 'scheduled').slice(0, 4);
   const connectedPlatforms = PLATFORMS.filter((platform) => connections?.some((account) => account.platform === platform.id));
-  return <PageFrame page="home" onNavigate={onNavigate} email={session.user?.email} onSignOut={onSignOut} eyebrow="Overview" title="Overview" intro="">
-    <BorderGlow className="bg-glow" backgroundColor="#111114" borderRadius={14} glowColor="217 91 60" colors={['#3b82f6', '#60a5fa', '#93c5fd']} fillOpacity={0.12} glowRadius={22}><section className="ws-welcome"><div><span className="ws-eyebrow">Publishing desk</span><h2>One post, across your channels</h2><div className="ws-welcome-actions"><BorderGlow className="btn-glow ws-btn-glow" backgroundColor="#111114" borderRadius={10} glowColor="217 91 60" colors={['#3b82f6', '#60a5fa', '#93c5fd']} fillOpacity={0.3} glowRadius={22}><button className="ws-primary" onClick={onCreate}>Create a post <Icon name="arrowRight" size={15} /></button></BorderGlow>{isAiAccount(session.user?.email) && <BorderGlow className="btn-glow ws-btn-glow" backgroundColor="#111114" borderRadius={10} glowColor="217 91 60" colors={['#3b82f6', '#60a5fa', '#93c5fd']} fillOpacity={0.3} glowRadius={22}><button className="ws-secondary ws-team-entry" onClick={() => onNavigate('team-video')}>Send a team video <Icon name="arrowRight" size={15} /></button></BorderGlow>}</div></div><div className="ws-welcome-route" aria-label={`${connectedPlatforms.length} connected publishing channels`}>{connectedPlatforms.length ? connectedPlatforms.map((platform, index) => <span className="ws-route-stop" key={platform.id} style={{ '--route-order': index }} title={platform.name}><BrandIcon id={platform.id} size={18} /><small>{platform.name}</small></span>) : <span className="ws-route-empty">No channels connected</span>}</div></section></BorderGlow>
+  const recentPosts = posts.slice(0, 3);
+  const firstRun = connections !== null && connections.length === 0;
+  const loadingConnections = connections === null;
+  return <PageFrame page="home" onNavigate={onNavigate} email={session.user?.email} onSignOut={onSignOut} eyebrow="Publishing desk" title="Overview" intro="Your brands, channels and upcoming posts—together in one place.">
+    <section className={`ws-welcome${firstRun ? ' is-first-run' : ''}`}>
+      <div className="ws-welcome-copy">
+        <span className="ws-eyebrow">{loadingConnections ? 'Loading workspace' : firstRun ? 'A good place to start' : 'One idea for every channel'}</span>
+        <h2>{loadingConnections ? 'Getting your channels ready.' : firstRun ? 'Connect your first channel.' : 'Make one post travel further.'}</h2>
+        <p>{loadingConnections
+          ? 'Your publishing desk will be ready in a moment.'
+          : firstRun
+            ? 'Connect the accounts you publish to. We will guide you through choosing destinations and preparing your first post.'
+            : 'Choose your destinations, shape each platform version, then publish now or schedule it for later.'}</p>
+        <div className="ws-welcome-actions">
+          <button className="ws-primary" disabled={loadingConnections} onClick={() => firstRun ? onNavigate('accounts') : onCreate}>
+            {loadingConnections ? 'Checking accounts…' : firstRun ? 'Connect accounts' : 'Create a post'} {!loadingConnections && <Icon name="arrowRight" size={15} />}
+          </button>
+          {isAiAccount(session.user?.email) && <button className="ws-secondary ws-team-entry" onClick={() => onNavigate('team-video')}>Team video <Icon name="arrowRight" size={15} /></button>}
+        </div>
+      </div>
+      <div className="ws-welcome-route" aria-label={`${connectedPlatforms.length} connected publishing channels`}>
+        <span className="ws-route-heading"><b>YOUR DESTINATIONS</b><small>{String(connectedPlatforms.length).padStart(2, '0')} / 04</small></span>
+        {connectedPlatforms.length ? connectedPlatforms.map((platform, index) => <span className="ws-route-stop" key={platform.id} style={{ '--route-order': index }} title={platform.name}><BrandIcon id={platform.id} size={18} /><small>{platform.name}</small><i aria-hidden="true" /></span>) : <button type="button" className="ws-route-empty" onClick={() => onNavigate('accounts')}>Connect a channel to see it here <Icon name="arrowRight" size={14} /></button>}
+      </div>
+      <div className="ws-welcome-foot"><span><i />{loadingConnections ? 'Loading accounts' : connections.length ? `${connections.length} accounts ready` : 'Workspace setup'}</span><span>{schedules === null ? 'Checking your schedule...' : `${upcoming.length} posts coming up`}</span><span className="ws-welcome-foot-mark">PLAN / PREPARE / PUBLISH</span></div>
+    </section>
     <div className="ws-stat-grid">
       <BorderGlow className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><article className="ws-stat"><span>Connected accounts</span><strong>{connections === null ? '—' : connections.length}</strong><small>{connections?.length ? 'Ready to publish' : 'Connect your first channel'}</small><button onClick={() => onNavigate('accounts')}>Manage accounts <Icon name="arrowRight" size={13} /></button></article></BorderGlow>
       <BorderGlow className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><article className="ws-stat"><span>Scheduled posts</span><strong>{schedules === null ? '—' : schedules.filter((s) => s.status === 'scheduled').length}</strong><small>Waiting in your calendar</small><button onClick={() => onNavigate('calendar')}>Open calendar <Icon name="arrowRight" size={13} /></button></article></BorderGlow>
@@ -505,6 +560,14 @@ export function DashboardPage({ session, onNavigate, onCreate, onSignOut }) {
       <BorderGlow className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><section className="ws-panel"><div className="ws-panel-head"><div><span className="ws-eyebrow">Coming up</span><h2>Next on your calendar</h2></div><button className="ws-text-button" onClick={() => onNavigate('calendar')}>View calendar <Icon name="arrowRight" size={13} /></button></div>
         {upcoming.length ? <div className="ws-upcoming">{upcoming.map((item) => <div className="ws-upcoming-row" key={item.id}><span className="ws-icon"><BrandIcon id={item.platform} size={17} /></span><div><b>{platformName(item.platform)}</b><small>{item.body?.text || item.body?.caption || 'Scheduled post'}</small></div><time>{new Date(item.scheduled_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}<small>{new Date(item.scheduled_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</small></time></div>)}</div> : <div className="ws-empty"><span><Icon name="calendar" size={22} /></span><b>No upcoming posts</b><small>Your next scheduled post will show up here.</small><button onClick={() => onNavigate('calendar')}>Plan a post <Icon name="arrowRight" size={13} /></button></div>}
       </section></BorderGlow>
+      <section className="ws-panel ws-recent-panel">
+        <div className="ws-panel-head"><div><span className="ws-eyebrow">Recently published</span><h2>Still moving</h2></div><button className="ws-text-button" onClick={() => onNavigate('history')}>Open history <Icon name="arrowRight" size={13} /></button></div>
+        {recentPosts.length ? <div className="ws-recent-list">{recentPosts.map((post, index) => <article className="ws-recent-row" key={`${post.at}-${post.platform}-${index}`}>
+          <span className="ws-recent-platform"><BrandIcon id={post.platform} size={17} /></span>
+          <div><b>{platformName(post.platform)}</b><small>{post.text || 'Published post'}</small></div>
+          <time>{Number(post.at) ? new Date(Number(post.at)).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '—'}</time>
+        </article>)}</div> : <div className="ws-recent-empty"><span className="ws-recent-mark" aria-hidden="true">✳</span><b>Your next post starts here.</b><small>Published posts will appear here, with a shortcut to the full history.</small><button onClick={onCreate}>Create your first post <Icon name="arrowRight" size={13} /></button></div>}
+      </section>
     </div>
     <footer className="ws-footnote">Your publishing details stay in your account. Overview metrics reflect the post history saved in this browser.</footer>
   </PageFrame>;

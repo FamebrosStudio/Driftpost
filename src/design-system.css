@@ -89,18 +89,16 @@ input, textarea, select { accent-color: var(--dp-accent); }
 [data-theme="light"] #root .stage1, [data-theme="light"] #root .stage2,
 [data-theme="light"] #root .stage3, [data-theme="light"] #root .team-video-page,
 [data-theme="light"] #root .approval-page { color: var(--dp-ink); }
-#root .ws *, #root .hist-shell *, #root .connect *, #root .welcome *,
-#root .stage1 *, #root .stage2 *, #root .stage3 *, #root .team-video-page *,
-#root .approval-page * { border-radius: var(--dp-radius-sm) !important; }
 #root .ws :is(button, input, select, textarea), #root .hist-shell :is(button, input, select, textarea),
 #root .connect :is(button, input, select, textarea), #root .stage1 :is(button, input, select, textarea),
 #root .stage2 :is(button, input, select, textarea), #root .stage3 :is(button, input, select, textarea) {
-  min-height: 40px;
+  min-height: 36px;
 }
 #root .ws :is(.ws-panel, .ws-stat, .ws-welcome, .ws-create-mode-card),
 #root .hist-shell :is(.hist-panel, .hist-row), #root .connect :is(.cn-card, .cn-brands),
-#root .stage1 .setup-card, #root .stage2 .s2-sec, #root .stage3 .s3-work,
-#root .team-video-page :is(section, article), #root .approval-page .approval-card {
+  #root .stage1 .setup-card, #root .stage2 .s2-sec, #root .stage3 .s3-work,
+  #root .team-video-page .team-video-panel, #root .team-video-review-page :is(.team-review-summary, .team-review-detail),
+  #root .approval-page .approval-card {
   border: 1px solid var(--dp-line) !important;
   background: var(--dp-surface) !important;
   box-shadow: var(--dp-shadow);
@@ -116,20 +114,6 @@ input, textarea, select { accent-color: var(--dp-accent); }
 #root .stage1 .setup-card, #root .stage2 .s2-sec, #root .stage3 .s3-work {
   transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
   box-shadow: 0 1px 2px #00000014, 0 14px 36px #0000000d;
-}
-#root .ws :is(button, input, textarea, select), #root .hist-shell :is(button, input, textarea, select),
-#root .connect :is(button, input, textarea, select), #root .stage1 :is(button, input, textarea, select),
-#root .stage2 :is(button, input, textarea, select), #root .stage3 :is(button, input, textarea, select) {
-  font-size: max(13px, 1em);
-}
-#root .ws button:not(.ws-account-exit), #root .hist-shell button, #root .connect button,
-#root .stage1 button, #root .stage2 button, #root .stage3 button {
-  min-height: 44px;
-}
-#root .ws :is(.ws-eyebrow, .ws-nav-label), #root .stage1-badge,
-#root .s2-badge, #root .s3-badge, #root .stage1 :is(small, .s1-note, .s1-empty),
-#root .stage2 :is(small, .s2-note), #root .stage3 :is(small, .s3-note) {
-  font-size: max(12px, 1em);
 }
 #root .ws .ws-topbar, #root .stage1 .ws-topbar, #root .stage2 .ws-topbar, #root .stage3 .ws-topbar,
 #root .hist-shell .ws-topbar {
@@ -150,10 +134,7 @@ input, textarea, select { accent-color: var(--dp-accent); }
 #root :is(.ws, .stage1, .stage2, .stage3, .connect, .hist-shell) :is(h1, h2, h3, label, button) {
   font-kerning: normal; font-feature-settings: "kern" 1, "liga" 1;
 }
-#root :is(.ws, .stage1, .stage2, .stage3, .connect, .hist-shell) :is(small, .ws-eyebrow, .s1-badge, .s2-badge, .s3-badge) {
-  font-size: max(12px, .74rem); font-weight: 520;
-}
-#root :is(.ws, .stage1, .stage2, .stage3, .connect, .hist-shell) :is(button, [role="button"], input, select) { min-width: 44px; min-height: 44px; }
+#root :is(.ws, .stage1, .stage2, .stage3, .connect, .hist-shell) :is(button, [role="button"], input, select) { min-width: 0; }
 #root .ws :is(.ws-eyebrow, .ws-nav-label), #root .stage1-badge,
 #root .s2-badge, #root .s3-badge { color: var(--dp-accent) !important; }
 #root .ws :is(.ws-primary, .ws-secondary, .ws-text-button, .ws-cancel, .ws-month-actions button),
@@ -295,8 +276,11 @@ input, textarea, select { accent-color: var(--dp-accent); }
 #root .ws .ws-days { -webkit-overflow-scrolling: touch; }
 
 /* Landing gets the louder electric/lavender/acid treatment; console stays restrained. */
-#root .landing { overflow: visible; color: #eef2ff; background: #0c1020; }
-#root .landing .landing-cbg { display: none; }
+#root .landing {
+  overflow: visible;
+  color: #eef2ff;
+  background: #0c1020;
+}
 #root .landing .land-nav, #root .landing .land-foot { border-color: #ffffff1a; }
 #root .landing .landing-kicker { color: #c9f94b; border-color: #c9f94b55; background: #191f2d; border-radius: 999px !important; }
 #root .landing h1 { letter-spacing: -.06em; }
@@ -524,6 +508,35 @@ input, textarea, select { accent-color: var(--dp-accent); }
   #root .landing .showcase-media::after, #root .landing .showcase-link span,
   #root .landing .landing-progress-ring, #root .landing .landing-progress-ring__value { transition: none !important; }
   #root .landing .landing-showcase.is-revealed, #root .landing .zig-row.is-revealed { animation: none !important; }
+}
+
+/* The desktop workspace uses one persistent rail, not a second floating dock. */
+@media (min-width: 761px) {
+  #root .ws > .ws-topbar {
+    left: 252px !important;
+    width: calc(100% - 252px) !important;
+    min-height: 64px !important;
+    padding: 8px 30px !important;
+    border: 0 !important;
+    border-bottom: 1px solid var(--dp-line) !important;
+    border-radius: 0 !important;
+    background: color-mix(in srgb, var(--dp-bg) 94%, transparent) !important;
+    backdrop-filter: blur(16px) !important;
+  }
+  #root .ws > .ws-topbar > .ws-wordmark { display: none !important; }
+  #root .ws > .ws-topbar .ws-user { margin-left: auto; }
+  #root .ws > .ws-topbar .ws-user > button[aria-label="Settings"],
+  #root .ws > .ws-topbar .ws-user > button[aria-label="Sign out"] { display: none !important; }
+  #root .ws .ws-topnav { display: none !important; }
+  #root .ws > .ws-main {
+    height: 100dvh;
+    min-height: 100dvh;
+    overflow-y: auto;
+    padding: 104px clamp(30px, 4vw, 64px) 64px !important;
+  }
+}
+@media (max-width: 760px) {
+  #root .ws-sidebar { display: none !important; }
 }
 @keyframes dp-page-enter {
   from { opacity: 0; transform: translateY(5px); }
@@ -782,4 +795,266 @@ input, textarea, select { accent-color: var(--dp-accent); }
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-old(root), ::view-transition-new(root) { animation: none !important; }
   #root .ws .ws-odometer > span { animation: none !important; }
+}
+
+/* Normal document flow keeps bottom content reachable and actions in context. */
+#root .ws,
+#root .hist-shell,
+#root :is(.stage1, .stage2, .stage3, .connect) {
+  height: auto !important;
+  min-height: 100dvh;
+  max-height: none !important;
+  overflow: visible !important;
+}
+#root .ws > .ws-main,
+#root .ws > .connect,
+#root .hist-shell > .hist,
+#root .stage1-in,
+#root .stage2-in,
+#root .stage3-in,
+#root .team-video-main,
+#root .team-review-main {
+  height: auto !important;
+  min-height: 100dvh;
+  max-height: none !important;
+  overflow: visible !important;
+  overscroll-behavior: auto;
+}
+#root :is(.stage1, .stage2, .stage3, .connect) :is(.continue-bar, .s2-continue-bar, .s3-pub, .cn-bar) {
+  position: static !important;
+  inset: auto !important;
+  transform: none !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  margin: 24px 0 8px !important;
+  padding: 16px 0 calc(20px + env(safe-area-inset-bottom)) !important;
+  display: flex !important;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  gap: 12px;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  z-index: auto !important;
+}
+#root :is(.stage1, .stage2, .stage3, .connect) :is(.continue-bar, .s2-continue-bar, .cn-bar) :is(.continue-hint, .s2-continue-hint, .cn-hintline) {
+  margin: 0 auto 0 0;
+  text-align: left;
+}
+#root :is(.continue-bar, .s2-continue-bar) :is(.continue-btn, .s2-continue-btn),
+#root .cn-bar .cn-next {
+  min-width: 180px;
+  min-height: 46px;
+  border-radius: 12px !important;
+}
+#root .s3-pub {
+  position: static !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 12px;
+  margin: 24px 0 0 !important;
+}
+#root .s3-pub-row { width: 100%; flex-wrap: wrap; }
+#root .s3-pub-actions {
+  display: flex;
+  width: min(680px, 100%);
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+#root .s3-pub-actions :is(.s3-postall, .s3-schedall) { width: auto; min-width: min(220px, 100%); flex: 1 1 220px; }
+
+/* Consistent ambience and spacing across the signed-in experience. */
+#root :is(.ws, .hist-shell, .stage1, .stage2, .stage3, .connect) {
+  background:
+    radial-gradient(ellipse at 82% 0%, color-mix(in srgb, var(--dp-accent, #67b7ff) 9%, transparent), transparent 38rem),
+    radial-gradient(ellipse at 12% 72%, color-mix(in srgb, #8b7cff 6%, transparent), transparent 34rem),
+    var(--dp-bg, var(--bg));
+  background-attachment: fixed;
+}
+#root :is(.ws-main, .stage1-in, .stage2-in, .stage3-in, .connect-in, .hist-in) {
+  padding-bottom: max(48px, env(safe-area-inset-bottom)) !important;
+}
+#root .hist-shell > .hist {
+  width: calc(100% - 252px) !important;
+  margin-left: 252px !important;
+  padding: 0 !important;
+}
+#root .hist > .hist-in {
+  width: 100% !important;
+  max-width: 1480px !important;
+  min-height: 100dvh;
+  margin: 0 auto !important;
+  padding: 92px clamp(24px, 4vw, 64px) 64px !important;
+}
+#root .stage1-in { padding-top: 82px !important; }
+#root .cn-connect-overview > div,
+#root .stage1 .s1-route-summary > div:not(.s1-route-next),
+#root .stage2 .s2-route-summary > div:not(.s2-route-platforms) { flex: 1 1 0; }
+#root .hist-heading { margin: 0 0 20px !important; }
+#root .hist-heading h1 { font-size: clamp(30px, 3.5vw, 42px) !important; }
+#root .hist-row + .hist-row { margin-top: 10px; }
+#root .ws-dashboard-grid,
+#root .ws-calendar-layout,
+#root .ws-campaign-layout,
+#root .stage1-cards,
+#root .s2-composer-layout,
+#root .s3-cols { gap: clamp(14px, 1.5vw, 22px) !important; }
+#root .stage1-cards .s1-divider { margin: 4px 0 !important; }
+#root .stage1-in,
+#root .stage2-in,
+#root .stage3-in { padding-top: 26px !important; }
+#root .stage2-in { display: block !important; }
+#root .stage1-head,
+#root .s2-head,
+#root .s3-head { margin-top: 8px !important; }
+#root .s1-ways { max-width: 64ch; margin: 10px 0 18px !important; text-align: left; }
+#root .s1-route-summary { min-height: 62px !important; margin: 12px 0 16px !important; }
+#root .s2-route-summary,
+#root .s3-review-summary { margin: 12px 0 16px !important; }
+#root :is(.setup-card, .s2-sec, .s3-work, .ws-panel, .hist-row, .cn-card) {
+  box-shadow: 0 10px 28px -24px rgba(0, 0, 0, .72);
+}
+#root :is(.setup-card, .s2-sec, .s3-work, .ws-panel, .cn-card) {
+  border-radius: 16px !important;
+}
+#root .land-nav.land-nav-apple {
+  width: min(1320px, calc(100% - 48px));
+  min-height: 68px;
+  margin: 20px auto 0;
+  padding: 9px 12px 9px 20px;
+  border: 1px solid rgba(148, 163, 184, .2);
+  border-radius: 18px !important;
+  background: rgba(9, 13, 21, .72);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .2), inset 0 1px rgba(255, 255, 255, .06);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+}
+#root .landing-apple .landing-ambient-glow {
+  opacity: .8;
+  background:
+    radial-gradient(ellipse at 18% 24%, rgba(41, 119, 255, .25), transparent 34%),
+    radial-gradient(ellipse at 78% 30%, rgba(118, 74, 255, .21), transparent 35%),
+    radial-gradient(ellipse at 56% 88%, rgba(31, 190, 197, .13), transparent 38%);
+  filter: blur(25px);
+  animation: dpLandingAmbient 22s ease-in-out infinite alternate;
+}
+@keyframes dpLandingAmbient {
+  from { transform: scale(1) translate3d(-1%, -1%, 0); }
+  to { transform: scale(1.12) translate3d(2%, 1.5%, 0); }
+}
+@media (max-width: 900px) {
+  #root .hist-shell > .hist { width: 100% !important; margin-left: 0 !important; }
+  #root .hist > .hist-in { padding: 82px 20px 88px !important; }
+  #root :is(.stage1, .stage2, .stage3) { padding-left: 0 !important; padding-bottom: 0 !important; }
+}
+@media (max-width: 700px) {
+  #root .ws-pc-dock-wrap { display: none !important; }
+  #root .land-nav.land-nav-apple {
+    width: calc(100% - 24px);
+    min-height: 58px;
+    margin-top: 12px;
+    padding: 8px 10px 8px 14px;
+    border-radius: 15px !important;
+  }
+  #root :is(.continue-bar, .s2-continue-bar, .cn-bar) {
+    justify-content: stretch !important;
+    padding-top: 14px !important;
+  }
+  #root :is(.continue-bar, .s2-continue-bar, .cn-bar) :is(.continue-btn, .s2-continue-btn, .cn-next) { width: 100%; }
+  #root .s3-pub-actions { justify-content: stretch; }
+  #root .s3-pub-actions > button { flex: 1 1 100%; }
+  #root .s1-route-summary,
+  #root .s1-ways,
+  #root .s1-route-next,
+  #root .cn-connect-next { display: none !important; }
+  #root .s2-route-platforms { flex-wrap: wrap; }
+  #root .stage1-in { padding-top: 78px !important; }
+}
+@media (min-width: 701px) {
+  #root .ws-pc-dock-wrap { display: none !important; }
+}
+@media (max-width: 700px) {
+  #root .hist > .hist-in { padding: 82px 14px 96px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #root .landing-apple .landing-ambient-glow { animation: none !important; }
+}
+
+/* The old mobile/desktop dock rules used higher-specificity fixed positioning.
+   Override them explicitly so stage actions stay after their content. */
+html:not([data-device="mobile"]) #root :is(.stage1, .stage2, .stage3, .connect) :is(.continue-bar, .s2-continue-bar, .s3-pub, .cn-bar),
+html[data-device="mobile"] #root :is(.stage1, .stage2, .stage3, .connect) :is(.continue-bar, .s2-continue-bar, .s3-pub, .cn-bar) {
+  position: static !important;
+  inset: auto !important;
+  left: auto !important;
+  right: auto !important;
+  bottom: auto !important;
+  transform: none !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  margin: 24px 0 8px !important;
+  padding: 16px 0 calc(24px + env(safe-area-inset-bottom)) !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html:not([data-device="mobile"]) #root .ws-pc-dock-wrap { display: none !important; }
+@media (max-width: 900px) {
+  #root .s2-composer-layout { grid-template-columns: minmax(0, 1fr) !important; }
+  #root .s2-composer-media,
+  #root .s3-media-column { position: static !important; }
+}
+@media (max-width: 700px) {
+  #root .stage1-cards { grid-template-columns: minmax(0, 1fr) !important; }
+  #root .stage1 .setup-card { min-height: 0 !important; padding: 18px !important; }
+  #root .stage1 .setup-card > .setup-select {
+    display: grid !important;
+    justify-items: start !important;
+    align-content: start;
+    width: 100%;
+    min-height: 0;
+    padding: 0;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    color: inherit;
+    text-align: left !important;
+  }
+}
+#root .stage1-badge { color: var(--dp-accent) !important; }
+#root .stage1 .s1-route-summary,
+#root .stage1 .s1-ways { display: none !important; }
+#root .stage1 .setup-card > .setup-select {
+  display: grid !important;
+  justify-items: start !important;
+  align-content: start;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: inherit;
+  text-align: left !important;
+}
+#root .stage1 .setup-card > .setup-select h2,
+#root .stage1 .setup-card > .setup-select .sum { justify-self: start; text-align: left; }
+#root .stage1 > .stage1-in { padding-top: 68px !important; }
+@media (max-width: 700px) {
+  #root .hist > .hist-in { padding-top: 120px !important; }
+  #root .connect .cn-grid { grid-template-columns: minmax(0, 1fr) !important; }
+  #root .stage1 > .stage1-in { padding-top: 78px !important; }
+  #root .ws > .ws-main { padding-bottom: calc(112px + env(safe-area-inset-bottom)) !important; }
+  #root :is(.continue-bar, .s2-continue-bar, .cn-bar) { padding-bottom: calc(112px + env(safe-area-inset-bottom)) !important; }
 }

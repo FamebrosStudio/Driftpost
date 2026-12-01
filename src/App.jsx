@@ -8,11 +8,15 @@ import PageLoading from './PageLoading.jsx';
 import ApprovalPage from './workspace/ApprovalPage.jsx';
 import { NotFoundPage, OfflinePage, ServerStartingPage, useConnectivity, useServerReadiness } from './RecoveryPages.jsx';
 import { apiRequestUrl } from './lib.js';
-import CursorGrid from './components/reactbits/CursorGrid.jsx';
 import BorderGlow from './components/reactbits/BorderGlow.jsx';
 import DriftIcon from './components/DriftIcons.jsx';
+import Aurora from './components/Aurora.jsx';
+import { GlowingEffect } from './components/ui/glowing-effect.jsx';
+import Lenis from 'lenis';
+import 'lenis/dist/lenis.css';
 
 const Console = lazy(() => import('./console.jsx'));
+const ColorBends = lazy(() => import('./components/ColorBends.jsx'));
 
 function SpotLine({ text }) {
   const ref = useRef(null);
@@ -228,13 +232,13 @@ const PUB_CONTENT = {
     title: 'Asked often.',
     intro: '',
     sections: [
-      { h: 'Is it free?', p: 'Yes while in beta. YouTube, Meta and Supabase free tiers cover normal agency volume. X may need a paid tier if you post at high volume — that is X billing you, not us.' },
-      { h: 'Why is a page missing after connecting?', p: 'Meta only returns pages the logged-in person can manage and the accounts selected during connection. Reconnect with the right portfolio and grant access to the Pages and Instagram accounts you need.' },
-      { h: 'Where are my tokens?', p: 'Encrypted in your Supabase project. The app servers never log them, and disconnecting deletes them.' },
-      { h: 'Can clients share one login?', p: 'Yes — connect every portfolio under one login and switch brands from the menu. Or give each client their own login for strict isolation. Both work.' },
-      { h: 'Can I schedule posts in batches or repeat them?', p: 'Yes. Schedule from the composer, set a weekly, two-week or 30-day repeat, or import up to 10 caption rows from a CSV. Review scheduled posts in Calendar or History.' },
-      { h: 'Does Instagram Auto DM work after I save a rule?', p: 'The rule editor supports comment keyword replies and replies to incoming DMs. Live replies also require a configured Meta webhook, approved Meta permissions and a connected Instagram professional account.' },
-      { h: 'Can someone approve a post before it publishes?', p: 'Yes. Request approval while scheduling to create a private review link. The post waits in the schedule until the reviewer approves it.' },
+      { h: 'Why is a page missing after connecting?', p: 'Meta only returns pages the logged-in person can manage and the accounts selected during connection. Reconnect with the right portfolio and grant access to the Pages and Instagram accounts you need.', group: 'Accounts' },
+      { h: 'Can clients share one login?', p: 'Yes — connect every portfolio under one login and switch brands from the menu. Or give each client their own login for strict isolation. Both work.', group: 'Accounts' },
+      { h: 'Where are my tokens?', p: 'Encrypted in your Supabase project. The app servers never log them, and disconnecting deletes them.', group: 'Accounts' },
+      { h: 'Can I schedule posts in batches or repeat them?', p: 'Yes. Schedule from the composer, set a weekly, two-week or 30-day repeat, or import up to 10 caption rows from a CSV. Review scheduled posts in Calendar or History.', group: 'Publishing' },
+      { h: 'Does Instagram Auto DM work after I save a rule?', p: 'The rule editor supports comment keyword replies and replies to incoming DMs. Live replies also require a configured Meta webhook, approved Meta permissions and a connected Instagram professional account.', group: 'Publishing' },
+      { h: 'Can someone approve a post before it publishes?', p: 'Yes. Request approval while scheduling to create a private review link. The post waits in the schedule until the reviewer approves it.', group: 'Publishing' },
+      { h: 'Is it free?', p: 'Yes while in beta. YouTube, Meta and Supabase free tiers cover normal agency volume. X may need a paid tier if you post at high volume — that is X billing you, not us.', group: 'Plans & privacy' },
     ],
   },
   contact: {
@@ -374,31 +378,230 @@ const PUB_CONTENT = {
   },
 };
 
+function FaqPage({ content }) {
+  const groups = ['Accounts', 'Publishing', 'Plans & privacy'];
+  const [activeGroup, setActiveGroup] = useState(groups[0]);
+  const [openQuestion, setOpenQuestion] = useState(content.sections.find((item) => item.group === groups[0])?.h || null);
+  const visibleQuestions = content.sections.filter((item) => item.group === activeGroup);
+  return (
+    <main className="public-doc-page faq-page">
+      <header className="public-doc-hero faq-hero">
+        <span className="public-doc-kicker">Help center / FAQ</span>
+        <h1>Answers for your next post.</h1>
+        <p>Quick, straight answers about accounts, publishing, pricing and privacy.</p>
+      </header>
+      <section className="faq-layout" aria-label="Frequently asked questions">
+        <div className="faq-category-panel">
+          <span className="faq-category-label">Browse by topic</span>
+          <div className="faq-category-tabs" role="tablist" aria-label="FAQ topics">
+            {groups.map((group, index) => (
+              <button
+                key={group}
+                id={`faq-tab-${index}`}
+                type="button"
+                role="tab"
+                aria-selected={activeGroup === group}
+                aria-controls="faq-questions"
+                className={activeGroup === group ? 'is-selected' : ''}
+                onClick={() => {
+                  setActiveGroup(group);
+                  setOpenQuestion(content.sections.find((item) => item.group === group)?.h || null);
+                }}
+              >
+                <span>{group}</span>
+                <span className="faq-tab-count">{content.sections.filter((item) => item.group === group).length}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="faq-question-list" id="faq-questions" role="tabpanel" aria-labelledby={`faq-tab-${groups.indexOf(activeGroup)}`}>
+          <div className="faq-question-heading">
+            <span>{activeGroup}</span>
+            <span>{String(visibleQuestions.length).padStart(2, '0')} questions</span>
+          </div>
+          {visibleQuestions.map((item, index) => {
+            const isOpen = openQuestion === item.h;
+            const answerId = `faq-answer-${groups.indexOf(activeGroup)}-${index}`;
+            return (
+              <article className={`faq-question${isOpen ? ' is-open' : ''}`} key={item.h}>
+                <h2>
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    aria-controls={answerId}
+                    onClick={() => setOpenQuestion(isOpen ? null : item.h)}
+                  >
+                    <span>{item.h}</span>
+                    <span className="faq-question-toggle" aria-hidden="true">{isOpen ? '−' : '+'}</span>
+                  </button>
+                </h2>
+                <div className={`faq-answer${isOpen ? ' is-open' : ''}`} id={answerId} aria-hidden={!isOpen}>
+                  <p>{item.p}</p>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+        <div className="faq-contact-card">
+          <GlowingEffect disabled={false} />
+          <span className="faq-contact-icon" aria-hidden="true">?</span>
+          <div>
+            <b>Still need help?</b>
+            <p>Tell us what you’re trying to do and we’ll point you in the right direction.</p>
+          </div>
+          <a href="mailto:famebros.studio@gmail.com">Contact support <span aria-hidden="true">↗</span></a>
+        </div>
+      </section>
+    </main>
+  );
+}
+
 function DocPage({ page }) {
   const c = PUB_CONTENT[page];
   if (!c) return (
-    <div className="doc-wrap" role="status">
-      <div className="landing-kicker">Driftpost</div>
-      <h1 className="doc-title">This page isn’t available.</h1>
-      <p className="doc-intro">The page may have moved. Return to the home page and choose another section.</p>
-    </div>
+    <main className="public-doc-page" role="status">
+      <header className="public-doc-hero">
+        <span className="public-doc-kicker">Driftpost / page not found</span>
+        <h1>This page isn’t available.</h1>
+        <p>The page may have moved. Return home and choose another section.</p>
+      </header>
+      <a className="public-doc-home-link" href="/">Back to Driftpost <span aria-hidden="true">↗</span></a>
+    </main>
   );
+  if (page === 'faq') return <FaqPage content={c} />;
   return (
-    <div className="doc-wrap">
-      <div className="landing-kicker">{c.kicker}</div>
-      <h1 className="doc-title"><SpotLine text={c.title} /></h1>
-      {c.intro && <p className="doc-intro">{c.intro}</p>}
-      <div className="doc-list">
-        {c.sections.map((s, i) => (
-          <div key={i} className="zig-copy"><span className="zig-n">{String(i + 1).padStart(2, '0')}</span><h2>{s.h}</h2><p>{s.p}</p></div>
-        ))}
+    <main className="public-doc-page">
+      <header className="public-doc-hero">
+        <span className="public-doc-kicker">Driftpost / {c.kicker}</span>
+        <h1><SpotLine text={c.title} /></h1>
+        {c.intro && <p>{c.intro}</p>}
+      </header>
+      <div className="public-doc-content">
+        <article className="public-doc-sections">
+          {c.sections.map((section, index) => (
+            <section className="public-doc-section" key={section.h}>
+              <span className="public-doc-section-number">{String(index + 1).padStart(2, '0')}</span>
+              <div>
+                <h2>{section.h}</h2>
+                <p>{section.p}</p>
+              </div>
+            </section>
+          ))}
+        </article>
+        <aside className="public-doc-side-note">
+          <GlowingEffect disabled={false} />
+          <span className="public-doc-side-mark" aria-hidden="true">D</span>
+          <div>
+            <b>Need a hand with this?</b>
+            <p>Tell us what you’re trying to do and we’ll help you find the right answer.</p>
+          </div>
+          <a href="mailto:famebros.studio@gmail.com">Contact support <span aria-hidden="true">↗</span></a>
+        </aside>
       </div>
-    </div>
+    </main>
   );
 }
 
 function Landing({ onEnter, session, pubPage, setPubPage }) {
   const rootRef = useRef(null);
+  const lenisRef = useRef(null);
+  const [colorBendsActive, setColorBendsActive] = useState(false);
+  const [colorBendsMounted, setColorBendsMounted] = useState(false);
+  const [navCompact, setNavCompact] = useState(false);
+  const [navCollapsed, setNavCollapsed] = useState(false);
+  useEffect(() => {
+    let frame = 0;
+    let raf = 0;
+    let idleHandle = 0;
+    let hideTimer = 0;
+    let mounted = false;
+    let active = false;
+    let compact = false;
+    const root = rootRef.current;
+    if (!root) return undefined;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const lenis = reducedMotion ? null : new Lenis({
+      lerp: 0.18,
+      smoothWheel: true,
+      syncTouch: false,
+      wheelMultiplier: 1,
+    });
+    lenisRef.current = lenis;
+    const preloadColorBends = () => import('./components/ColorBends.jsx').catch(() => {});
+    if ('requestIdleCallback' in window) {
+      idleHandle = window.requestIdleCallback(preloadColorBends, { timeout: 1200 });
+    } else {
+      idleHandle = window.setTimeout(preloadColorBends, 500);
+    }
+    const update = (position = window.scrollY) => {
+      const root = rootRef.current;
+      const scrollTop = Math.max(position, root?.scrollTop || 0);
+      const nextCompact = scrollTop > 84;
+      if (nextCompact !== compact) {
+        compact = nextCompact;
+        setNavCompact(nextCompact);
+      }
+      const fadeProgress = Math.min(1, Math.max(0, (scrollTop - 60) / 700));
+      const smoothFade = fadeProgress * fadeProgress * (3 - (2 * fadeProgress));
+      root?.style.setProperty('--landing-bends-opacity', String(smoothFade * 0.28));
+      if (scrollTop > 60) {
+        window.clearTimeout(hideTimer);
+        hideTimer = 0;
+        if (!mounted) {
+          mounted = true;
+          setColorBendsMounted(true);
+        }
+        const nextActive = true;
+        if (nextActive !== active) {
+          active = nextActive;
+          setColorBendsActive(nextActive);
+        }
+      } else {
+        if (active && scrollTop < 24) {
+          active = false;
+          setColorBendsActive(false);
+        }
+        if (mounted && scrollTop < 24 && !hideTimer) {
+          hideTimer = window.setTimeout(() => {
+            hideTimer = 0;
+            mounted = false;
+            setColorBendsMounted(false);
+          }, 760);
+        }
+      }
+    };
+    const onNativeScroll = () => {
+      if (!frame) frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        update();
+      });
+    };
+    const animate = (time) => {
+      lenis?.raf(time);
+      raf = window.requestAnimationFrame(animate);
+    };
+    if (lenis) raf = window.requestAnimationFrame(animate);
+    lenis?.on('scroll', ({ scroll }) => update(scroll));
+    if (!lenis) {
+      window.addEventListener('scroll', onNativeScroll, { passive: true });
+      root.addEventListener('scroll', onNativeScroll, { passive: true });
+    }
+    update(lenis?.scroll ?? window.scrollY);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.cancelAnimationFrame(raf);
+      if ('cancelIdleCallback' in window) window.cancelIdleCallback(idleHandle);
+      else window.clearTimeout(idleHandle);
+      window.clearTimeout(hideTimer);
+      root.style.removeProperty('--landing-bends-opacity');
+      if (!lenis) {
+        window.removeEventListener('scroll', onNativeScroll);
+        root.removeEventListener('scroll', onNativeScroll);
+      }
+      lenis?.destroy();
+      lenisRef.current = null;
+    };
+  }, []);
   useEffect(() => {
     const seo = PUBLIC_SEO[pubPage] || PUBLIC_SEO.home;
     const canonicalUrl = pubPage === 'home'
@@ -437,112 +640,171 @@ function Landing({ onEnter, session, pubPage, setPubPage }) {
     els.forEach((el) => io.observe(el));
     return () => { io.disconnect(); };
   }, [pubPage]);
-  const dock = [
-    { id: 'youtube', tip: 'YouTube — video, titles, tags', href: 'https://www.youtube.com' },
-    { id: 'instagram', tip: 'Instagram — reels, captions', href: 'https://www.instagram.com' },
-    { id: 'facebook', tip: 'Facebook — pages, links', href: 'https://www.facebook.com' },
-    { id: 'x', tip: 'X — 280 chars, media', href: 'https://x.com' },
-  ];
   const cards = [
-    { id: 'youtube', t: 'YouTube, handled', d: 'Titles, descriptions, tags, thumbnails and visibility, with channel totals where YouTube makes them available.' },
-    { id: 'instagram', t: 'Instagram, handled', d: 'Photos, reels, captions and alt text, plus comment-to-DM and incoming reply rules when Meta access is configured.' },
-    { id: 'facebook', t: 'Facebook, handled', d: 'Links, custom previews, action buttons and cross-posting, with scheduled publishing and review links.' },
-    { id: 'x', t: 'X, handled', d: '280 characters, polls, reply controls and media, with one tailored post for each connected platform.' },
+    { id: 'youtube', t: 'YouTube', d: 'Videos with titles, descriptions, tags and thumbnails.' },
+    { id: 'instagram', t: 'Instagram', d: 'Photo and Reel posts with captions, alt text and reply workflows.' },
+    { id: 'facebook', t: 'Facebook', d: 'Page posts, custom link previews, action buttons and cross-posting.' },
+    { id: 'x', t: 'X', d: 'Posts with media, polls and reply controls.' },
   ];
   const steps = [
-    { n: '01', icon: 'users', t: 'Connect once', d: 'Each brand owner links YouTube, Facebook, Instagram and X one time. Tokens stay encrypted; reconnects are one click.' },
-    { n: '02', icon: 'brand', t: 'Pick the brand', d: 'Choose Hair Match Salon, SK Furniture, Velvet Salon — Driftpost auto-loads that brand on all four platforms.' },
-    { n: '03', icon: 'sparkles', t: 'Drop and write', d: 'Add media and start with one caption, then fine-tune text and media for each platform before publishing.' },
-    { n: '04', icon: 'calendar', t: 'Publish or plan ahead', d: 'Publish now, import caption batches, set a weekly or monthly repeat, or hold a post for review.' },
+    { n: '01', icon: 'users', t: 'Connect your channels', d: 'Link YouTube, Instagram, Facebook and X to each brand once.' },
+    { n: '02', icon: 'brand', t: 'Build one post', d: 'Start with one caption and media, then tailor each version for its channel.' },
+    { n: '03', icon: 'calendar', t: 'Review and publish', d: 'Publish now, schedule ahead, repeat on a cadence, or hold for approval.' },
   ];
+  const scrollToSection = (id) => {
+    const target = document.getElementById(id);
+    if (!target) return;
+    if (lenisRef.current) lenisRef.current.scrollTo(target, { offset: -100, duration: 1.5 });
+    else target.scrollIntoView({ behavior: 'auto', block: 'start' });
+  };
   return (
     <div className="landing landing-apple" ref={rootRef}>
-      <div className="landing-cbg" aria-hidden="true">
-        <div className="landing-ambient-glow" />
-        <CursorGrid color="rgba(125, 211, 252, 0.28)" gridColor="rgba(148, 163, 184, 0.08)" cellSize={64} radius={160} />
+      <div className="landing-aurora-layer" aria-hidden="true">
+        <Aurora
+          colorStops={['#d39af2', '#7742df', '#35166f']}
+          amplitude={0.9}
+          blend={0.28}
+          speed={0.28}
+          height={0.46}
+          scale={1.05}
+          glow={0.22}
+          brightness={1.1}
+          layers={1}
+          mouseInteraction={false}
+          intro={false}
+          opacity={0.32}
+          dpr={1}
+          paused={colorBendsActive}
+        />
       </div>
+      {colorBendsMounted && (
+        <div className={`landing-color-bends-layer${colorBendsActive ? ' is-active' : ''}`} aria-hidden="true">
+          <Suspense fallback={null}>
+            <ColorBends
+              className="landing-color-bends"
+              colors={['#51249c', '#8b4bd4', '#bd82e8']}
+              speed={0.12}
+              scale={1.1}
+              frequency={1}
+              warpStrength={0.85}
+              mouseInfluence={0.12}
+              parallax={0.15}
+              noise={0.2}
+              iterations={1}
+              intensity={0.95}
+              bandWidth={5}
+            />
+          </Suspense>
+        </div>
+      )}
 
-      <nav className="land-nav land-nav-apple">
+      <nav className={`land-nav land-nav-apple${navCompact ? ' is-compact' : ''}${navCollapsed ? ' is-collapsed' : ''}`}>
         <button className="land-logo" onClick={() => setPubPage('home')} title="Driftpost home">
           <img className="logo-img logo-d" src="/logo-dark-620.png" srcSet="/logo-dark-620.png 620w, /logo-dark.png 1984w" sizes="180px" width="1984" height="512" fetchpriority="high" decoding="async" alt="Driftpost" />
           <img className="logo-img logo-l" src="/logo-light.png" width="1908" height="512" decoding="async" alt="Driftpost" />
         </button>
         <div className="land-links">
-          {PUB_PAGES.filter((p) => !p.hidden).map((p) => (
-            <button key={p.id} className={pubPage === p.id ? 'on' : ''} onClick={() => setPubPage(p.id)}>{p.label}</button>
-          ))}
+          <button type="button" onClick={() => pubPage === 'home' ? scrollToSection('workflow-section') : setPubPage('how')}>How it works</button>
+          <button type="button" onClick={() => pubPage === 'home' ? scrollToSection('platforms-section') : setPubPage('platforms')}>Platforms</button>
+          <button type="button" onClick={() => setPubPage('faq')}>FAQ</button>
         </div>
         <button className="land-cta-btn" onClick={onEnter}>
           <span>{session ? 'Enter console' : 'Get started'}</span>
           <DriftIcon name="arrowRight" size={14} />
         </button>
+        <button
+          type="button"
+          className="land-nav-toggle"
+          aria-label={navCollapsed ? 'Expand navigation' : 'Collapse navigation'}
+          aria-expanded={!navCollapsed}
+          onClick={() => setNavCollapsed((collapsed) => !collapsed)}
+        >
+          <span className="land-nav-toggle-mark" aria-hidden="true" />
+        </button>
       </nav>
 
       {pubPage === 'home' ? <>
       <header className="landing-in land-hero-apple">
-        <div className="landing-kicker land-pill-badge">
-          <DriftIcon name="sparkles" size={14} />
-          <span>Famebros Studio · One workspace. Four platforms.</span>
-        </div>
-        <h1><SpotLine text="Post once." /><br /><SpotLine text="Everywhere." /></h1>
-        <p>Schedule and publish across Instagram, Facebook, YouTube and X from one calm, unified workspace, with captions, covers, and approvals tailored to every brand.</p>
-        <div className="landing-cta">
-          <button className="land-cta-btn land-cta-hero" onClick={onEnter}>
-            <span>{session ? 'Enter console' : 'Get started free'}</span>
-            <DriftIcon name="arrowRight" size={16} />
-          </button>
-          <button className="land-cta-ghost" onClick={() => setPubPage('how')}>
-            <span>Explore workflow</span>
-          </button>
+        <div className="landing-hero-copy">
+          <span className="landing-kicker">Social publishing for multi-brand teams</span>
+          <h1><SpotLine text="One post." /><br /><SpotLine text="Four channels." /></h1>
+          <p>Plan once, then tailor captions and media for Instagram, Facebook, YouTube and X from one workspace.</p>
+          <div className="landing-cta">
+            <button className="land-cta-btn land-cta-hero" onClick={onEnter}>
+              <span>{session ? 'Enter console' : 'Start free'}</span>
+              <DriftIcon name="arrowRight" size={16} />
+            </button>
+            <button className="land-cta-ghost" onClick={() => scrollToSection('workflow-section')}>
+              <span>See how it works</span>
+            </button>
+          </div>
+          <ul className="landing-hero-points">
+            <li>One starting caption</li>
+            <li>Channel-specific versions</li>
+            <li>Publish or schedule</li>
+          </ul>
         </div>
 
-        <div className="social-dock">
-          {dock.map((d) => (
-            <span key={d.id} className="icon-content">
-              <a data-social={d.id} href={d.href} target="_blank" rel="noreferrer" aria-label={d.tip}><span className="filled" /><BrandIcon id={d.id} size={22} /></a>
-              <span className="tooltip">{d.tip}</span>
-            </span>
+        <div className="landing-product-preview" aria-label="A preview of the Driftpost publishing workflow">
+          <GlowingEffect disabled={false} />
+          <div className="landing-preview-head">
+            <div><span className="landing-preview-dot" /><span>Composer preview</span></div>
+            <span className="landing-preview-step">4 channels</span>
+          </div>
+          <div className="landing-preview-title">
+            <h2>Start with one post</h2>
+            <p>Choose destinations, then tailor each version</p>
+          </div>
+        <div className="landing-preview-channels">
+          {cards.map((card) => (
+            <div className="landing-preview-channel" key={card.id}>
+              <BrandIcon id={card.id} size={19} />
+              <span>{card.t}</span>
+              <span className="landing-preview-ready">
+                <span className="landing-preview-check" aria-hidden="true">✓</span>
+                <span>Ready</span>
+              </span>
+            </div>
           ))}
-        </div>
-
-        <div className="landing-stats land-stats-apple">
-          <span><b>4</b><small>Platforms</small></span>
-          <span><b>47</b><small>Brands</small></span>
-          <span><b>1</b><small>Unified Screen</small></span>
+          </div>
+          <div className="landing-preview-caption">
+            <span>One draft</span>
+            <span>Adjust text and media per channel</span>
+          </div>
+          <div className="landing-preview-footer">
+            <span>Review</span>
+            <span>Publish now</span>
+            <span>Schedule</span>
+          </div>
         </div>
       </header>
 
-      <section className="land-bento-wrap">
+      <section className="land-bento-wrap landing-platforms" id="platforms-section">
         <div className="land-section-head">
-          <span className="land-eyebrow">Built for every channel</span>
-          <h2>Every platform, covered</h2>
+          <span className="land-eyebrow">Four destinations</span>
+          <h2>One workflow across your channels</h2>
         </div>
         <div className="land-bento-grid">
           {cards.map((c) => (
-            <div key={c.id} className="land-bento-card">
-              <span className="land-bento-ic"><BrandIcon id={c.id} size={24} /></span>
+            <article key={c.id} className="land-bento-card land-channel-card">
+              <GlowingEffect disabled={false} />
+              <span className="land-bento-ic"><BrandIcon id={c.id} size={22} /></span>
               <b>{c.t}</b>
               <p>{c.d}</p>
-            </div>
+            </article>
           ))}
-          <div className="land-bento-card land-bento-wide">
-            <span className="land-bento-ic land-bento-ic-accent"><DriftIcon name="trio" size={22} /></span>
-            <div>
-              <b>One workspace, total control</b>
-              <p>CSV batches, finite repeats, shareable approval links, Google Drive team intake, and live account metrics alongside your connected brands.</p>
-            </div>
-          </div>
         </div>
       </section>
 
-      <section className="land-steps-wrap">
+      <section className="land-steps-wrap" id="workflow-section">
         <div className="land-section-head">
-          <span className="land-eyebrow">Workflow</span>
-          <h2>From drop to published in four steps</h2>
+          <span className="land-eyebrow">Three steps</span>
+          <h2>From a draft to a scheduled post</h2>
         </div>
         <div className="land-steps-grid">
           {steps.map((s) => (
             <div key={s.n} className="land-step-card">
+              <GlowingEffect disabled={false} />
               <div className="land-step-top">
                 <span className="land-step-num">{s.n}</span>
                 <span className="land-step-ic"><DriftIcon name={s.icon} size={16} /></span>
@@ -554,13 +816,11 @@ function Landing({ onEnter, session, pubPage, setPubPage }) {
         </div>
       </section>
 
-      <div className="marquee" aria-hidden="true"><div className="marquee-in">
-        {['Velvet Salon', 'SK Furniture', 'Kanchanmala Jewellers', 'Sarang Hospital', 'Luxxe Nail Studio', 'MAP Clothing', 'Pixi Grow', 'Anand Furniture', 'Velvet Salon', 'SK Furniture', 'Kanchanmala Jewellers', 'Sarang Hospital', 'Luxxe Nail Studio', 'MAP Clothing', 'Pixi Grow', 'Anand Furniture'].map((b, i) => <span key={i}>{b} ·</span>)}
-      </div></div>
       </> : <DocPage page={pubPage} />}
 
       <footer className="land-foot land-foot-apple">
         <div className="land-foot-card">
+          <GlowingEffect disabled={false} />
           <h2>Plan and publish from one workspace.</h2>
           <p>Start organizing your brands, schedules, and approvals in seconds.</p>
           <button className="land-cta-btn land-cta-hero" onClick={onEnter}>
@@ -579,7 +839,28 @@ function Landing({ onEnter, session, pubPage, setPubPage }) {
             <span>Picked from the trench of OSIEN</span>
           </a>
           <span>Free while in beta · Your logins never leave the platforms · © {new Date().getFullYear()} Driftpost · Made by Famebros Studio</span>
-          <span className="land-legal"><button className="link" onClick={() => setPubPage('terms')}>Terms</button> · <a className="link" href="/privacy">Privacy Policy</a> · <button className="link" onClick={() => setPubPage('cookies')}>Cookies</button> · <button className="link" onClick={() => setPubPage('acceptable-use')}>Acceptable Use</button> · <button className="link" onClick={() => setPubPage('ai-disclaimer')}>AI Disclaimer</button> · <button className="link" onClick={() => setPubPage('platforms-disclaimer')}>Platforms</button> · <button className="link" onClick={() => setPubPage('copyright')}>Copyright</button> · <button className="link" onClick={() => setPubPage('refunds')}>Refunds</button> · <button className="link" onClick={() => setPubPage('data-deletion')}>Data Deletion</button> · <button className="link" onClick={() => setPubPage('security')}>Security</button> · <button className="link" onClick={() => setPubPage('contact')}>Contact</button></span>
+          <nav className="land-page-links" aria-label="Explore Driftpost">
+            <button className="link" onClick={() => setPubPage('how')}>How it works</button>
+            <button className="link" onClick={() => setPubPage('platforms')}>Platforms</button>
+            <button className="link" onClick={() => setPubPage('faq')}>FAQ</button>
+            <button className="link" onClick={() => setPubPage('about')}>About</button>
+            <button className="link" onClick={() => setPubPage('contact')}>Contact</button>
+          </nav>
+          <details className="land-legal">
+            <summary>Policies &amp; trust</summary>
+            <div className="land-legal-links">
+              <button className="link" onClick={() => setPubPage('terms')}>Terms</button>
+              <button className="link" onClick={() => setPubPage('privacy')}>Privacy</button>
+              <button className="link" onClick={() => setPubPage('cookies')}>Cookies</button>
+              <button className="link" onClick={() => setPubPage('acceptable-use')}>Acceptable use</button>
+              <button className="link" onClick={() => setPubPage('ai-disclaimer')}>AI disclaimer</button>
+              <button className="link" onClick={() => setPubPage('platforms-disclaimer')}>Platform disclaimer</button>
+              <button className="link" onClick={() => setPubPage('copyright')}>Copyright</button>
+              <button className="link" onClick={() => setPubPage('refunds')}>Refunds</button>
+              <button className="link" onClick={() => setPubPage('data-deletion')}>Data deletion</button>
+              <button className="link" onClick={() => setPubPage('security')}>Security</button>
+            </div>
+          </details>
         </div>
       </footer>
     </div>
@@ -881,7 +1162,15 @@ function McpOAuthAuthorization({ pending, session, onCancel }) {
 }
 
 export default function App() {
-  const { session } = useSession();
+  const { session: authSession } = useSession();
+  const localPreview = import.meta.env.DEV
+    && typeof window !== 'undefined'
+    && ['localhost', '127.0.0.1'].includes(window.location.hostname)
+    && new URLSearchParams(window.location.search).get('preview') === '1';
+  const session = authSession || (localPreview ? {
+    access_token: 'local-console-preview',
+    user: { id: 'local-preview-user', email: 'preview@localhost' },
+  } : null);
   const readApprovalId = () => window.location.pathname.match(/^\/approve\/([0-9a-f-]{36})\/?$/i)?.[1] || '';
   const [approvalId, setApprovalId] = useState(() => typeof window !== 'undefined' ? readApprovalId() : '');
   const [mode, setMode] = useState(() => (typeof window !== 'undefined' && /^\/signup(?:\/|$)/i.test(window.location.pathname) ? 'signup' : 'login'));

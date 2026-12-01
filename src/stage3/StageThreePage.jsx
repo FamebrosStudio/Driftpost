@@ -1300,8 +1300,8 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
         </div>
         <header className="s3-head">
           <span className="s3-badge">Stage 3 of 3</span>
-          <h1>Review &amp; Finalize Your Content</h1>
-          <p>Review your platform content before publishing.</p>
+          <h1>Review &amp; publish</h1>
+          <p>Check each platform, then publish or schedule.</p>
         </header>
         <ProgressSteps current={3} onStep={onStep} />
         {!success && <section className="s3-review-summary" aria-live="polite">
@@ -1320,7 +1320,7 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
           </div></MineralSurface>
         )}
 
-        {!platforms.length ? (
+        {!platforms.length ? connsError ? null : (
           <MineralSurface className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><div className="s3-work">
             <p className="s3-err" style={{ margin: 0 }}>No platforms from Stage 1 — go back and finish the earlier stages first.</p>
             <div className="s3-acts"><button type="button" onClick={onBack}>← Back to Stage 2</button></div>
