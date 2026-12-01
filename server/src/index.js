@@ -19,7 +19,7 @@ import { pipeline } from 'node:stream/promises';
 import { createWriteStream } from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
 import { decryptJson, encryptJson, signState, verifyState } from './crypto.js';
-import { businessProfileAuthorizationUrl, businessProfileErrorMessage, businessReviewRating, DEFAULT_REVIEW_REPLIES, driveIntakeAuthorizationUrl, exchangeBusinessProfileCode, exchangeGoogleCode, getGoogleIdentity, getYouTubeChannel, HAIR_MATCH_SALON_REPLY, listBusinessProfileLocations, listBusinessReviews, pickBusinessReviewReply, refreshBusinessProfileToken, replyBusinessReview, sanitizeStarReplies, shouldAutoReplyToBusinessReview, youtubeAuthorizationUrl } from './google.js';
+import { businessProfileAuthorizationUrl, businessProfileErrorMessage, businessReviewRating, DEFAULT_REVIEW_REPLIES, driveIntakeAuthorizationUrl, exchangeBusinessProfileCode, exchangeGoogleCode, getGoogleIdentity, getYouTubeChannel, HAIR_MATCH_SALON_REPLY, listBusinessProfileLocations, listBusinessReviews, refreshBusinessProfileToken, replyBusinessReview, reviewAutoReplyAction, sanitizeStarReplies, youtubeAuthorizationUrl } from './google.js';
 import { learnedVoice, markLatestUsed, markUsed, recordGeneration } from './captionMemory.js';
 import { consentState, forgetUser, hasPersonalisationConsent, recordConsent, POLICY_VERSION, PURPOSES } from './consent.js';
 import { setVideoThumbnail, uploadVideoResumable, validAccessToken } from './youtube-upload.js';
@@ -1588,37 +1588,30 @@ async function processGoogleBusinessLocationReviews(location) {
 
   let replied = 0;
   let skipped = 0;
-  const isHairMatch = /hair\s*match/i.test(String(location.location_name || ''));
-  const allDefaultStrings = new Set(Object.values(DEFAULT_REVIEW_REPLIES).flat());
+  const enabled = location.enabled !== false;
   for (const review of reviews) {
+    // One decision point owns the star-rating -> reply pairing. A reply is
+    // always taken from the pool of this review's CURRENT rating, and an
+    // existing reply is only ever rewritten when it is ours and belongs to a
+    // different star bucket (reviewer edited their rating, or an older reply
+    // was posted from the wrong bucket).
+    const action = reviewAutoReplyAction({
+      review,
+      rules,
+      locationName: location.location_name,
+      enabled,
+    });
+    if (action.action === 'none') {
+      skipped++;
+      continue;
+    }
     const existingReply = String(review?.reviewReply?.comment || '').trim();
-    if (isHairMatch && existingReply && existingReply !== HAIR_MATCH_SALON_REPLY && (businessReviewRating(review?.starRating) <= 2 || allDefaultStrings.has(existingReply) || existingReply === 'Thank you for taking the time to leave us a review!')) {
-      const replaceEventId = crypto.createHash('sha256').update(`hair-match-replace:${location.id}:${review.name}`).digest('hex');
-      const { error: replaceClaimErr } = await supabase.from('google_business_review_events').insert({ event_id: replaceEventId, user_id: location.user_id, location_row_id: location.id });
-      if (!replaceClaimErr) {
-        try {
-          const reviewId = review.reviewId || String(review.name).split('/').pop();
-          await withGoogleBusinessAccessToken(account, (accessToken) =>
-            replyBusinessReview(accessToken, location.account_id, location.location_id, reviewId, HAIR_MATCH_SALON_REPLY),
-          );
-          replied++;
-          continue;
-        } catch (replaceErr) {
-          await supabase.from('google_business_review_events').delete().eq('event_id', replaceEventId);
-          throw replaceErr;
-        }
-      }
-    }
-    if (location.enabled === false) {
-      skipped++;
-      continue;
-    }
-    const reply = pickBusinessReviewReply(review, rules, location.location_name);
-    if (!reply || !shouldAutoReplyToBusinessReview(review, rules, location.location_name)) {
-      skipped++;
-      continue;
-    }
-    const eventId = crypto.createHash('sha256').update(`${location.id}:${review.name}:${review.updateTime || review.createTime || ''}`).digest('hex');
+    // New replies keep their original dedupe key. Replacements are keyed by
+    // the text being corrected so a corrected review cannot loop, while a
+    // later rating edit can still be repaired once.
+    const eventId = action.action === 'replace'
+      ? crypto.createHash('sha256').update(`review-reply-replace:${location.id}:${review.name}:${action.rating}:${existingReply}`).digest('hex')
+      : crypto.createHash('sha256').update(`${location.id}:${review.name}:${review.updateTime || review.createTime || ''}`).digest('hex');
     const { error: claimError } = await supabase.from('google_business_review_events').insert({ event_id: eventId, user_id: location.user_id, location_row_id: location.id });
     if (claimError?.code === '23505') {
       skipped++;
@@ -1628,7 +1621,7 @@ async function processGoogleBusinessLocationReviews(location) {
     try {
       const reviewId = review.reviewId || String(review.name).split('/').pop();
       await withGoogleBusinessAccessToken(account, (accessToken) =>
-        replyBusinessReview(accessToken, location.account_id, location.location_id, reviewId, reply),
+        replyBusinessReview(accessToken, location.account_id, location.location_id, reviewId, action.reply),
       );
       replied++;
     } catch (replyError) {

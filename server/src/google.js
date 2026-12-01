@@ -117,9 +117,12 @@ export async function replyBusinessReview(accessToken, accountId, locationId, re
 }
 
 export function businessReviewRating(value) {
-  const numeric = Number(value);
-  if (Number.isInteger(numeric) && numeric >= 1 && numeric <= 5) return numeric;
-  return ({ ONE: 1, TWO: 2, THREE: 3, FOUR: 4, FIVE: 5 })[String(value || '').toUpperCase()] || 0;
+  const raw = String(value ?? '').trim();
+  if (/^\d+$/.test(raw)) {
+    const numeric = Number(raw);
+    if (numeric >= 1 && numeric <= 5) return numeric;
+  }
+  return ({ ONE: 1, TWO: 2, THREE: 3, FOUR: 4, FIVE: 5 })[raw.toUpperCase()] || 0;
 }
 
 export const DEFAULT_REVIEW_REPLIES = Object.freeze({
@@ -177,6 +180,15 @@ export const DEFAULT_REVIEW_REPLIES = Object.freeze({
 
 export const HAIR_MATCH_SALON_REPLY = 'We\u2019re sorry our service didn\u2019t meet your expectations. We\u2019ll review your concerns with our team and work towards providing you with a better experience at Hair Match Salon.';
 
+// Generic placeholder wording older replies may still carry. Recognised as
+// ours so it can be corrected, but it belongs to no single star rating.
+const GENERIC_REVIEW_REPLY = 'Thank you for taking the time to leave us a review!';
+const HAIR_MATCH_LOCATION_RE = /hair\s*match/i;
+
+export function isHairMatchLocation(name) {
+  return HAIR_MATCH_LOCATION_RE.test(String(name || ''));
+}
+
 export function sanitizeStarReplies(starReplies) {
   if (!starReplies || typeof starReplies !== 'object') return null;
   const out = {};
@@ -196,11 +208,23 @@ export function sanitizeStarReplies(starReplies) {
   return hasAny ? out : null;
 }
 
-export function pickBusinessReviewReply(review, rules = {}, locationName = '') {
-  if (!review?.name || review.reviewReply?.comment || review.reviewReply?.updateTime) return '';
-  const rating = businessReviewRating(review.starRating);
+function pickFromPool(pool, review) {
+  if (!Array.isArray(pool) || !pool.length) return '';
+  let hash = 0;
+  for (const ch of String(review?.name || '')) {
+    hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  }
+  return pool[hash % pool.length];
+}
+
+// Reply text for this review's own star rating. It deliberately ignores any
+// existing owner reply so callers can compare what is already posted against
+// the text this rating should carry, instead of trusting it.
+export function buildReviewReplyText(review, rules = {}, locationName = '') {
+  const rating = businessReviewRating(review?.starRating);
+  if (rating < 1 || rating > 5) return '';
   const minimum = Math.max(1, Math.min(5, Number(rules.minimum_rating) || 1));
-  if (rating < minimum || rating < 1 || rating > 5) return '';
+  if (rating < minimum) return '';
 
   const useDefaults = rules.mode === 'default'
     || rules.use_default_replies === true
@@ -210,25 +234,78 @@ export function pickBusinessReviewReply(review, rules = {}, locationName = '') {
   }
 
   const customStarPool = sanitizeStarReplies(rules.star_replies)?.[rating];
-  if (customStarPool?.length) {
-    let hash = 0;
-    for (const ch of String(review.name)) {
-      hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
-    }
-    return customStarPool[hash % customStarPool.length];
+  if (customStarPool?.length) return pickFromPool(customStarPool, review);
+  if (isHairMatchLocation(locationName) && rating <= 2) return HAIR_MATCH_SALON_REPLY;
+  return pickFromPool(DEFAULT_REVIEW_REPLIES[rating], review);
+}
+
+export function pickBusinessReviewReply(review, rules = {}, locationName = '') {
+  if (!review?.name || review.reviewReply?.comment || review.reviewReply?.updateTime) return '';
+  return buildReviewReplyText(review, rules, locationName);
+}
+
+// Every reply text this app may already have posted for a location, mapped to
+// the star ratings it belongs to. Used only to recognise our own earlier
+// replies: a manually written owner reply is never in here and is never
+// rewritten automatically.
+export function reviewReplyBuckets(rules = {}) {
+  const buckets = new Map();
+  const add = (text, rating) => {
+    const key = String(text || '').trim();
+    if (!key) return;
+    if (!buckets.has(key)) buckets.set(key, new Set());
+    if (rating) buckets.get(key).add(rating);
+  };
+  for (const rating of [1, 2, 3, 4, 5]) {
+    for (const text of DEFAULT_REVIEW_REPLIES[rating]) add(text, rating);
+    for (const text of sanitizeStarReplies(rules.star_replies)?.[rating] || []) add(text, rating);
+  }
+  add(HAIR_MATCH_SALON_REPLY, 1);
+  add(HAIR_MATCH_SALON_REPLY, 2);
+  add(GENERIC_REVIEW_REPLY);
+  return buckets;
+}
+
+// Decide what to do with one review. The reply always comes from the pool of
+// the review's CURRENT star rating, so a 5-star review can never receive a
+// 1-star apology — including when a reviewer raises their rating afterwards or
+// when an older reply was posted from the wrong bucket.
+export function reviewAutoReplyAction({ review, rules = {}, locationName = '', enabled = true } = {}) {
+  const rating = businessReviewRating(review?.starRating);
+  const none = (reason) => ({ action: 'none', reply: '', rating, reason });
+
+  if (!review?.name) return none('missing-review');
+  if (rating < 1 || rating > 5) return none('invalid-rating');
+
+  const hairMatchBranding = isHairMatchLocation(locationName) && rating <= 2;
+  const existing = String(review?.reviewReply?.comment || '').trim();
+  const hasReply = !!(review?.reviewReply?.comment || review?.reviewReply?.updateTime);
+  const desired = buildReviewReplyText(review, rules, locationName)
+    || (hairMatchBranding ? HAIR_MATCH_SALON_REPLY : '');
+
+  if (!desired) return none('no-reply-configured');
+
+  if (!hasReply) {
+    if (enabled === false) return none('automation-paused');
+    return { action: 'send', reply: desired, rating, reason: 'unanswered-review' };
+  }
+  if (existing === desired) return none('already-replied');
+
+  // Hair Match keeps its one-time branded replacement on 1-2 star reviews,
+  // including while the automation is paused (its own migration path).
+  if (hairMatchBranding) {
+    if (existing === HAIR_MATCH_SALON_REPLY) return none('already-branded');
+    return { action: 'replace', reply: desired, rating, reason: 'hair-match-branding' };
   }
 
-  if (/hair\s*match/i.test(String(locationName || '')) && rating <= 2) {
-    return HAIR_MATCH_SALON_REPLY;
-  }
-
-  const pool = DEFAULT_REVIEW_REPLIES[rating];
-  if (!pool?.length) return '';
-  let hash = 0;
-  for (const ch of String(review.name)) {
-    hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
-  }
-  return pool[hash % pool.length];
+  // Only correct a reply we own that came from a different star bucket. A
+  // manually written owner reply is left alone, and a paused automation never
+  // rewrites anything it would not have sent itself.
+  const ownedBy = reviewReplyBuckets(rules).get(existing);
+  if (!ownedBy) return none('manual-or-unknown-reply');
+  if (ownedBy.has(rating)) return none('already-correct-rating');
+  if (enabled === false) return none('automation-paused');
+  return { action: 'replace', reply: desired, rating, reason: 'wrong-star-rating' };
 }
 
 export function shouldAutoReplyToBusinessReview(review, rules = {}, locationName = '') {
