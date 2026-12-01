@@ -32,3 +32,62 @@
 }
 @media (prefers-reduced-motion: reduce) {.ws *,.ws *::before,.ws *::after{ scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* Overview: intentional editorial hierarchy, useful at-a-glance content, no ambient glow. */
+#root .ws .ws-welcome {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1.3fr) minmax(240px, .7fr);
+  align-items: center !important;
+  gap: 28px 44px !important;
+  min-height: 250px !important;
+  margin-bottom: 16px !important;
+  padding: clamp(26px, 4vw, 42px) !important;
+  background: linear-gradient(115deg, color-mix(in srgb, var(--dp-accent) 10%, var(--dp-surface)), var(--dp-surface) 62%) !important;
+}
+#root .ws .ws-welcome-copy { position: relative; z-index: 1; }
+#root .ws .ws-welcome-copy > .ws-eyebrow { color: var(--dp-accent) !important; font-size: 10px !important; font-weight: 700 !important; letter-spacing: .12em !important; text-transform: uppercase !important; }
+#root .ws .ws-welcome h2 { max-width: 14ch; margin: 13px 0 8px !important; font-size: clamp(30px, 3.4vw, 46px) !important; font-weight: 620; letter-spacing: -.055em !important; line-height: 1.03; }
+#root .ws .ws-welcome p { margin: 0 0 20px !important; color: var(--dp-muted); font-size: 14px; line-height: 1.65; }
+#root .ws .ws-welcome-actions { display: flex; flex-wrap: wrap; gap: 9px; }
+#root .ws .ws-welcome-actions .ws-primary, #root .ws .ws-welcome-actions .ws-secondary { min-height: 44px; padding-inline: 17px; }
+#root .ws .ws-welcome-route { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: center; justify-content: stretch !important; gap: 8px !important; width: 100% !important; min-height: 0 !important; padding: 0 !important; }
+#root .ws .ws-welcome-route::before { display: none !important; }
+#root .ws .ws-route-heading { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px; color: var(--dp-faint); font-size: 9px; letter-spacing: .12em; }
+#root .ws .ws-route-heading small { color: var(--dp-muted); font-size: 10px; font-variant-numeric: tabular-nums; }
+#root .ws .ws-route-stop { grid-template-columns: 34px minmax(0, 1fr); justify-items: start; align-items: center; gap: 0 10px !important; min-width: 0 !important; padding: 10px !important; border: 1px solid var(--dp-line); background: color-mix(in srgb, var(--dp-bg) 48%, transparent); }
+#root .ws .ws-route-stop > svg { grid-row: span 2; box-sizing: content-box; padding: 7px !important; border: 1px solid var(--dp-line); background: var(--dp-surface); }
+#root .ws .ws-route-stop small { color: var(--dp-ink) !important; font-size: 11px !important; }
+#root .ws .ws-route-stop i { grid-column: 2; width: 5px; height: 5px; margin-top: 3px; border-radius: 50% !important; background: var(--dp-acid); }
+#root .ws .ws-route-empty { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; min-height: 54px; padding: 0 12px; border: 1px dashed var(--dp-line-strong); background: transparent; color: var(--dp-muted); text-align: left; cursor: pointer; }
+#root .ws .ws-welcome-foot { grid-column: 1 / -1; display: flex; align-items: center; gap: 20px; padding-top: 12px; border-top: 1px solid var(--dp-line); color: var(--dp-muted); font-size: 11px; }
+#root .ws .ws-welcome-foot > span:first-child { display: flex; align-items: center; gap: 7px; }
+#root .ws .ws-welcome-foot > span:first-child i { width: 6px; height: 6px; border-radius: 50% !important; background: var(--dp-acid); }
+#root .ws .ws-welcome-foot-mark { margin-left: auto; color: var(--dp-faint); font-size: 9px; font-weight: 650; letter-spacing: .1em; }
+#root .ws .ws-dashboard-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+#root .ws .ws-dashboard-grid > .bg-glow { min-width: 0; }
+#root .ws .ws-dashboard-grid > .ws-panel, #root .ws .ws-dashboard-grid > .bg-glow > .ws-panel { min-height: 100%; }
+#root .ws .ws-recent-panel { display: flex; flex-direction: column; }
+#root .ws .ws-recent-list { display: grid; }
+#root .ws .ws-recent-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 11px; min-width: 0; padding: 13px 0; border-top: 1px solid var(--dp-line); }
+#root .ws .ws-recent-platform { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--dp-line); color: var(--dp-accent); background: var(--dp-bg); }
+#root .ws .ws-recent-row > div { display: grid; min-width: 0; gap: 4px; }
+#root .ws .ws-recent-row b { color: var(--dp-ink); font-size: 12px; }
+#root .ws .ws-recent-row small { overflow: hidden; color: var(--dp-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+#root .ws .ws-recent-row time { color: var(--dp-faint); font-size: 10px; white-space: nowrap; }
+#root .ws .ws-recent-empty { display: grid; justify-items: start; align-content: center; flex: 1; min-height: 180px; padding: 18px 0 4px; }
+#root .ws .ws-recent-mark { color: var(--dp-lavender); font-size: 23px; }
+#root .ws .ws-recent-empty b { margin-top: 10px; color: var(--dp-ink); font-size: 14px; }
+#root .ws .ws-recent-empty small { max-width: 34ch; margin-top: 5px; color: var(--dp-muted); line-height: 1.55; }
+#root .ws .ws-recent-empty button { display: inline-flex; align-items: center; gap: 7px; margin-top: 14px; padding: 0; border: 0; background: transparent; color: var(--dp-accent); font-size: 11px; font-weight: 650; cursor: pointer; }
+@media (max-width: 900px) {
+  #root .ws .ws-welcome { grid-template-columns: minmax(0, 1fr); }
+  #root .ws .ws-welcome-route { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #root .ws .ws-route-heading, #root .ws .ws-route-empty { grid-column: 1 / -1; }
+}
+@media (max-width: 680px) {
+  #root .ws .ws-dashboard-grid { grid-template-columns: minmax(0, 1fr); }
+  #root .ws .ws-welcome { gap: 20px !important; }
+  #root .ws .ws-welcome-route { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #root .ws .ws-welcome-foot { flex-wrap: wrap; gap: 8px 15px; }
+  #root .ws .ws-welcome-foot-mark { display: none; }
+}

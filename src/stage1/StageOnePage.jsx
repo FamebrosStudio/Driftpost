@@ -233,8 +233,8 @@ export default function StageOnePage({ session, onNext, onNavigate, onSignOut })
       <div className="stage1-in">
         <header className="stage1-head">
           <span className="stage1-badge">Stage 1 of 3</span>
-          <h1>How do you want to organize your accounts?</h1>
-          <p>Choose the setup that works best for your workflow. You can change this later.</p>
+          <h1>Choose your destinations</h1>
+          <p>Pick a brand, individual platforms, or a saved group.</p>
         </header>
         <ProgressSteps current={1} />
         <section className="s1-route-summary" aria-live="polite">
