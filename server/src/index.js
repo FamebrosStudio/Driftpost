@@ -1934,6 +1934,7 @@ app.post('/api/automations/meta-ads/prepare', requireUser, strictBurstLimit, upl
         originalName: req.file.originalname,
         locationQuery,
         conversationPlatform,
+        pageName,
         userBrief,
       }),
       resolveMetaGeoLocation(locationQuery, userToken),

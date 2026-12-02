@@ -308,7 +308,7 @@ async function callAiJson({ systemText, userMsg, images = [], maxTokens = 1100, 
   }
 }
 
-export async function analyzeAdMedia({ filePath, mediaType, mimeType, originalName, locationQuery, conversationPlatform, userBrief = '' }) {
+export async function analyzeAdMedia({ filePath, mediaType, mimeType, originalName, locationQuery, conversationPlatform, pageName = '', userBrief = '' }) {
   let images = [];
   let transcript = '';
 
@@ -348,31 +348,34 @@ export async function analyzeAdMedia({ filePath, mediaType, mimeType, originalNa
   const systemText = `You are a senior Meta Performance Marketer analyzing an uploaded ad creative for an OUTCOME_ENGAGEMENT (Click-to-Message) campaign.
 Return ONE valid JSON object only, no markdown:
 {
-  "product_or_service": "concise description of what is shown",
-  "niche": "specific industry/niche e.g. Bridal Jewellery, Hair Salon, Fitness Coaching",
-  "visual_hook": "the strongest visual element in the creative",
-  "offer_details": "any visible offer, price, or key benefit (empty string if none visible)",
+  "product_or_service": "exact product or service the ADVERTISER (Business Page) is selling",
+  "niche": "exact industry/niche of the ADVERTISER (e.g. Social Media Marketing Agency, Bridal Jewellery, Hair Salon)",
+  "visual_hook": "the strongest visual or testimonial element in the creative",
+  "offer_details": "any real proof, service, offer, or benefit clearly stated in the transcript/media (empty string if none)",
   "ad_library_search_terms": ["2 to 3 short high-signal keywords to search Meta Ad Library for competitor ads"],
-  "interest_keywords": ["6 to 8 specific Meta Ads interest targeting keywords"],
+  "interest_keywords": ["6 to 8 specific Meta Ads interest targeting keywords for the ADVERTISER's buyers"],
   "recommended_age_min": 21,
   "recommended_age_max": 50,
   "recommended_genders": "all",
-  "tone": "confident, warm, luxury, etc.",
+  "tone": "confident, warm, authentic, etc.",
   "language": "English"
 }
-Rules:
-- Base everything strictly on what is visible in the creative and transcript. Never invent prices or discounts not present.
-- recommended_genders must be one of "all", "male", or "female".
+CRITICAL RULES:
+- WHO IS THE ADVERTISER: The Business Page running this ad is "${pageName || 'the connected business'}". Always determine what "${pageName || 'the business'}" is selling!
+- TESTIMONIAL / AGENCY DETECTION: If the video shows a client praising "${pageName || 'the team'}" (e.g. praising their shoots, models, social media, marketing, results, or recommending them to businesses/influencers/hotels), then the ad is for "${pageName || 'the agency'}'s" services — NOT for the client's shop in the background! Target business owners / decision-makers who would hire "${pageName || 'the agency'}".
+- Read Hindi, Hinglish, and English in the transcript accurately. Base everything strictly on visible media + transcript + advertiser notes. Never invent fake prices or discounts.
+- recommended_genders must be "all", "male", or "female".
 - recommended_age_min between 18 and 60, recommended_age_max between recommended_age_min and 65.
-- interest_keywords must be real, broad-enough Meta Ads interest names (e.g. "Jewelry", "Bridal fashion", "Hair care", "Online shopping", "Interior design").`;
+- interest_keywords must be real Meta Ads interest names matching the actual buyer.`;
 
   const userMsg = [
+    `Advertiser Business Page: ${pageName || 'Connected Business'}`,
     `Media type: ${mediaType}`,
     `Target location: ${locationQuery}`,
     `Conversation platform: ${conversationPlatform}`,
     userBrief ? `Advertiser notes / text context: ${String(userBrief).slice(0, 800)}` : '',
-    transcript ? `Video audio transcript: ${transcript.slice(0, 1500)}` : '',
-    'Analyze this creative and produce the JSON targeting and Ad Library research brief.',
+    transcript ? `Video audio transcript (read carefully — may be Hindi/Hinglish/English): ${transcript.slice(0, 2200)}` : '',
+    'Analyze who is advertising, what exact service/product is being sold, who the buyers are, and return the JSON brief.',
   ].filter(Boolean).join('\n');
 
   const parsed = await callAiJson({ systemText, userMsg, images, maxTokens: 900, temperature: 0.35 });
@@ -609,20 +612,21 @@ export async function generateEngagementAdCopy({
       ? 'Instagram DM'
       : 'Facebook Messenger';
 
-  const systemText = `You are a Meta Ads Engagement copywriter creating a Click-to-${platformLabel} ad for a real business.
+  const systemText = `You are an elite Meta Ads direct-response copywriter writing a Click-to-${platformLabel} Engagement ad for "${pageName || 'the business'}".
 Return ONE valid JSON object only, no markdown:
 {
-  "primary_text": "scroll-stopping engagement ad body (2-3 short punchy lines, max 380 chars, ends with a natural CTA to message on ${platformLabel})",
-  "headline": "crisp headline for the message card (max 40 chars)",
-  "prefilled_message": "the pre-filled chat message that opens in ${platformLabel} when someone taps the ad (natural, first-person from the customer, e.g. 'Hi! I saw your ad for ... and would like to know more.')",
-  "ice_breakers": ["3 short quick-reply customer questions, max 60 chars each"],
+  "primary_text": "3 short, human, high-converting lines separated by blank lines (max 340 chars total): Line 1 = concrete scroll-stopping hook from the actual video/proof (8-14 words). Line 2 = 1 clear sentence on what ${pageName || 'we'} deliver for the buyer. Line 3 = direct CTA to message on ${platformLabel}.",
+  "headline": "sharp, specific headline for the message card (max 38 chars — concrete benefit or offer, never generic)",
+  "prefilled_message": "short, natural first-person message the customer sends when tapping the ad on ${platformLabel} (e.g. 'Hi! I saw your ad and want details for my business.')",
+  "ice_breakers": ["3 short quick-reply customer questions, max 55 chars each"],
   "targeting_rationale": "1 concise sentence explaining why this audience targeting fits the creative"
 }
-Rules:
-- Study the Meta Ad Library examples (if provided) for hook structure, clarity, and direct conversational CTAs, but write 100% original copy tailored to this creative.
-- Never copy competitor brand names.
-- Never invent prices, discounts, or claims that are not in the creative analysis.
-- Keep language natural, concrete, and high-converting. No em dashes, no filler buzzwords.`;
+STRICT QUALITY RULES:
+- Write specifically for the ADVERTISER ("${pageName || 'the business'}") and the EXACT product/service in Creative Analysis.
+- BANNED AI CLICHES (never use): "Step into", "Ready to", "Want your ... to shine", "Awaits", "Boost your", "Elevate", "Unlock", "Unleash", "Look no further", "Where ... meets ...", "Discover", "Game-changer".
+- If the creative is a client testimonial, lead with real client proof / opening-week results — never sound like a generic brochure.
+- Never copy competitor brand names. Never invent prices, percentages, or discounts not in the creative/transcript.
+- Keep headline <= 38 characters so Meta never truncates it on mobile Feed/Reels.`;
 
   const librarySnippet = (adLibraryInsights?.ads || [])
     .slice(0, 5)
@@ -630,7 +634,7 @@ Rules:
     .join('\n');
 
   const userMsg = [
-    `Business Page: ${pageName || 'Connected Business'}`,
+    `Advertiser Business Page: ${pageName || 'Connected Business'}`,
     `Target Location: ${locationDisplay}`,
     `Conversation Platform: ${platformLabel}`,
     `Creative Analysis: ${JSON.stringify({
@@ -640,8 +644,9 @@ Rules:
       offer_details: mediaAnalysis.offer_details,
       tone: mediaAnalysis.tone,
       language: mediaAnalysis.language,
+      transcript_excerpt: String(mediaAnalysis.transcript || '').slice(0, 700),
     })}`,
-    librarySnippet ? `Active Meta Ad Library References:\n${librarySnippet}` : 'No live Ad Library references returned; use proven Click-to-Message engagement patterns.',
+    librarySnippet ? `Active Meta Ad Library References:\n${librarySnippet}` : 'Use proven high-converting Click-to-Message engagement patterns grounded in the creative and transcript.',
   ].join('\n\n');
 
   const parsed = await callAiJson({ systemText, userMsg, maxTokens: 700, temperature: 0.65 });
