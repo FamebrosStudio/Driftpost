@@ -1,4 +1,6 @@
-import React, { Suspense, lazy, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
+import Lenis from 'lenis';
+import 'lenis/dist/lenis.css';
 import BrandIcon from '../brand.jsx';
 import Aurora from '../components/Aurora.jsx';
 import CardNav from '../components/CardNav.jsx';
@@ -113,6 +115,25 @@ export default function LandingPage({ onEnter, session, pubPage = 'home', pubCon
   const [activeTab, setActiveTab] = useState('publish');
   const current = PREVIEW_TABS.find((t) => t.id === activeTab) || PREVIEW_TABS[0];
   const isDocPage = pubPage && pubPage !== 'home' && pubContent;
+
+  useEffect(() => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return undefined;
+    const lenis = new Lenis({
+      duration: 1.15,
+      easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+      smoothWheel: true,
+    });
+    let rafId = 0;
+    const raf = (time) => {
+      lenis.raf(time);
+      rafId = window.requestAnimationFrame(raf);
+    };
+    rafId = window.requestAnimationFrame(raf);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      lenis.destroy();
+    };
+  }, []);
 
   const goHome = (e) => {
     if (e) e.preventDefault();
@@ -258,20 +279,23 @@ export default function LandingPage({ onEnter, session, pubPage = 'home', pubCon
               </button>
             </div>
 
-            <div className="lp-platforms-row" aria-label="Supported platforms">
-              <span><BrandIcon id="instagram" size={15} /> Instagram</span>
-              <span><BrandIcon id="facebook" size={15} /> Facebook</span>
-              <span><BrandIcon id="youtube" size={15} /> YouTube</span>
-              <span><BrandIcon id="x" size={14} /> X</span>
-              <span>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <path d="M21.805 10.023H12v3.955h5.617c-.242 1.298-.977 2.398-2.082 3.133v2.602h3.367c1.97-1.813 3.103-4.484 3.103-7.656 0-.68-.062-1.355-.2-2.034z" fill="#4285F4" />
-                  <path d="M12 22c2.81 0 5.168-.93 6.891-2.518l-3.367-2.602c-.934.625-2.129.996-3.524.996-2.711 0-5.008-1.832-5.828-4.293H2.695v2.688C4.41 19.676 7.93 22 12 22z" fill="#34A853" />
-                  <path d="M6.172 13.583A5.97 5.97 0 0 1 5.852 12c0-.551.098-1.086.32-1.583V7.729H2.695A9.996 9.996 0 0 0 2 12c0 1.613.387 3.141 1.07 4.488l3.102-2.905z" fill="#FBBC05" />
-                  <path d="M12 6.125c1.527 0 2.898.523 3.977 1.555l2.984-2.984C17.164 3.016 14.805 2 12 2 7.93 2 4.41 4.324 2.695 7.729l3.477 2.688C6.992 7.957 9.289 6.125 12 6.125z" fill="#EA4335" />
-                </svg>
-                Google Business
-              </span>
+            <div className="lp-platforms-card" aria-label="Supported platforms">
+              <span className="lp-platforms-label">Connected channels</span>
+              <div className="lp-platforms-row">
+                <span className="lp-platform-pill"><BrandIcon id="instagram" size={16} /> Instagram</span>
+                <span className="lp-platform-pill"><BrandIcon id="facebook" size={16} /> Facebook</span>
+                <span className="lp-platform-pill"><BrandIcon id="youtube" size={16} /> YouTube</span>
+                <span className="lp-platform-pill"><BrandIcon id="x" size={15} /> X</span>
+                <span className="lp-platform-pill">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M21.805 10.023H12v3.955h5.617c-.242 1.298-.977 2.398-2.082 3.133v2.602h3.367c1.97-1.813 3.103-4.484 3.103-7.656 0-.68-.062-1.355-.2-2.034z" fill="#4285F4" />
+                    <path d="M12 22c2.81 0 5.168-.93 6.891-2.518l-3.367-2.602c-.934.625-2.129.996-3.524.996-2.711 0-5.008-1.832-5.828-4.293H2.695v2.688C4.41 19.676 7.93 22 12 22z" fill="#34A853" />
+                    <path d="M6.172 13.583A5.97 5.97 0 0 1 5.852 12c0-.551.098-1.086.32-1.583V7.729H2.695A9.996 9.996 0 0 0 2 12c0 1.613.387 3.141 1.07 4.488l3.102-2.905z" fill="#FBBC05" />
+                    <path d="M12 6.125c1.527 0 2.898.523 3.977 1.555l2.984-2.984C17.164 3.016 14.805 2 12 2 7.93 2 4.41 4.324 2.695 7.729l3.477 2.688C6.992 7.957 9.289 6.125 12 6.125z" fill="#EA4335" />
+                  </svg>
+                  Google Business
+                </span>
+              </div>
             </div>
           </div>
 
