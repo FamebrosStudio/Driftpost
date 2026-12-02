@@ -24,12 +24,17 @@
   opacity: 0.72;
 }
 
-/* Edge-to-Edge Full-Screen Refractive Liquid Glass Floating Navbar */
-.lp-nav-wrap {
+/* CardNav sticky wrapper */
+.lp-cardnav-wrap {
   position: sticky;
-  top: 14px;
-  z-index: 40;
+  top: 16px;
+  z-index: 60;
   padding: 0 clamp(16px, 2vw, 32px);
+}
+
+.lp-cardnav-wrap .card-nav__logo img {
+  height: 26px;
+  width: auto;
 }
 
 .lp-nav {

@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useState } from 'react';
 import BrandIcon from '../brand.jsx';
 import Aurora from '../components/Aurora.jsx';
+import CardNav from '../components/CardNav.jsx';
 import './landing.css';
 
 const ColorBends = lazy(() => import('../components/ColorBends.jsx'));
@@ -77,6 +78,37 @@ const STEPS = [
   { num: '03', title: 'Publish & automate', copy: 'Schedule across every account while background automations handle replies.' },
 ];
 
+const NAV_ITEMS = [
+  {
+    label: 'Product',
+    description: 'Publishing, automations, and native AI MCP.',
+    links: [
+      { label: 'Home', href: '/', page: 'home' },
+      { label: 'Features', href: '/#features', page: 'home', hash: 'features' },
+      { label: 'Workflow', href: '/#workflow', page: 'home', hash: 'workflow' },
+      { label: 'Platforms', href: '/platforms', page: 'platforms' },
+    ],
+  },
+  {
+    label: 'Company',
+    description: 'Built by Famebros Studio for multi-brand teams.',
+    links: [
+      { label: 'About', href: '/about', page: 'about' },
+      { label: 'FAQ', href: '/faq', page: 'faq' },
+      { label: 'Contact', href: '/contact', page: 'contact' },
+    ],
+  },
+  {
+    label: 'Legal',
+    description: 'Privacy, terms, and full data control.',
+    links: [
+      { label: 'Privacy', href: '/privacy', page: 'privacy' },
+      { label: 'Terms', href: '/terms', page: 'terms' },
+      { label: 'Data Deletion', href: '/data-deletion', page: 'data-deletion' },
+    ],
+  },
+];
+
 export default function LandingPage({ onEnter, session, pubPage = 'home', pubContent = null, setPubPage }) {
   const [activeTab, setActiveTab] = useState('publish');
   const current = PREVIEW_TABS.find((t) => t.id === activeTab) || PREVIEW_TABS[0];
@@ -86,6 +118,20 @@ export default function LandingPage({ onEnter, session, pubPage = 'home', pubCon
     if (e) e.preventDefault();
     setPubPage('home');
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleNavLinkClick = (link, _item, event) => {
+    if (event) event.preventDefault();
+    if (link.page) {
+      setPubPage(link.page);
+    }
+    if (link.hash) {
+      window.setTimeout(() => {
+        document.getElementById(link.hash)?.scrollIntoView({ behavior: 'smooth' });
+      }, 60);
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
 
   return (
@@ -128,29 +174,23 @@ export default function LandingPage({ onEnter, session, pubPage = 'home', pubCon
         </Suspense>
       </div>
 
-      {/* Full-Width Liquid Glass Floating Navbar (Hick's Law: minimal choices) */}
-      <header className="lp-nav-wrap">
-        <nav className="lp-nav" aria-label="Primary">
-          <a href="/" className="lp-logo" onClick={goHome}>
-            <img src="/logo-dark.png" alt="Driftpost" width="132" height="34" />
-          </a>
-
-          <div className="lp-nav-links">
-            <a href="#features" onClick={() => { if (isDocPage) setPubPage('home'); }}>Features</a>
-            <a href="#workflow" onClick={() => { if (isDocPage) setPubPage('home'); }}>Workflow</a>
-            <button type="button" className={pubPage === 'about' ? 'is-active' : ''} onClick={() => setPubPage('about')}>About</button>
-            <button type="button" className={pubPage === 'faq' ? 'is-active' : ''} onClick={() => setPubPage('faq')}>FAQ</button>
-          </div>
-
-          <button type="button" className="lp-btn-primary" onClick={onEnter}>
-            {session ? 'Open Console' : 'Get Started'}
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M5 12h14" />
-              <path d="m12 5 7 7-7 7" />
-            </svg>
-          </button>
-        </nav>
-      </header>
+      {/* React Bits CardNav (Landing & Public Pages) */}
+      <div className="lp-cardnav-wrap">
+        <CardNav
+          logo="/logo-dark.png"
+          logoAlt="Driftpost"
+          logoHref="/"
+          items={NAV_ITEMS}
+          theme="dark"
+          surface="glass"
+          maxWidth={960}
+          cta={{
+            label: session ? 'Open Console' : 'Get Started',
+            onClick: onEnter,
+          }}
+          onLinkClick={handleNavLinkClick}
+        />
+      </div>
 
       <main className="lp-main">
         {isDocPage ? (
