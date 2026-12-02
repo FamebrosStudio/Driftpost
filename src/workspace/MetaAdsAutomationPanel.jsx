@@ -135,7 +135,9 @@ export default function MetaAdsAutomationPanel({ session }) {
 
       setAdAccountId((prev) => {
         if (prev && accs.some((a) => a.id === prev)) return prev;
-        const activeAcc = accs.find((a) => a.account_status === 1) || accs[0];
+        const fundedProfile = accs.find((a) => a.has_funding && a.scope === 'profile');
+        const fundedPortfolio = accs.find((a) => a.has_funding && a.scope === 'portfolio');
+        const activeAcc = fundedProfile || fundedPortfolio || accs.find((a) => a.account_status === 1) || accs[0];
         return activeAcc?.id || '';
       });
       setPageId((prev) => {
@@ -426,11 +428,11 @@ export default function MetaAdsAutomationPanel({ session }) {
 
               {adAccounts.length > 0 ? (
                 <div className="ma-field">
-                  <label>Publish To Ad Account</label>
+                  <label>Publish To Ad Account (Auto-checks Profile funds first, then Business Portfolios)</label>
                   <select value={editAdAccountId} onChange={(e) => setEditAdAccountId(e.target.value)}>
                     {adAccounts.map((acc) => (
                       <option key={acc.id} value={acc.id}>
-                        {acc.name} ({acc.id} · {acc.currency} · {acc.account_status_label})
+                        [{acc.scope === 'portfolio' ? `Portfolio: ${acc.business_name || 'Business'}` : 'Profile'}] {acc.name} · {acc.currency} · {acc.funding_label}
                       </option>
                     ))}
                   </select>
@@ -686,7 +688,7 @@ export default function MetaAdsAutomationPanel({ session }) {
                   {adAccounts.length === 0 ? <option value="">No Ad Accounts found</option> : null}
                   {adAccounts.map((acc) => (
                     <option key={acc.id} value={acc.id}>
-                      {acc.name} ({acc.currency} · {acc.account_status_label})
+                      [{acc.scope === 'portfolio' ? `Portfolio: ${acc.business_name || 'Business'}` : 'Profile'}] {acc.name} · {acc.currency} · {acc.funding_label}
                     </option>
                   ))}
                 </select>

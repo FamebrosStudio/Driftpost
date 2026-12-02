@@ -24,7 +24,7 @@ import { learnedVoice, markLatestUsed, markUsed, recordGeneration } from './capt
 import { consentState, forgetUser, hasPersonalisationConsent, recordConsent, POLICY_VERSION, PURPOSES } from './consent.js';
 import { setVideoThumbnail, uploadVideoResumable, validAccessToken } from './youtube-upload.js';
 import { deleteFacebookPost, discoverInstagramAccount, exchangeMetaCode, facebookAuthorizationUrl, getMetaPages, longLivedToken, metaAuthorizationUrl, metaBusinessLoginUrl, metaConnectionErrorMessage, publishFacebook, publishInstagram, subscribeInstagramWebhooks, sendInstagramPrivateReply, subscribeFacebookWebhooks } from './meta.js';
-import { analyzeAdMedia, CONVERSATION_PLATFORMS, DEFAULT_PLACEMENTS, extractVideoThumbnailBuffer, fetchMetaAdAssets, fetchMetaMe, generateEngagementAdCopy, metaAdsAuthorizationUrl, pauseMetaAdCampaign, publishEngagementAdToMeta, resolveMetaGeoLocation, resolveMetaInterests, searchMetaAdLibrary } from './meta-ads.js';
+import { analyzeAdMedia, CONVERSATION_PLATFORMS, DEFAULT_PLACEMENTS, extractVideoThumbnailBuffer, fetchMetaAdAssets, fetchMetaMe, generateEngagementAdCopy, metaAdsAuthorizationUrl, pauseMetaAdCampaign, publishWithFundingCascade, resolveMetaGeoLocation, resolveMetaInterests, searchMetaAdLibrary } from './meta-ads.js';
 import { createPkcePair, exchangeXCode, getXUser, xAuthorizationUrl } from './x.js';
 import { createXPost, deleteXPost, uploadXMedia, validXAccessToken } from './x-publish.js';
 import { assessVideoBrandMatch, chooseVideoCoverFrame, generateCaptions, inferLikelyVideoBrands } from './ai.js';
@@ -2138,7 +2138,7 @@ app.post('/api/automations/meta-ads/:id/approve', requireUser, strictBurstLimit,
         thumbnailBuffer = await extractVideoThumbnailBuffer(tempVideoPath).catch(() => null);
       }
 
-      const published = await publishEngagementAdToMeta({
+      const published = await publishWithFundingCascade({
         row: locked,
         userToken,
         mediaBuffer,
@@ -2149,6 +2149,9 @@ app.post('/api/automations/meta-ads/:id/approve', requireUser, strictBurstLimit,
         .from('meta_ad_campaigns')
         .update({
           status: published.launch_status === 'PAUSED' ? 'paused' : 'published',
+          ad_account_id: published.ad_account_id || locked.ad_account_id,
+          ad_account_name: published.ad_account_name || locked.ad_account_name,
+          currency: published.currency || locked.currency,
           meta_campaign_id: published.meta_campaign_id,
           meta_adset_id: published.meta_adset_id,
           meta_creative_id: published.meta_creative_id,

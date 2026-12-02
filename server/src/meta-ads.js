@@ -91,37 +91,101 @@ export async function fetchMetaMe(userToken) {
   return graphFetchJson(url, {}, 15000);
 }
 
+const AD_ACCOUNT_FIELDS = 'id,account_id,name,account_status,currency,min_daily_budget,timezone_name,business{id,name},business_name,funding_source,funding_source_details,balance,is_prepay_account,spend_cap,amount_spent';
+
+const ACCOUNT_STATUS_LABELS = {
+  1: 'Active',
+  2: 'Disabled',
+  3: 'Unsettled',
+  7: 'Pending Risk Review',
+  8: 'Pending Settlement',
+  9: 'In Grace Period',
+  100: 'Pending Closure',
+  101: 'Closed',
+};
+
+function normalizeAdAccount(acc, scopeHint = null, portfolio = null) {
+  const rawId = String(acc.id || '');
+  const id = rawId.startsWith('act_') ? rawId : `act_${acc.account_id || rawId}`;
+  const currency = String(acc.currency || 'INR').toUpperCase();
+  const status = Number(acc.account_status || 0);
+  const bizId = String(portfolio?.id || acc.business?.id || '');
+  const bizName = String(portfolio?.name || acc.business?.name || acc.business_name || '');
+  const scope = scopeHint || (bizId ? 'portfolio' : 'profile');
+
+  const fundingDisplay = String(acc.funding_source_details?.display_string || '').trim();
+  const fundingId = String(acc.funding_source || acc.funding_source_details?.id || '').trim();
+  const isPrepay = Boolean(acc.is_prepay_account);
+  const hasFunding = status === 1 && Boolean(fundingId || fundingDisplay);
+  const fundingLabel = status !== 1
+    ? (ACCOUNT_STATUS_LABELS[status] || 'Inactive')
+    : fundingDisplay
+      ? fundingDisplay
+      : fundingId
+        ? (isPrepay ? 'Prepaid Funds' : 'Payment Method Active')
+        : 'No Payment Method';
+
+  return {
+    id,
+    account_id: String(acc.account_id || id.replace(/^act_/, '')),
+    name: String(acc.name || id || 'Ad Account'),
+    currency,
+    account_status: status,
+    account_status_label: ACCOUNT_STATUS_LABELS[status] || 'Unknown',
+    min_daily_budget: acc.min_daily_budget ? Number(acc.min_daily_budget) / (ZERO_DECIMAL_CURRENCIES.has(currency) ? 1 : 100) : null,
+    timezone_name: String(acc.timezone_name || ''),
+    business_id: bizId,
+    business_name: bizName,
+    scope, // 'profile' | 'portfolio'
+    has_funding: hasFunding,
+    funding_label: fundingLabel,
+    is_prepay: isPrepay,
+  };
+}
+
 export async function fetchMetaAdAssets(userToken) {
-  const adAccountsUrl = `${ADS_GRAPH}/me/adaccounts?fields=id,account_id,name,account_status,currency,min_daily_budget,timezone_name,business_name&limit=50&access_token=${encodeURIComponent(userToken)}`;
+  const adAccountsUrl = `${ADS_GRAPH}/me/adaccounts?fields=${encodeURIComponent(AD_ACCOUNT_FIELDS)}&limit=50&access_token=${encodeURIComponent(userToken)}`;
+  const businessesUrl = `${ADS_GRAPH}/me/businesses?fields=${encodeURIComponent(`id,name,owned_ad_accounts.limit(50){${AD_ACCOUNT_FIELDS}},client_ad_accounts.limit(50){${AD_ACCOUNT_FIELDS}}`)}&limit=25&access_token=${encodeURIComponent(userToken)}`;
   const pagesUrl = `${ADS_GRAPH}/me/accounts?fields=id,name,instagram_business_account{id,username},whatsapp_number&limit=50&access_token=${encodeURIComponent(userToken)}`;
 
-  const [adAccountsRes, pagesRes] = await Promise.all([
-    graphFetchJson(adAccountsUrl, {}, 20000),
+  const [adAccountsRes, businessesRes, pagesRes] = await Promise.all([
+    graphFetchJson(adAccountsUrl, {}, 20000).catch(() => ({ data: [] })),
+    graphFetchJson(businessesUrl, {}, 20000).catch(() => ({ data: [] })),
     graphFetchJson(pagesUrl, {}, 20000).catch(() => ({ data: [] })),
   ]);
 
-  const STATUS_LABELS = {
-    1: 'Active',
-    2: 'Disabled',
-    3: 'Unsettled',
-    7: 'Pending Risk Review',
-    8: 'Pending Settlement',
-    9: 'In Grace Period',
-    100: 'Pending Closure',
-    101: 'Closed',
-  };
+  const byId = new Map();
 
-  const adAccounts = (adAccountsRes.data || []).map((acc) => ({
-    id: String(acc.id || '').startsWith('act_') ? String(acc.id) : `act_${acc.account_id || acc.id}`,
-    account_id: String(acc.account_id || ''),
-    name: String(acc.name || acc.id || 'Ad Account'),
-    currency: String(acc.currency || 'INR').toUpperCase(),
-    account_status: Number(acc.account_status || 0),
-    account_status_label: STATUS_LABELS[Number(acc.account_status)] || 'Unknown',
-    min_daily_budget: acc.min_daily_budget ? Number(acc.min_daily_budget) / 100 : null,
-    timezone_name: String(acc.timezone_name || ''),
-    business_name: String(acc.business_name || ''),
-  }));
+  // 1. Direct /me/adaccounts (Profile accounts + any directly assigned accounts)
+  for (const acc of adAccountsRes.data || []) {
+    const norm = normalizeAdAccount(acc, acc.business?.id ? 'portfolio' : 'profile');
+    if (norm.id) byId.set(norm.id, norm);
+  }
+
+  // 2. All Business Portfolios (owned + client ad accounts)
+  for (const biz of businessesRes.data || []) {
+    const portfolio = { id: String(biz.id || ''), name: String(biz.name || 'Business Portfolio') };
+    for (const edge of ['owned_ad_accounts', 'client_ad_accounts']) {
+      for (const acc of biz?.[edge]?.data || []) {
+        const norm = normalizeAdAccount(acc, 'portfolio', portfolio);
+        if (!norm.id) continue;
+        const existing = byId.get(norm.id);
+        if (!existing || (!existing.has_funding && norm.has_funding)) {
+          byId.set(norm.id, norm);
+        }
+      }
+    }
+  }
+
+  // Sort: Funded Profile -> Funded Portfolio -> Unfunded Profile -> Unfunded Portfolio
+  const rank = (a) => {
+    if (a.has_funding && a.scope === 'profile') return 0;
+    if (a.has_funding && a.scope === 'portfolio') return 1;
+    if (a.account_status === 1 && a.scope === 'profile') return 2;
+    if (a.account_status === 1 && a.scope === 'portfolio') return 3;
+    return 4;
+  };
+  const adAccounts = [...byId.values()].sort((a, b) => rank(a) - rank(b));
 
   const pages = (pagesRes.data || []).map((page) => ({
     id: String(page.id || ''),
@@ -936,6 +1000,116 @@ export async function publishEngagementAdToMeta({
     }
     throw err;
   }
+}
+
+export function isMetaFundingError(err) {
+  const subcode = Number(err?.metaError?.error_subcode || 0);
+  const code = Number(err?.metaError?.code || 0);
+  const msg = String(err?.message || '');
+  // 1359188 = No payment method, 1359102 / 1487390 / 2446388 = billing/account status/spend limit
+  if ([1359188, 1359102, 1487390, 2446388, 1815199, 1487654].includes(subcode)) return true;
+  if (code === 190) return false;
+  return /no payment method|payment method|billing|insufficient funds|add funds|funding source|spend limit|account.*disabled|unsettled|account status/i.test(msg);
+}
+
+export async function publishWithFundingCascade({
+  row,
+  userToken,
+  mediaBuffer,
+  thumbnailBuffer = null,
+}) {
+  // Discover all Profile + Business Portfolio Ad Accounts live
+  const { adAccounts } = await fetchMetaAdAssets(userToken);
+  const activeAccounts = adAccounts.filter((a) => a.account_status === 1);
+
+  const profileAccounts = activeAccounts.filter((a) => a.scope === 'profile');
+  const portfolioAccounts = activeAccounts.filter((a) => a.scope === 'portfolio');
+
+  const selectedId = String(row.ad_account_id || '').startsWith('act_')
+    ? String(row.ad_account_id)
+    : row.ad_account_id
+      ? `act_${row.ad_account_id}`
+      : '';
+
+  // Build strict cascade order:
+  // 1. Funded Profile accounts (selected first if it's a funded Profile account)
+  // 2. Funded Portfolio accounts (selected first if it's a funded Portfolio account)
+  // 3. Remaining active Profile accounts -> Remaining active Portfolio accounts
+  const sortWithSelectedFirst = (list) => [
+    ...list.filter((a) => a.id === selectedId),
+    ...list.filter((a) => a.id !== selectedId),
+  ];
+
+  const orderedCandidates = [
+    ...sortWithSelectedFirst(profileAccounts.filter((a) => a.has_funding)),
+    ...sortWithSelectedFirst(portfolioAccounts.filter((a) => a.has_funding)),
+    ...sortWithSelectedFirst(profileAccounts.filter((a) => !a.has_funding)),
+    ...sortWithSelectedFirst(portfolioAccounts.filter((a) => !a.has_funding)),
+  ];
+
+  // If discovery returned nothing, still try the row's stored ad_account_id
+  if (!orderedCandidates.length && selectedId) {
+    orderedCandidates.push({
+      id: selectedId,
+      name: row.ad_account_name || selectedId,
+      currency: row.currency || 'INR',
+      scope: 'profile',
+      business_name: '',
+      has_funding: false,
+    });
+  }
+
+  if (!orderedCandidates.length) {
+    throw new Error('No active Meta Ad Accounts found under your Profile or Business Portfolios.');
+  }
+
+  const fundingFailures = [];
+
+  for (const candidate of orderedCandidates) {
+    const attemptRow = {
+      ...row,
+      ad_account_id: candidate.id,
+      ad_account_name: candidate.name || row.ad_account_name,
+      currency: candidate.currency || row.currency || 'INR',
+    };
+
+    try {
+      const published = await publishEngagementAdToMeta({
+        row: attemptRow,
+        userToken,
+        mediaBuffer,
+        thumbnailBuffer,
+      });
+      return {
+        ...published,
+        ad_account_id: candidate.id,
+        ad_account_name: candidate.business_name
+          ? `${candidate.name} (${candidate.business_name})`
+          : candidate.name,
+        currency: candidate.currency || row.currency || 'INR',
+        funding_scope: candidate.scope,
+      };
+    } catch (err) {
+      if (isMetaFundingError(err)) {
+        fundingFailures.push({
+          id: candidate.id,
+          name: candidate.name,
+          scope: candidate.scope,
+          reason: err.message,
+        });
+        // Automatically shift to the next Profile / Business Portfolio account
+        continue;
+      }
+      // Non-funding error (e.g. creative/targeting) — surface immediately
+      throw err;
+    }
+  }
+
+  const profileChecked = fundingFailures.filter((f) => f.scope === 'profile').length;
+  const portfolioChecked = fundingFailures.filter((f) => f.scope === 'portfolio').length;
+  throw new Error(
+    `No funded Meta Ad Account found across your Profile (${profileChecked} checked) or Business Portfolios (${portfolioChecked} checked). Add funds or a payment method to your Profile or Business Portfolio Ad Account and retry.`
+  );
 }
 
 export async function pauseMetaAdCampaign({ metaCampaignId, userToken }) {
