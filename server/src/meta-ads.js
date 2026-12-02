@@ -687,7 +687,7 @@ function buildTargetingSpec(row) {
   if (includeFb) {
     publisherPlatforms.push('facebook');
     spec.facebook_positions = includeReels
-      ? ['feed', 'story', 'facebook_reels', 'video_feeds']
+      ? ['feed', 'story', 'facebook_reels']
       : ['feed', 'story'];
   }
   if (includeIg) {
