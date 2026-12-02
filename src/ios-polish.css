@@ -1010,3 +1010,9 @@ body {
 #root .ws-panel-head {
   margin-bottom: 14px !important;
 }
+
+
+/* Remove top workspace bar (navigation lives cleanly in the floating bottom dock) */
+#root .ws-topbar {
+  display: none !important;
+}
