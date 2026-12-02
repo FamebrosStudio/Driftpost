@@ -888,3 +888,34 @@ html body #root .dp-dot {
   background: #fafafa !important;
   box-shadow: none !important;
 }
+
+/* Fix primary button text contrast (pure black ink on pure white button) + welcome foot dot + empty state icon */
+html body #root .ws .ws-primary,
+html body #root .ws .ws-primary *,
+html body #root .ws button.ws-primary,
+html body #root .ws button.ws-primary *,
+html body #root .auto-btn-primary,
+html body #root .auto-btn-primary *,
+html body #root .ma-btn-primary,
+html body #root .ma-btn-primary *,
+html body #root .ma-btn-approve,
+html body #root .ma-btn-approve *,
+html body #root .lp-btn-primary,
+html body #root .lp-btn-primary *,
+html body #root .card-nav__cta,
+html body #root .card-nav__cta * {
+  color: #09090b !important;
+}
+
+html body #root .ws-welcome-foot i,
+html body #root .ws .ws-welcome-foot span i {
+  background: #fafafa !important;
+  box-shadow: none !important;
+}
+
+html body #root .ws .ws-empty span,
+html body #root .ws .ws-empty span svg,
+html body #root .ws-recent-panel .ws-empty svg {
+  color: #a1a1aa !important;
+  fill: currentColor !important;
+}
