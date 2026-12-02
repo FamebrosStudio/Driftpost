@@ -22,33 +22,33 @@
   content: none !important;
 }
 
-/* Edge-only cursor-tracked border glow (no interior torch fill) */
+/* Optical 1px specular rim highlight (Liquid Glass edge refraction — zero neon/purple) */
 .border-glow-card > .edge-light {
   position: absolute;
   inset: 0;
   pointer-events: none;
   z-index: 2;
-  border-radius: 14px;
+  border-radius: 20px;
   background: transparent;
   opacity: clamp(0, calc(var(--edge-proximity) / 100), 1);
-  transition: opacity 160ms ease-out;
+  transition: opacity 160ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .border-glow-card.ws-btn-glow > .edge-light,
 .border-glow-card.ws-btn-glow > .edge-light::before {
-  border-radius: 10px;
+  border-radius: 999px;
 }
 
 .border-glow-card > .edge-light::before {
   content: "";
   position: absolute;
   inset: 0;
-  border-radius: 14px;
-  padding: 1.25px;
+  border-radius: 20px;
+  padding: 1px;
   background: radial-gradient(
-    180px circle at var(--cursor-x, 50%) var(--cursor-y, 50%),
-    var(--go, #3b82f6) 0%,
-    color-mix(in srgb, var(--go, #3b82f6) 40%, transparent) 45%,
+    200px circle at var(--cursor-x, 50%) var(--cursor-y, 50%),
+    rgba(255, 255, 255, 0.34) 0%,
+    rgba(255, 255, 255, 0.1) 45%,
     transparent 100%
   );
   -webkit-mask:

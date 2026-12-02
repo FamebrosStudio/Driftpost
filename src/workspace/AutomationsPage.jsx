@@ -131,12 +131,12 @@ function AutoCard({ className = '', children }) {
   return (
     <BorderGlow
       className="bg-glow auto-glow-wrap"
-      backgroundColor="#0e0f16"
-      borderRadius={16}
-      glowColor="250 85 74"
-      colors={['#a78bfa', '#7c6df2', '#c4b5fd']}
-      fillOpacity={0.12}
-      glowRadius={22}
+      backgroundColor="#11141a"
+      borderRadius={20}
+      glowColor="210 20 90"
+      colors={['#f3f5f8', '#96a1b3', '#ffffff']}
+      fillOpacity={0.08}
+      glowRadius={20}
     >
       <section className={`auto-card ${className}`.trim()}>{children}</section>
     </BorderGlow>
@@ -649,10 +649,30 @@ export default function AutomationsPage({ session, onNavigate, onSignOut }) {
 
         {/* Account / Location Selector + Master Toggle */}
         {loading ? (
-          <div className="auto-empty">Loading {platformName} accounts…</div>
+          <div className="auto-stack" aria-busy="true" aria-label={`Loading ${platformName} accounts`}>
+            <div className="auto-card" style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+              <div className="dp-skeleton" style={{ height: 44, flex: '1 1 200px' }} />
+              <div className="dp-skeleton" style={{ height: 44, flex: '2 1 320px' }} />
+              <div className="dp-skeleton" style={{ height: 44, width: 220 }} />
+            </div>
+            <div className="auto-grid-2">
+              <div className="auto-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div className="dp-skeleton" style={{ height: 22, width: '45%' }} />
+                <div className="dp-skeleton" style={{ height: 48, width: '100%' }} />
+                <div className="dp-skeleton" style={{ height: 44, width: '100%' }} />
+                <div className="dp-skeleton" style={{ height: 84, width: '100%' }} />
+              </div>
+              <div className="auto-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div className="dp-skeleton" style={{ height: 22, width: '40%' }} />
+                <div className="dp-skeleton" style={{ height: 48, width: '100%' }} />
+                <div className="dp-skeleton" style={{ height: 44, width: '100%' }} />
+                <div className="dp-skeleton" style={{ height: 84, width: '100%' }} />
+              </div>
+            </div>
+          </div>
         ) : accounts.length === 0 ? (
           <div className="auto-empty">
-            <p style={{ margin: '0 0 10px', fontWeight: 600, color: '#f5f5f7' }}>
+            <p style={{ margin: '0 0 10px', fontWeight: 600, color: 'var(--mg-ink)' }}>
               {isGoogle
                 ? 'No business locations connected yet'
                 : `No connected ${platformName} accounts found`}
