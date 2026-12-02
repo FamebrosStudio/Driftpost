@@ -1075,3 +1075,105 @@ body::before {
   padding-inline: clamp(16px, 2vw, 32px) !important;
   box-sizing: border-box !important;
 }
+
+
+/* ==========================================================================
+   Auth (/login, /signup) — Exact Landing Frosted Mineral Glass + Smooth Transition
+   ========================================================================== */
+
+#root .auth-ambient-glow,
+#root .auth-head > p {
+  display: none !important;
+}
+
+#root .auth-wrap,
+#root .auth-wrap-apple {
+  background: var(--mg-bg) !important;
+  animation: mgPageEnter var(--t-page) var(--ease-enter) both;
+}
+
+#root .auth-card,
+#root .auth-card-apple {
+  background: var(--mg-surface) !important;
+  border: 1px solid var(--mg-border-strong) !important;
+  border-radius: 24px !important;
+  box-shadow: var(--mg-specular), 0 28px 70px rgba(0, 0, 0, 0.55) !important;
+  animation: mgModalEnter var(--t-med) var(--ease-enter) both;
+}
+
+#root .auth-back-btn {
+  background: var(--mg-surface-2) !important;
+  border: 1px solid var(--mg-border) !important;
+  color: var(--mg-muted) !important;
+  border-radius: var(--radius-pill) !important;
+}
+
+#root .auth-back-btn:hover {
+  color: var(--mg-ink) !important;
+  border-color: var(--mg-border-strong) !important;
+}
+
+#root .auth-mode-tabs {
+  background: var(--mg-input) !important;
+  border: 1px solid var(--mg-border) !important;
+  border-radius: var(--radius-pill) !important;
+  padding: 4px !important;
+}
+
+#root .auth-mode-tab {
+  min-height: 40px !important;
+  border-radius: var(--radius-pill) !important;
+  color: var(--mg-muted) !important;
+  background: transparent !important;
+  border: 0 !important;
+  font-weight: 600 !important;
+  transition: background-color var(--t-small) var(--ease-enter), color var(--t-small) var(--ease-enter) !important;
+}
+
+#root .auth-mode-tab.active {
+  background: var(--mg-primary-bg) !important;
+  color: var(--mg-primary-ink) !important;
+  box-shadow: none !important;
+}
+
+#root .auth-google-btn {
+  min-height: 46px !important;
+  background: var(--mg-surface-2) !important;
+  border: 1px solid var(--mg-border-strong) !important;
+  border-radius: var(--radius-pill) !important;
+  color: var(--mg-ink) !important;
+  font-weight: 600 !important;
+}
+
+#root .auth-google-btn:hover:not(:disabled) {
+  border-color: var(--mg-ink) !important;
+  transform: translateY(-1px);
+}
+
+#root .auth-field input {
+  min-height: 44px !important;
+  background: var(--mg-input) !important;
+  border: 1px solid var(--mg-border-strong) !important;
+  border-radius: var(--radius-inner) !important;
+  color: var(--mg-ink) !important;
+}
+
+#root .auth-field input:focus {
+  border-color: var(--mg-accent) !important;
+  box-shadow: 0 0 0 3px var(--mg-accent-soft) !important;
+}
+
+#root .auth-submit-btn {
+  min-height: 46px !important;
+  background: var(--mg-primary-bg) !important;
+  color: var(--mg-primary-ink) !important;
+  border: 0 !important;
+  border-radius: var(--radius-pill) !important;
+  font-weight: 600 !important;
+  box-shadow: none !important;
+}
+
+#root .auth-submit-btn:hover:not(:disabled) {
+  opacity: 0.92 !important;
+  transform: translateY(-1px);
+}
