@@ -4,6 +4,7 @@ import {
   Clock,
   Instagram,
   Layers,
+  Link2,
   Loader2,
   MapPin,
   Megaphone,
@@ -63,6 +64,10 @@ export default function MetaAdsAutomationPanel({ session }) {
   const [dailyBudget, setDailyBudget] = useState('500');
   const [{ start: startTime, end: endTime }, setSchedule] = useState(defaultSchedule);
   const [adNote, setAdNote] = useState('');
+  const [mediaSource, setMediaSource] = useState('upload'); // 'upload' | 'existing'
+  const [existingVideoUrl, setExistingVideoUrl] = useState('');
+  const [recentPosts, setRecentPosts] = useState([]);
+  const [loadingPosts, setLoadingPosts] = useState(false);
   const [mediaFile, setMediaFile] = useState(null);
   const [mediaPreviewUrl, setMediaPreviewUrl] = useState('');
 
@@ -192,13 +197,38 @@ export default function MetaAdsAutomationPanel({ session }) {
     setMediaPreviewUrl(URL.createObjectURL(file));
   };
 
+  const loadRecentPosts = async () => {
+    if (!pageId || loadingPosts) return;
+    setLoadingPosts(true);
+    setError('');
+    try {
+      const qs = new URLSearchParams({
+        page_id: pageId,
+        instagram_actor_id: selectedPage?.instagram_actor_id || '',
+      });
+      const data = await api(`/api/automations/meta-ads/posts?${qs}`, token);
+      setRecentPosts(data.posts || []);
+      if (!data.posts?.length) {
+        setNotice('No recent Reels/Videos returned for this Page. You can still paste any Instagram or Facebook video link directly.');
+      }
+    } catch (e) {
+      setError(e.message || 'Could not load recent Reels/Videos.');
+    } finally {
+      setLoadingPosts(false);
+    }
+  };
+
   const handlePrepare = async (e) => {
     e.preventDefault();
     if (preparing) return;
     setError('');
     setNotice('');
 
-    if (!mediaFile) return setError('Add an image, video, or Reel first.');
+    if (mediaSource === 'existing') {
+      if (!existingVideoUrl.trim()) return setError('Paste an existing Instagram or Facebook video/reel link first.');
+    } else if (!mediaFile) {
+      return setError('Add an image, video, or Reel first.');
+    }
     if (!adAccountId) return setError('Select a Meta Ad Account.');
     if (!pageId) return setError('Select a Facebook Page.');
     if (conversationPlatform === 'instagram' && !selectedPage?.instagram_actor_id) {
@@ -225,7 +255,11 @@ export default function MetaAdsAutomationPanel({ session }) {
     setPrepareStage('Analyzing media & searching Meta Ad Library…');
     try {
       const form = new FormData();
-      form.append('media', mediaFile);
+      if (mediaSource === 'existing') {
+        form.append('existing_video_url', existingVideoUrl.trim());
+      } else {
+        form.append('media', mediaFile);
+      }
       form.append('objective', 'OUTCOME_ENGAGEMENT');
       form.append('conversation_platform', conversationPlatform);
       form.append('ad_account_id', adAccountId);
@@ -706,49 +740,114 @@ export default function MetaAdsAutomationPanel({ session }) {
               </div>
             </div>
 
-            {/* Media Upload (Image, Video, IG/FB Reel) */}
+            {/* Media Source: Upload OR Existing Video/Reel Link (Zero Download) */}
             <div className="ma-field">
-              <label>Media (Image, Video, Instagram Reel, or Facebook Reel)</label>
-              <div
-                className={`ma-dropzone ${mediaFile ? 'has-file' : ''}`}
-                onClick={() => fileInputRef.current?.click()}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  handleFilePick(e.dataTransfer?.files?.[0]);
-                }}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') fileInputRef.current?.click();
-                }}
-              >
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*,video/*"
-                  hidden
-                  onChange={(e) => handleFilePick(e.target.files?.[0])}
-                />
-                {mediaFile ? (
-                  <div className="ma-media-preview">
-                    {mediaFile.type.startsWith('video/') ? (
-                      <video src={mediaPreviewUrl} muted playsInline className="ma-thumb" />
-                    ) : (
-                      <img src={mediaPreviewUrl} alt="Ad creative preview" className="ma-thumb" />
-                    )}
-                    <div className="ma-media-meta">
-                      <strong>{mediaFile.name}</strong>
-                      <span>{(mediaFile.size / (1024 * 1024)).toFixed(2)} MB · Click to replace</span>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="ma-drop-empty">
-                    <Upload size={18} />
-                    <span>Click to upload image, video, or IG/FB Reel</span>
-                  </div>
-                )}
+              <div className="ma-media-head">
+                <label>Creative Source</label>
+                <div className="ma-launch-mode">
+                  <button
+                    type="button"
+                    className={`ma-mode-btn ${mediaSource === 'upload' ? 'is-active' : ''}`}
+                    onClick={() => setMediaSource('upload')}
+                  >
+                    Upload Media
+                  </button>
+                  <button
+                    type="button"
+                    className={`ma-mode-btn ${mediaSource === 'existing' ? 'is-active' : ''}`}
+                    onClick={() => setMediaSource('existing')}
+                  >
+                    Existing Video / Reel Link
+                  </button>
+                </div>
               </div>
+
+              {mediaSource === 'existing' ? (
+                <div className="ma-existing-box">
+                  <div className="ma-existing-row">
+                    <input
+                      type="url"
+                      placeholder="Paste Instagram Reel/Post or Facebook Reel/Video link (runs directly on Meta, no download)"
+                      value={existingVideoUrl}
+                      onChange={(e) => setExistingVideoUrl(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="ma-btn-ghost"
+                      disabled={loadingPosts || !pageId}
+                      onClick={loadRecentPosts}
+                    >
+                      <Link2 size={14} />
+                      {loadingPosts ? 'Loading…' : 'Pick Recent'}
+                    </button>
+                  </div>
+                  {recentPosts.length > 0 ? (
+                    <div className="ma-recent-grid">
+                      {recentPosts.slice(0, 8).map((post) => {
+                        const selected = existingVideoUrl.trim() === post.permalink;
+                        return (
+                          <button
+                            key={`${post.kind}-${post.id}`}
+                            type="button"
+                            className={`ma-recent-item ${selected ? 'is-selected' : ''}`}
+                            onClick={() => setExistingVideoUrl(post.permalink || post.id)}
+                          >
+                            {post.thumbnail_url ? (
+                              <img src={post.thumbnail_url} alt="" className="ma-recent-thumb" />
+                            ) : (
+                              <div className="ma-recent-thumb ma-recent-placeholder">{post.platform}</div>
+                            )}
+                            <span className="ma-recent-cap">
+                              {post.caption || `${post.platform === 'instagram' ? 'IG' : 'FB'} ${post.media_type}`}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </div>
+              ) : (
+                <div
+                  className={`ma-dropzone ${mediaFile ? 'has-file' : ''}`}
+                  onClick={() => fileInputRef.current?.click()}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    handleFilePick(e.dataTransfer?.files?.[0]);
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') fileInputRef.current?.click();
+                  }}
+                >
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*,video/*"
+                    hidden
+                    onChange={(e) => handleFilePick(e.target.files?.[0])}
+                  />
+                  {mediaFile ? (
+                    <div className="ma-media-preview">
+                      {mediaFile.type.startsWith('video/') ? (
+                        <video src={mediaPreviewUrl} muted playsInline className="ma-thumb" />
+                      ) : (
+                        <img src={mediaPreviewUrl} alt="Ad creative preview" className="ma-thumb" />
+                      )}
+                      <div className="ma-media-meta">
+                        <strong>{mediaFile.name}</strong>
+                        <span>{(mediaFile.size / (1024 * 1024)).toFixed(2)} MB · Click to replace</span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="ma-drop-empty">
+                      <Upload size={18} />
+                      <span>Click to upload image, video, or IG/FB Reel</span>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Message Destination (WhatsApp or Instagram ONLY) */}

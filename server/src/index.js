@@ -24,7 +24,7 @@ import { learnedVoice, markLatestUsed, markUsed, recordGeneration } from './capt
 import { consentState, forgetUser, hasPersonalisationConsent, recordConsent, POLICY_VERSION, PURPOSES } from './consent.js';
 import { setVideoThumbnail, uploadVideoResumable, validAccessToken } from './youtube-upload.js';
 import { deleteFacebookPost, discoverInstagramAccount, exchangeMetaCode, facebookAuthorizationUrl, getMetaPages, longLivedToken, metaAuthorizationUrl, metaBusinessLoginUrl, metaConnectionErrorMessage, publishFacebook, publishInstagram, subscribeInstagramWebhooks, sendInstagramPrivateReply, subscribeFacebookWebhooks } from './meta.js';
-import { analyzeAdMedia, CONVERSATION_PLATFORMS, DEFAULT_PLACEMENTS, extractVideoThumbnailBuffer, fetchMetaAdAssets, fetchMetaMe, generateEngagementAdCopy, metaAdsAuthorizationUrl, pauseMetaAdCampaign, publishWithFundingCascade, resolveMetaGeoLocation, resolveMetaInterests, searchMetaAdLibrary } from './meta-ads.js';
+import { analyzeAdMedia, analyzeExistingMetaPost, CONVERSATION_PLATFORMS, DEFAULT_PLACEMENTS, extractVideoThumbnailBuffer, fetchMetaAdAssets, fetchMetaMe, generateEngagementAdCopy, listPageRecentMedia, metaAdsAuthorizationUrl, pauseMetaAdCampaign, publishWithFundingCascade, resolveExistingMetaVideoLink, resolveMetaGeoLocation, resolveMetaInterests, searchMetaAdLibrary } from './meta-ads.js';
 import { createPkcePair, exchangeXCode, getXUser, xAuthorizationUrl } from './x.js';
 import { createXPost, deleteXPost, uploadXMedia, validXAccessToken } from './x-publish.js';
 import { assessVideoBrandMatch, chooseVideoCoverFrame, generateCaptions, inferLikelyVideoBrands } from './ai.js';
@@ -1855,12 +1855,13 @@ app.post('/api/automations/meta-ads/prepare', requireUser, strictBurstLimit, upl
       return res.status(400).json({ error: 'Meta Ads token is missing. Please reconnect Meta Ads.' });
     }
 
-    if (!req.file) {
-      return res.status(400).json({ error: 'Upload an image or video (or Reel) to create your Engagement ad.' });
+    const existingVideoUrl = String(req.body?.existing_video_url || '').trim();
+    if (!req.file && !existingVideoUrl) {
+      return res.status(400).json({ error: 'Upload an image/video/Reel OR paste an existing Instagram/Facebook video link.' });
     }
-    const mimeType = String(req.file.mimetype || '').toLowerCase();
-    const isVideo = mimeType.startsWith('video/');
-    const isImage = mimeType.startsWith('image/');
+    const mimeType = req.file ? String(req.file.mimetype || '').toLowerCase() : 'video/mp4';
+    const isVideo = existingVideoUrl ? true : mimeType.startsWith('video/');
+    const isImage = !existingVideoUrl && mimeType.startsWith('image/');
     if (!isVideo && !isImage) {
       return res.status(400).json({ error: 'Only image or video files are supported for Meta Ads.' });
     }
@@ -1912,33 +1913,63 @@ app.post('/api/automations/meta-ads/prepare', requireUser, strictBurstLimit, upl
 
     const userBrief = String(req.body?.ad_note || '').trim().slice(0, 800);
 
-    // 1. Store media in private Supabase Storage so it survives until user approval
-    const ext = path.extname(req.file.originalname || '').toLowerCase() || (isVideo ? '.mp4' : '.jpg');
-    const storagePath = `${req.user.id}/meta-ads/${crypto.randomUUID()}${ext}`;
-    const fileBuf = await fs.readFile(tempPath);
-    const { error: uploadErr } = await supabase.storage.from(BUCKET).upload(storagePath, fileBuf, {
-      contentType: mimeType,
-      upsert: false,
-    });
-    if (uploadErr) {
-      return res.status(502).json({ error: 'Could not store ad media for review. Please retry.' });
-    }
-    uploadedStoragePath = storagePath;
+    let storagePath = '';
+    let mediaAnalysis = null;
+    let locationResolved = null;
+    let finalMediaType = isVideo ? 'video' : 'image';
+    let finalFilename = String(req.file?.originalname || '').slice(0, 180);
 
-    // 2. Analyze media + resolve Meta geo-location in parallel
-    const [mediaAnalysis, locationResolved] = await Promise.all([
-      analyzeAdMedia({
-        filePath: tempPath,
-        mediaType: isVideo ? 'video' : 'image',
-        mimeType,
-        originalName: req.file.originalname,
+    if (existingVideoUrl) {
+      // Zero-download path: resolve existing Instagram Reel/Post or Facebook Reel/Video directly via Graph API
+      const [resolvedPost, geo] = await Promise.all([
+        resolveExistingMetaVideoLink({
+          url: existingVideoUrl,
+          pageId,
+          instagramActorId,
+          userToken,
+        }),
+        resolveMetaGeoLocation(locationQuery, userToken),
+      ]);
+      locationResolved = geo;
+      finalMediaType = resolvedPost.media_type === 'image' ? 'image' : 'video';
+      storagePath = `external:${resolvedPost.kind}:${resolvedPost.id}`;
+      finalFilename = resolvedPost.permalink.slice(0, 180);
+      mediaAnalysis = await analyzeExistingMetaPost({
+        resolvedPost,
         locationQuery,
         conversationPlatform,
         pageName,
         userBrief,
-      }),
-      resolveMetaGeoLocation(locationQuery, userToken),
-    ]);
+      });
+    } else {
+      // 1. Store uploaded media in private Supabase Storage so it survives until user approval
+      const ext = path.extname(req.file.originalname || '').toLowerCase() || (isVideo ? '.mp4' : '.jpg');
+      storagePath = `${req.user.id}/meta-ads/${crypto.randomUUID()}${ext}`;
+      const fileBuf = await fs.readFile(tempPath);
+      const { error: uploadErr } = await supabase.storage.from(BUCKET).upload(storagePath, fileBuf, {
+        contentType: mimeType,
+        upsert: false,
+      });
+      if (uploadErr) {
+        return res.status(502).json({ error: 'Could not store ad media for review. Please retry.' });
+      }
+      uploadedStoragePath = storagePath;
+
+      // 2. Analyze media + resolve Meta geo-location in parallel
+      [mediaAnalysis, locationResolved] = await Promise.all([
+        analyzeAdMedia({
+          filePath: tempPath,
+          mediaType: isVideo ? 'video' : 'image',
+          mimeType,
+          originalName: req.file.originalname,
+          locationQuery,
+          conversationPlatform,
+          pageName,
+          userBrief,
+        }),
+        resolveMetaGeoLocation(locationQuery, userToken),
+      ]);
+    }
 
     // 3. Search Meta Ad Library + resolve real Meta Interest IDs in parallel
     const [adLibraryInsights, resolvedInterests] = await Promise.all([
@@ -1990,9 +2021,9 @@ app.post('/api/automations/meta-ads/prepare', requireUser, strictBurstLimit, upl
         objective: 'OUTCOME_ENGAGEMENT',
         conversation_platform: conversationPlatform,
         status: 'pending_approval',
-        media_type: isVideo ? 'video' : 'image',
+        media_type: finalMediaType,
         media_storage_path: storagePath,
-        media_filename: String(req.file.originalname || '').slice(0, 180),
+        media_filename: finalFilename,
         media_mime: mimeType,
         location_query: locationQuery,
         location_resolved: locationResolved,
@@ -2125,18 +2156,23 @@ app.post('/api/automations/meta-ads/:id/approve', requireUser, strictBurstLimit,
     }
 
     try {
-      // Download stored media from Supabase Storage
-      const { data: blob, error: dlErr } = await supabase.storage.from(BUCKET).download(locked.media_storage_path);
-      if (dlErr || !blob) {
-        throw new Error('Stored ad media could not be retrieved. Please re-upload and prepare again.');
-      }
-      const mediaBuffer = Buffer.from(await blob.arrayBuffer());
-
+      const isExternalExisting = String(locked.media_storage_path || '').startsWith('external:');
+      let mediaBuffer = null;
       let thumbnailBuffer = null;
-      if (locked.media_type === 'video') {
-        tempVideoPath = path.join(os.tmpdir(), `driftpost-adpub-${crypto.randomUUID()}.mp4`);
-        await fs.writeFile(tempVideoPath, mediaBuffer);
-        thumbnailBuffer = await extractVideoThumbnailBuffer(tempVideoPath).catch(() => null);
+
+      if (!isExternalExisting) {
+        // Download stored media from Supabase Storage
+        const { data: blob, error: dlErr } = await supabase.storage.from(BUCKET).download(locked.media_storage_path);
+        if (dlErr || !blob) {
+          throw new Error('Stored ad media could not be retrieved. Please re-upload and prepare again.');
+        }
+        mediaBuffer = Buffer.from(await blob.arrayBuffer());
+
+        if (locked.media_type === 'video') {
+          tempVideoPath = path.join(os.tmpdir(), `driftpost-adpub-${crypto.randomUUID()}.mp4`);
+          await fs.writeFile(tempVideoPath, mediaBuffer);
+          thumbnailBuffer = await extractVideoThumbnailBuffer(tempVideoPath).catch(() => null);
+        }
       }
 
       const published = await publishWithFundingCascade({
@@ -2198,7 +2234,7 @@ app.post('/api/automations/meta-ads/:id/reject', requireUser, strictBurstLimit, 
     .update({ status: 'rejected' })
     .eq('id', id)
     .eq('user_id', req.user.id);
-  if (row.media_storage_path) {
+  if (row.media_storage_path && !String(row.media_storage_path).startsWith('external:')) {
     await supabase.storage.from(BUCKET).remove([row.media_storage_path]).catch(() => {});
   }
   res.json({ ok: true, id, status: 'rejected' });
@@ -2244,6 +2280,21 @@ app.get('/api/automations/meta-ads/interests', requireUser, burstLimit, async (r
     res.json({ interests });
   } catch (e) {
     res.status(500).json({ error: e?.message || 'Could not search Meta interests.' });
+  }
+});
+
+app.get('/api/automations/meta-ads/posts', requireUser, burstLimit, async (req, res) => {
+  try {
+    const pageId = String(req.query?.page_id || '').trim();
+    const instagramActorId = String(req.query?.instagram_actor_id || '').trim();
+    if (!pageId && !instagramActorId) return res.json({ posts: [] });
+    const conn = await getLatestMetaAdConnection(req.user.id);
+    const userToken = conn?.encrypted_tokens ? String(decryptJson(conn.encrypted_tokens)?.access_token || '') : '';
+    if (!userToken) return res.status(400).json({ error: 'Connect Meta Ads first.' });
+    const posts = await listPageRecentMedia({ pageId, instagramActorId, userToken });
+    res.json({ posts });
+  } catch (e) {
+    res.status(500).json({ error: e?.message || 'Could not load recent Reels/Videos.' });
   }
 });
 

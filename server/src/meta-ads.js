@@ -198,6 +198,264 @@ export async function fetchMetaAdAssets(userToken) {
   return { adAccounts, pages };
 }
 
+// --- Existing Instagram / Facebook Video & Reel Resolution (Zero Download) ---
+
+function extractInstagramShortcode(url) {
+  const m = String(url || '').match(/instagram\.com\/(?:reel|reels|p|tv)\/([A-Za-z0-9_-]+)/i);
+  return m ? m[1] : '';
+}
+
+function extractFacebookNumericId(url) {
+  const s = String(url || '').trim();
+  const storyMatch = s.match(/\b(\d{6,}_\d{6,})\b/);
+  if (storyMatch) return { storyId: storyMatch[1], numericId: '' };
+  const patterns = [
+    /facebook\.com\/reel\/(\d+)/i,
+    /facebook\.com\/.*\/videos\/(?:[^/]+\/)?(\d+)/i,
+    /facebook\.com\/watch\/?\?[^#]*\bv=(\d+)/i,
+    /facebook\.com\/.*\/posts\/(\d+)/i,
+    /fb\.watch/i,
+  ];
+  for (const re of patterns) {
+    const m = s.match(re);
+    if (m && m[1]) return { storyId: '', numericId: m[1] };
+  }
+  if (/^\d{8,}$/.test(s)) return { storyId: '', numericId: s };
+  return { storyId: '', numericId: '' };
+}
+
+export async function listPageRecentMedia({ pageId, instagramActorId, userToken }) {
+  const items = [];
+  const tasks = [];
+
+  if (instagramActorId) {
+    const igUrl = `${ADS_GRAPH}/${encodeURIComponent(instagramActorId)}/media?fields=id,permalink,caption,media_type,thumbnail_url,media_url,timestamp&limit=25&access_token=${encodeURIComponent(userToken)}`;
+    tasks.push(
+      graphFetchJson(igUrl, {}, 15000)
+        .then((data) => {
+          for (const m of data.data || []) {
+            if (!m?.id) continue;
+            items.push({
+              kind: 'ig_media',
+              id: String(m.id),
+              platform: 'instagram',
+              media_type: String(m.media_type || 'VIDEO').toLowerCase(),
+              permalink: String(m.permalink || ''),
+              caption: String(m.caption || '').slice(0, 280),
+              thumbnail_url: String(m.thumbnail_url || (m.media_type === 'IMAGE' ? m.media_url : '') || ''),
+              timestamp: String(m.timestamp || ''),
+            });
+          }
+        })
+        .catch(() => {})
+    );
+  }
+
+  if (pageId) {
+    const fbVideosUrl = `${ADS_GRAPH}/${encodeURIComponent(pageId)}/videos?fields=id,permalink_url,description,title,picture,created_time&limit=20&access_token=${encodeURIComponent(userToken)}`;
+    tasks.push(
+      graphFetchJson(fbVideosUrl, {}, 15000)
+        .then((data) => {
+          for (const v of data.data || []) {
+            if (!v?.id) continue;
+            const perm = String(v.permalink_url || '');
+            items.push({
+              kind: 'fb_video',
+              id: String(v.id),
+              platform: 'facebook',
+              media_type: 'video',
+              permalink: perm.startsWith('http') ? perm : perm ? `https://www.facebook.com${perm}` : '',
+              caption: String(v.description || v.title || '').slice(0, 280),
+              thumbnail_url: String(v.picture || ''),
+              timestamp: String(v.created_time || ''),
+            });
+          }
+        })
+        .catch(() => {})
+    );
+  }
+
+  await Promise.all(tasks);
+  return items.sort((a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime()).slice(0, 30);
+}
+
+export async function resolveExistingMetaVideoLink({ url, pageId, instagramActorId, userToken }) {
+  const raw = String(url || '').trim();
+  if (!raw) throw new Error('Paste an existing Instagram or Facebook video/reel link.');
+
+  const igShortcode = extractInstagramShortcode(raw);
+  const isInstagramLink = Boolean(igShortcode) || /instagram\.com/i.test(raw);
+
+  // 1. Instagram Reel / Post URL -> match to source_instagram_media_id on connected IG account
+  if (isInstagramLink) {
+    if (!instagramActorId) {
+      throw new Error('The selected Facebook Page does not have a linked Instagram Business account. Pick the Page linked to this Instagram account.');
+    }
+    const igUrl = `${ADS_GRAPH}/${encodeURIComponent(instagramActorId)}/media?fields=id,permalink,caption,media_type,thumbnail_url,media_url,timestamp&limit=50&access_token=${encodeURIComponent(userToken)}`;
+    const data = await graphFetchJson(igUrl, {}, 18000);
+    const match = (data.data || []).find((m) => {
+      const p = String(m.permalink || '');
+      return (igShortcode && p.includes(`/${igShortcode}`)) || p.replace(/\/$/, '') === raw.replace(/\/$/, '');
+    });
+    if (!match?.id) {
+      throw new Error('Could not find this Instagram Reel/Post on the selected Page’s linked Instagram account. Make sure the Reel belongs to this connected Instagram account.');
+    }
+    return {
+      kind: 'ig_media',
+      id: String(match.id),
+      source_instagram_media_id: String(match.id),
+      object_story_id: '',
+      video_id: '',
+      permalink: String(match.permalink || raw),
+      caption: String(match.caption || '').slice(0, 1500),
+      thumbnail_url: String(match.thumbnail_url || (match.media_type === 'IMAGE' ? match.media_url : '') || ''),
+      media_type: String(match.media_type || 'VIDEO').toLowerCase() === 'image' ? 'image' : 'video',
+    };
+  }
+
+  // 2. Facebook Page Reel / Video / Post URL -> match to object_story_id or video_id
+  const { storyId, numericId } = extractFacebookNumericId(raw);
+  if (storyId) {
+    return {
+      kind: 'fb_story',
+      id: storyId,
+      source_instagram_media_id: '',
+      object_story_id: storyId,
+      video_id: '',
+      permalink: raw,
+      caption: '',
+      thumbnail_url: '',
+      media_type: 'video',
+    };
+  }
+
+  if (numericId) {
+    // Try reading video metadata directly from Graph API (works for Page videos & Reels)
+    let caption = '';
+    let thumbnailUrl = '';
+    let permalink = raw;
+    try {
+      const vData = await graphFetchJson(
+        `${ADS_GRAPH}/${encodeURIComponent(numericId)}?fields=id,description,title,picture,permalink_url&access_token=${encodeURIComponent(userToken)}`,
+        {},
+        12000
+      );
+      caption = String(vData.description || vData.title || '').slice(0, 1500);
+      thumbnailUrl = String(vData.picture || '');
+      if (vData.permalink_url) {
+        permalink = String(vData.permalink_url).startsWith('http')
+          ? String(vData.permalink_url)
+          : `https://www.facebook.com${vData.permalink_url}`;
+      }
+    } catch {
+      // Check Page published_posts for matching story ID
+    }
+
+    // If URL is a /posts/ link on this page, prefer object_story_id
+    if (/\/posts\/\d+/i.test(raw) && pageId) {
+      return {
+        kind: 'fb_story',
+        id: `${pageId}_${numericId}`,
+        source_instagram_media_id: '',
+        object_story_id: `${pageId}_${numericId}`,
+        video_id: '',
+        permalink,
+        caption,
+        thumbnail_url: thumbnailUrl,
+        media_type: 'video',
+      };
+    }
+
+    return {
+      kind: 'fb_video',
+      id: numericId,
+      source_instagram_media_id: '',
+      object_story_id: '',
+      video_id: numericId,
+      permalink,
+      caption,
+      thumbnail_url: thumbnailUrl,
+      media_type: 'video',
+    };
+  }
+
+  throw new Error('Could not recognize this link. Paste an Instagram Reel/Post link (instagram.com/reel/...) or a Facebook Reel/Video link (facebook.com/reel/... or facebook.com/.../videos/...).');
+}
+
+export async function analyzeExistingMetaPost({ resolvedPost, locationQuery, conversationPlatform, pageName = '', userBrief = '' }) {
+  let images = [];
+  if (resolvedPost.thumbnail_url && /^https:\/\//i.test(resolvedPost.thumbnail_url)) {
+    try {
+      const imgRes = await fetch(resolvedPost.thumbnail_url, { signal: AbortSignal.timeout(12000) });
+      if (imgRes.ok) {
+        const mime = imgRes.headers.get('content-type') || 'image/jpeg';
+        const buf = Buffer.from(await imgRes.arrayBuffer());
+        if (buf.length > 0 && buf.length < 5 * 1024 * 1024) {
+          images = [{ mimetype: mime.split(';')[0], base64: buf.toString('base64'), detail: 'high' }];
+        }
+      }
+    } catch {
+      images = [];
+    }
+  }
+
+  const systemText = `You are a senior Meta Performance Marketer analyzing an EXISTING ${resolvedPost.kind === 'ig_media' ? 'Instagram Reel/Post' : 'Facebook Video/Reel'} to run an OUTCOME_ENGAGEMENT (Click-to-Message) ad directly on it.
+Return ONE valid JSON object only, no markdown:
+{
+  "product_or_service": "exact product or service the ADVERTISER (Business Page) is selling",
+  "niche": "exact industry/niche of the ADVERTISER",
+  "visual_hook": "the strongest visual or caption hook in this post",
+  "offer_details": "any real offer, service, or benefit visible in the post caption/thumbnail (empty string if none)",
+  "ad_library_search_terms": ["2 to 3 short high-signal keywords to search Meta Ad Library"],
+  "interest_keywords": ["6 to 8 specific Meta Ads interest targeting keywords for the ADVERTISER's buyers"],
+  "recommended_age_min": 21,
+  "recommended_age_max": 50,
+  "recommended_genders": "all",
+  "tone": "confident, warm, authentic",
+  "language": "English"
+}
+Rules:
+- Advertiser Business Page is "${pageName || 'the connected business'}". Write targeting for its buyers.
+- Base everything strictly on the thumbnail, existing post caption, and advertiser notes. Never invent fake prices.`;
+
+  const userMsg = [
+    `Advertiser Business Page: ${pageName || 'Connected Business'}`,
+    `Existing Post Link: ${resolvedPost.permalink}`,
+    `Target location: ${locationQuery}`,
+    `Conversation platform: ${conversationPlatform}`,
+    resolvedPost.caption ? `Existing post caption: ${resolvedPost.caption}` : '',
+    userBrief ? `Advertiser notes: ${String(userBrief).slice(0, 800)}` : '',
+    'Analyze this existing post and return the JSON targeting & Ad Library brief.',
+  ].filter(Boolean).join('\n');
+
+  const parsed = await callAiJson({ systemText, userMsg, images, maxTokens: 850, temperature: 0.35 });
+  const ageMin = Math.max(18, Math.min(60, Number(parsed.recommended_age_min) || 21));
+  const ageMax = Math.max(ageMin, Math.min(65, Number(parsed.recommended_age_max) || 55));
+  const genders = ['all', 'male', 'female'].includes(String(parsed.recommended_genders || '').toLowerCase())
+    ? String(parsed.recommended_genders).toLowerCase()
+    : 'all';
+
+  return {
+    product_or_service: String(parsed.product_or_service || 'Featured service').trim(),
+    niche: String(parsed.niche || 'Local Business').trim(),
+    visual_hook: String(parsed.visual_hook || '').trim(),
+    offer_details: String(parsed.offer_details || '').trim(),
+    ad_library_search_terms: Array.isArray(parsed.ad_library_search_terms)
+      ? parsed.ad_library_search_terms.map((s) => String(s || '').trim()).filter(Boolean).slice(0, 3)
+      : [String(parsed.niche || 'business').trim()],
+    interest_keywords: Array.isArray(parsed.interest_keywords)
+      ? parsed.interest_keywords.map((s) => String(s || '').trim()).filter(Boolean).slice(0, 8)
+      : [],
+    recommended_age_min: ageMin,
+    recommended_age_max: ageMax,
+    recommended_genders: genders,
+    tone: String(parsed.tone || 'warm and clear').trim(),
+    language: String(parsed.language || 'English').trim(),
+    transcript: String(resolvedPost.caption || '').slice(0, 1000),
+    existing_post: resolvedPost,
+  };
+}
+
 // --- Media Frame Extraction (Video -> JPEG frames) + AI Vision Analysis ---
 
 async function extractVideoFrames(filePath, count = 4) {
@@ -886,42 +1144,8 @@ export async function publishEngagementAdToMeta({
     const adset = await postForm(`${encodeURIComponent(adAccountId)}/adsets`, adsetFields);
     adsetId = String(adset.id);
 
-    // 3. Upload Creative Media
-    let imageHash = '';
-    let videoId = '';
-    if (row.media_type === 'video') {
-      const vid = await uploadAdVideo({
-        adAccountId,
-        buffer: mediaBuffer,
-        filename: row.media_filename || 'ad.mp4',
-        mimeType: row.media_mime || 'video/mp4',
-        userToken,
-      });
-      videoId = vid.video_id;
-      mediaRef = videoId;
-      if (thumbnailBuffer) {
-        const thumb = await uploadAdImage({
-          adAccountId,
-          buffer: thumbnailBuffer,
-          filename: 'thumb.jpg',
-          mimeType: 'image/jpeg',
-          userToken,
-        });
-        imageHash = thumb.image_hash;
-      }
-    } else {
-      const img = await uploadAdImage({
-        adAccountId,
-        buffer: mediaBuffer,
-        filename: row.media_filename || 'ad.jpg',
-        mimeType: row.media_mime || 'image/jpeg',
-        userToken,
-      });
-      imageHash = img.image_hash;
-      mediaRef = imageHash;
-    }
-
-    // 4. Create AdCreative with Call-to-Action & Pre-filled Message
+    // 3 & 4. Direct Existing Post/Reel/Video (ZERO download/upload) OR Uploaded Media
+    const existingPost = row.media_analysis?.existing_post || null;
     const cta = row.conversation_platform === 'whatsapp'
       ? {
           type: 'WHATSAPP_MESSAGE',
@@ -936,40 +1160,119 @@ export async function publishEngagementAdToMeta({
             type: 'MESSAGE_PAGE',
             value: { app_destination: 'MESSENGER' },
           };
-
     const welcomePayload = buildWelcomeMessagePayload(row.prefilled_message, row.ice_breakers);
-    const objectStorySpec = {
-      page_id: String(row.page_id),
-      ...(row.instagram_actor_id ? { instagram_user_id: String(row.instagram_actor_id) } : {}),
-    };
 
-    if (row.media_type === 'video') {
-      objectStorySpec.video_data = {
-        video_id: videoId,
-        ...(imageHash ? { image_hash: imageHash } : {}),
-        message: String(row.primary_text || '').trim(),
-        title: String(row.headline || '').trim(),
+    if (existingPost?.kind === 'ig_media' && existingPost.source_instagram_media_id) {
+      // Meta official docs: promote existing Instagram Reel/Post directly via source_instagram_media_id
+      mediaRef = existingPost.source_instagram_media_id;
+      const creativePayload = {
+        name: `${campaignName} - IG Existing Creative`,
+        source_instagram_media_id: String(existingPost.source_instagram_media_id),
+        object_id: String(row.page_id),
+        ...(row.instagram_actor_id ? { instagram_user_id: String(row.instagram_actor_id) } : {}),
         call_to_action: cta,
-        page_welcome_message: welcomePayload,
       };
+      const creative = await postForm(`${encodeURIComponent(adAccountId)}/adcreatives`, creativePayload);
+      creativeId = String(creative.id);
+    } else if (existingPost?.kind === 'fb_story' && existingPost.object_story_id) {
+      // Meta official docs: promote existing Facebook Page Post/Reel directly via object_story_id
+      mediaRef = existingPost.object_story_id;
+      const creative = await postForm(`${encodeURIComponent(adAccountId)}/adcreatives`, {
+        name: `${campaignName} - FB Existing Story Creative`,
+        object_story_id: String(existingPost.object_story_id),
+        ...(row.instagram_actor_id ? { instagram_user_id: String(row.instagram_actor_id) } : {}),
+        call_to_action: cta,
+      });
+      creativeId = String(creative.id);
+    } else if (existingPost?.kind === 'fb_video' && existingPost.video_id) {
+      // Meta official docs: run ad directly on existing Facebook Page video_id (ZERO download/re-upload)
+      mediaRef = String(existingPost.video_id);
+      const objectStorySpec = {
+        page_id: String(row.page_id),
+        ...(row.instagram_actor_id ? { instagram_user_id: String(row.instagram_actor_id) } : {}),
+        video_data: {
+          video_id: String(existingPost.video_id),
+          ...(existingPost.thumbnail_url ? { image_url: String(existingPost.thumbnail_url) } : {}),
+          message: String(row.primary_text || '').trim(),
+          title: String(row.headline || '').trim(),
+          call_to_action: cta,
+          page_welcome_message: welcomePayload,
+        },
+      };
+      const creative = await postForm(`${encodeURIComponent(adAccountId)}/adcreatives`, {
+        name: `${campaignName} - Existing Video Creative`,
+        object_story_spec: objectStorySpec,
+      });
+      creativeId = String(creative.id);
     } else {
-      objectStorySpec.link_data = {
-        image_hash: imageHash,
-        link: row.conversation_platform === 'whatsapp'
-          ? 'https://api.whatsapp.com/send'
-          : `https://fb.me/${encodeURIComponent(row.page_id)}`,
-        message: String(row.primary_text || '').trim(),
-        name: String(row.headline || '').trim(),
-        call_to_action: cta,
-        page_welcome_message: welcomePayload,
-      };
-    }
+      // Uploaded media path
+      let imageHash = '';
+      let videoId = '';
+      if (row.media_type === 'video') {
+        const vid = await uploadAdVideo({
+          adAccountId,
+          buffer: mediaBuffer,
+          filename: row.media_filename || 'ad.mp4',
+          mimeType: row.media_mime || 'video/mp4',
+          userToken,
+        });
+        videoId = vid.video_id;
+        mediaRef = videoId;
+        if (thumbnailBuffer) {
+          const thumb = await uploadAdImage({
+            adAccountId,
+            buffer: thumbnailBuffer,
+            filename: 'thumb.jpg',
+            mimeType: 'image/jpeg',
+            userToken,
+          });
+          imageHash = thumb.image_hash;
+        }
+      } else {
+        const img = await uploadAdImage({
+          adAccountId,
+          buffer: mediaBuffer,
+          filename: row.media_filename || 'ad.jpg',
+          mimeType: row.media_mime || 'image/jpeg',
+          userToken,
+        });
+        imageHash = img.image_hash;
+        mediaRef = imageHash;
+      }
 
-    const creative = await postForm(`${encodeURIComponent(adAccountId)}/adcreatives`, {
-      name: `${campaignName} - Creative`,
-      object_story_spec: objectStorySpec,
-    });
-    creativeId = String(creative.id);
+      const objectStorySpec = {
+        page_id: String(row.page_id),
+        ...(row.instagram_actor_id ? { instagram_user_id: String(row.instagram_actor_id) } : {}),
+      };
+
+      if (row.media_type === 'video') {
+        objectStorySpec.video_data = {
+          video_id: videoId,
+          ...(imageHash ? { image_hash: imageHash } : {}),
+          message: String(row.primary_text || '').trim(),
+          title: String(row.headline || '').trim(),
+          call_to_action: cta,
+          page_welcome_message: welcomePayload,
+        };
+      } else {
+        objectStorySpec.link_data = {
+          image_hash: imageHash,
+          link: row.conversation_platform === 'whatsapp'
+            ? 'https://api.whatsapp.com/send'
+            : `https://fb.me/${encodeURIComponent(row.page_id)}`,
+          message: String(row.primary_text || '').trim(),
+          name: String(row.headline || '').trim(),
+          call_to_action: cta,
+          page_welcome_message: welcomePayload,
+        };
+      }
+
+      const creative = await postForm(`${encodeURIComponent(adAccountId)}/adcreatives`, {
+        name: `${campaignName} - Creative`,
+        object_story_spec: objectStorySpec,
+      });
+      creativeId = String(creative.id);
+    }
 
     // 5. Create Ad (always PAUSED first so prepaid/new accounts succeed cleanly before activation)
     const ad = await postForm(`${encodeURIComponent(adAccountId)}/ads`, {
