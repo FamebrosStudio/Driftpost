@@ -250,56 +250,6 @@ export function WorkspaceNav({ page, onNavigate, email, onSignOut }) {
     return all.filter((item) => item.label.toLowerCase().includes(q) || item.group.toLowerCase().includes(q)).slice(0, 12);
   }, [cmdQuery, topNavItems, isMobileDevice, onNavigate]);
   return <>
-    <header className="ws-topbar">
-      <button type="button" className="ws-wordmark" onClick={() => onNavigate('home')} aria-label="Driftpost overview">
-        <img className="logo-img logo-d" src="/logo-dark-620.png" srcSet="/logo-dark-620.png 620w, /logo-dark.png 1984w" sizes="168px" width="1984" height="512" decoding="async" alt="Driftpost" />
-        <img className="logo-img logo-l" src="/logo-light.png" width="1908" height="512" decoding="async" alt="Driftpost" />
-      </button>
-      <div className="ws-user">
-        {!isMobileDevice && (
-          <button
-            type="button"
-            className="ws-cmd-trigger"
-            onClick={() => { setCmdOpen(true); setCmdQuery(''); setCmdIndex(0); }}
-            title="Quick Jump (Ctrl+K)"
-            aria-label="Open quick jump palette"
-          >
-            <Icon name="search" size={13} />
-            <span>Search</span>
-            <kbd>Ctrl K</kbd>
-          </button>
-        )}
-        <button
-          type="button"
-          className="ws-topbar-icon-btn"
-          onClick={() => setTheme((value) => value === 'dark' ? 'light' : 'dark')}
-          title={theme === 'dark' ? 'Switch to light appearance' : 'Switch to dark appearance'}
-          aria-label={theme === 'dark' ? 'Switch to light appearance' : 'Switch to dark appearance'}
-        >
-          {theme === 'dark' ? <SunGlyph /> : <MoonGlyph />}
-        </button>
-        <button
-          type="button"
-          className={page === 'settings' ? 'ws-topbar-icon-btn active' : 'ws-topbar-icon-btn'}
-          onClick={() => onNavigate('settings')}
-          title="Settings"
-          aria-label="Settings"
-        >
-          <Icon name="gear" size={16} />
-        </button>
-        {onSignOut && (
-          <button
-            type="button"
-            className="ws-topbar-icon-btn ws-topbar-signout"
-            onClick={onSignOut}
-            title="Sign out"
-            aria-label="Sign out"
-          >
-            <SignOutGlyph />
-          </button>
-        )}
-      </div>
-    </header>
     {cmdOpen && (
       <div className="ws-cmd-backdrop" onClick={() => setCmdOpen(false)} role="presentation">
         <div
