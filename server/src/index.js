@@ -2060,6 +2060,9 @@ app.post('/api/automations/meta-ads/:id/approve', requireUser, strictBurstLimit,
     if (!userToken) return res.status(400).json({ error: 'Meta Ads token missing. Reconnect Meta Ads.' });
 
     // Apply user's final approval edits cleanly
+    const nextAdAccountId = String(req.body?.ad_account_id ?? existing.ad_account_id ?? '').trim();
+    const nextAdAccountName = String(req.body?.ad_account_name ?? existing.ad_account_name ?? '').trim();
+    const nextCurrency = String(req.body?.currency ?? existing.currency ?? 'INR').trim().toUpperCase().slice(0, 8);
     const nextPrimaryText = String(req.body?.primary_text ?? existing.primary_text ?? '').trim().slice(0, 600);
     const nextHeadline = String(req.body?.headline ?? existing.headline ?? '').trim().slice(0, 80);
     const nextPrefilled = String(req.body?.prefilled_message ?? existing.prefilled_message ?? '').trim().slice(0, 300);
@@ -2098,6 +2101,9 @@ app.post('/api/automations/meta-ads/:id/approve', requireUser, strictBurstLimit,
       .from('meta_ad_campaigns')
       .update({
         status: 'publishing',
+        ad_account_id: nextAdAccountId || existing.ad_account_id,
+        ad_account_name: nextAdAccountName || existing.ad_account_name,
+        currency: nextCurrency || existing.currency,
         primary_text: nextPrimaryText,
         headline: nextHeadline,
         prefilled_message: nextPrefilled,

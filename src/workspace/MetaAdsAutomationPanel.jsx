@@ -74,6 +74,7 @@ export default function MetaAdsAutomationPanel({ session }) {
   const [pausingId, setPausingId] = useState('');
 
   // Editable approval fields
+  const [editAdAccountId, setEditAdAccountId] = useState('');
   const [editPrimaryText, setEditPrimaryText] = useState('');
   const [editHeadline, setEditHeadline] = useState('');
   const [editPrefilled, setEditPrefilled] = useState('');
@@ -98,6 +99,7 @@ export default function MetaAdsAutomationPanel({ session }) {
   const hydrateReview = useCallback((camp) => {
     setReviewCampaign(camp);
     if (!camp) return;
+    setEditAdAccountId(camp.ad_account_id || '');
     setEditPrimaryText(camp.primary_text || '');
     setEditHeadline(camp.headline || '');
     setEditPrefilled(camp.prefilled_message || '');
@@ -264,9 +266,13 @@ export default function MetaAdsAutomationPanel({ session }) {
     setError('');
     setNotice('');
     try {
+      const chosenAcc = adAccounts.find((a) => a.id === editAdAccountId);
       const data = await api(`/api/automations/meta-ads/${encodeURIComponent(reviewCampaign.id)}/approve`, token, {
         method: 'POST',
         body: JSON.stringify({
+          ad_account_id: editAdAccountId || reviewCampaign.ad_account_id,
+          ad_account_name: chosenAcc?.name || reviewCampaign.ad_account_name,
+          currency: chosenAcc?.currency || reviewCampaign.currency,
           primary_text: editPrimaryText,
           headline: editHeadline,
           prefilled_message: editPrefilled,
@@ -417,6 +423,19 @@ export default function MetaAdsAutomationPanel({ session }) {
                   Engagement · Max Conversations · Ad Set Daily Budget ({reviewCampaign.currency} {reviewCampaign.budget_amount}/day)
                 </span>
               </div>
+
+              {adAccounts.length > 0 ? (
+                <div className="ma-field">
+                  <label>Publish To Ad Account</label>
+                  <select value={editAdAccountId} onChange={(e) => setEditAdAccountId(e.target.value)}>
+                    {adAccounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.name} ({acc.id} · {acc.currency} · {acc.account_status_label})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
 
               <div className="ma-approval-grid">
                 {/* Unified Audience Block: Location + Age + Gender in ONE section */}

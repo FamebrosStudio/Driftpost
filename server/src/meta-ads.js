@@ -902,17 +902,18 @@ export async function publishEngagementAdToMeta({
     });
     creativeId = String(creative.id);
 
-    // 5. Create Ad
+    // 5. Create Ad (always PAUSED first so prepaid/new accounts succeed cleanly before activation)
     const ad = await postForm(`${encodeURIComponent(adAccountId)}/ads`, {
       name: `${campaignName} - Ad`,
       adset_id: adsetId,
       creative: { creative_id: creativeId },
-      status: launchStatus,
+      status: 'PAUSED',
     });
     adId = String(ad.id);
 
-    // 6. Activate AdSet & Campaign only after the entire pipeline succeeded
+    // 6. Activate Ad, AdSet & Campaign only after the entire pipeline succeeded
     if (launchStatus === 'ACTIVE') {
+      await postForm(encodeURIComponent(adId), { status: 'ACTIVE' });
       await postForm(encodeURIComponent(adsetId), { status: 'ACTIVE' });
       await postForm(encodeURIComponent(campaignId), { status: 'ACTIVE' });
     }
