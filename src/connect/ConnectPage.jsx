@@ -160,7 +160,7 @@ export default function ConnectPage({ session, onContinue, onHistory, onSignOut,
                 const searchingAccounts = !!String(accountSearch[p.id] || '').trim();
                 const isOpen = Boolean(openPlatforms[p.id] || searchingAccounts);
                 return (
-                  <MineralSurface key={p.id} className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><div className={list.length ? 'cn-card linked' : 'cn-card'}>
+                  <MineralSurface key={p.id} className="bg-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.12} glowRadius={22}><div className={list.length ? 'cn-card linked' : 'cn-card'}>
                     <div className="cn-card-head">
                       <span className="cn-ic"><BrandIcon id={p.id} size={18} /></span>
                       <span>

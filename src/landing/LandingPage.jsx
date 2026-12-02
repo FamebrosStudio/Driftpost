@@ -2,7 +2,6 @@ import React, { Suspense, lazy, useEffect, useState } from 'react';
 import Lenis from 'lenis';
 import 'lenis/dist/lenis.css';
 import { Facebook, Instagram, Store, Twitter, Youtube } from 'lucide-react';
-import Aurora from '../components/Aurora.jsx';
 import CardNav from '../components/CardNav.jsx';
 import './landing.css';
 
@@ -157,40 +156,23 @@ export default function LandingPage({ onEnter, session, pubPage = 'home', pubCon
 
   return (
     <div className="lp-root">
-      {/* Aurora backdrop + always-active ColorBends banded blades */}
-      <div className="landing-aurora-layer" aria-hidden="true">
-        <Aurora
-          colorStops={['#d39af2', '#7742df', '#35166f']}
-          amplitude={0.9}
-          blend={0.28}
-          speed={0.28}
-          height={0.46}
-          scale={1.05}
-          glow={0.22}
-          brightness={1.1}
-          layers={1}
-          mouseInteraction={false}
-          intro={false}
-          opacity={0.32}
-          dpr={1}
-          paused={false}
-        />
-      </div>
       <div className="landing-color-bends-layer is-active" aria-hidden="true">
         <Suspense fallback={null}>
           <ColorBends
             className="landing-color-bends"
-            colors={['#51249c', '#8b4bd4', '#bd82e8']}
-            speed={0.12}
-            scale={1.1}
+            colors={['#3f3f46', '#a1a1aa', '#e4e4e7']}
+            rotation={90}
+            speed={0.2}
+            scale={1}
             frequency={1}
-            warpStrength={0.85}
-            mouseInfluence={0.12}
-            parallax={0.15}
-            noise={0.2}
+            warpStrength={1}
+            mouseInfluence={1}
+            noise={0.15}
+            parallax={0.5}
             iterations={1}
-            intensity={0.95}
-            bandWidth={5}
+            intensity={1}
+            bandWidth={6}
+            transparent
           />
         </Suspense>
       </div>

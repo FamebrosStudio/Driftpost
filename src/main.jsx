@@ -6,6 +6,7 @@ import './styles.css';
 import './console-theme.css';
 import './design-system.css';
 import './ios-polish.css';
+import './monochrome.css';
 import './pointer-proximity.js';
 import { applyDeviceAttributes } from './utils/device.js';
 import { applyCursorStyle, installInteractivePhysics } from './utils/interactivePhysics.js';

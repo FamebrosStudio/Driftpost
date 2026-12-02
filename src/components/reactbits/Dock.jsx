@@ -450,8 +450,8 @@ export default function Dock({
   showLabels = true,
   showIndicators = true,
   showBadges = true,
-  badgeColor = '#ff453a',
-  accentColor = '#0a84ff',
+  badgeColor = '#fafafa',
+  accentColor = '#fafafa',
   className = '',
   style
 }) {

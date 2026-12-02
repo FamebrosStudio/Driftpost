@@ -42,7 +42,7 @@ const BorderGlow = ({
   glowIntensity = 1.0,
   coneSpread = 25,
   animated = false,
-  colors = ['#38bdf8', '#4dc3f7', '#a5ddfa'],
+  colors = ['#fafafa', '#d4d4d8', '#fafafa'],
   fillOpacity = 0.14,
 }) => {
   const cardRef = useRef(null);
@@ -88,7 +88,7 @@ const BorderGlow = ({
 
   const glowVars = buildGlowVars(glowColor, glowIntensity);
   const lightSurface = isLightColor(backgroundColor);
-  const primaryAccent = (Array.isArray(colors) && colors[0]) || '#3b82f6';
+  const primaryAccent = (Array.isArray(colors) && colors[0]) || '#fafafa';
 
   return (
     <div

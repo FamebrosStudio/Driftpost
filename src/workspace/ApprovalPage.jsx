@@ -42,7 +42,7 @@ export default function ApprovalPage({ id }) {
 
   return <main className="approval-page">
     <a className="approval-brand" href="/"><img src="/logo-dark-620.png" alt="Driftpost" /></a>
-    <MineralSurface className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><section className="approval-card">
+    <MineralSurface className="bg-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.12} glowRadius={22}><section className="approval-card">
       <span className="ws-eyebrow">PRIVATE POST REVIEW</span>
       <h1>Review scheduled post</h1>
       {!loading && review && <p className="approval-intro">Check the copy and media, then approve it for the scheduled time or request changes from the post owner.</p>}

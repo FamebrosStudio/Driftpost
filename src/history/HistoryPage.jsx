@@ -32,7 +32,7 @@ function LegacyPostedTab() {
   return (
     <div>
       {posts.map((p) => (
-        <MineralSurface key={p.at} className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><div  className="hist-row">
+        <MineralSurface key={p.at} className="bg-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.12} glowRadius={22}><div  className="hist-row">
           <span className="hist-ic"><BrandIcon id={p.platform} size={15} /></span>
           <span className="hist-body">
             <b>{p.text ? (p.text.length > 90 ? p.text.slice(0, 90) + '…' : p.text) : p.platform}</b>
@@ -145,7 +145,7 @@ export function PostedTab({ token }) {
         const when = new Date(row.scheduled_at);
         const label = row.status === 'published' ? 'Published' : row.status === 'failed' ? 'Failed' : row.status === 'cancelled' ? 'Cancelled' : row.status === 'publishing' ? 'Publishing…' : 'Scheduled';
         const tone = row.status === 'published' ? 'ok' : row.status === 'failed' ? 'fail' : '';
-        return <MineralSurface key={row.id} className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><div  className="hist-row">
+        return <MineralSurface key={row.id} className="bg-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.12} glowRadius={22}><div  className="hist-row">
           <span className="hist-ic"><BrandIcon id={row.platform} size={15} /></span>
           <span className="hist-body"><b>{row.platform[0].toUpperCase() + row.platform.slice(1)}{(row.account_name || row.body?.brand || row.body?.account_name) ? ` · ${row.account_name || row.body?.brand || row.body?.account_name}` : ''}{row.result_url ? ' · ' : ''}{row.result_url && <a href={row.result_url} target="_blank" rel="noreferrer">View post</a>}</b>
             <small>{when.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · {when.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })} · <span className={tone ? `hist-status ${tone}` : ''}>{label}</span></small>
@@ -159,7 +159,7 @@ export function PostedTab({ token }) {
     {posts.map((p) => {
       const targets = getTargets(p);
       const canDelete = targets.length > 0;
-      return <MineralSurface key={p.at} className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><div  className="hist-row">
+      return <MineralSurface key={p.at} className="bg-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.12} glowRadius={22}><div  className="hist-row">
         <span className="hist-ic"><BrandIcon id={p.platform} size={15} /></span>
         <span className="hist-body">
           <b>{p.text ? (p.text.length > 90 ? p.text.slice(0, 90) + '…' : p.text) : p.platform}</b>
@@ -240,14 +240,14 @@ function ScheduledTab({ token }) {
         const tone = r.status === 'published' ? 'ok' : r.status === 'failed' ? 'fail' : '';
         const label = r.status === 'published' ? 'Published' : r.status === 'failed' ? 'Failed' : r.status === 'cancelled' ? 'Cancelled' : r.status === 'publishing' ? 'Publishing…' : 'Scheduled';
         return (
-          <MineralSurface key={r.id} className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><div  className="hist-row">
+          <MineralSurface key={r.id} className="bg-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.12} glowRadius={22}><div  className="hist-row">
             <span className="hist-ic"><BrandIcon id={r.platform} size={15} /></span>
             <span className="hist-body">
               <b>{r.platform[0].toUpperCase() + r.platform.slice(1)}{r.result_url ? ' · ' : ''}
                 {r.result_url && <a href={r.result_url} target="_blank" rel="noreferrer">View post</a>}
               </b>
               <small>{whenText} · <span className={tone ? `hist-status ${tone}` : ''}>{label}</span></small>
-              {r.error && <small style={{ display: 'block', color: 'var(--danger, #e5484d)' }}>{r.error}</small>}
+              {r.error && <small style={{ display: 'block', color: 'var(--danger, #d4d4d8)' }}>{r.error}</small>}
             </span>
             {['scheduled', 'publishing'].includes(r.status) && (
               <button
@@ -303,7 +303,7 @@ export function DeletedTab({ token }) {
   return (
     <div>
       {items.map((d) => (
-        <MineralSurface key={d.at} className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><div  className="hist-row">
+        <MineralSurface key={d.at} className="bg-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.12} glowRadius={22}><div  className="hist-row">
           <span className="hist-ic"><BrandIcon id={d.platform} size={15} /></span>
           <span className="hist-body">
             <b>{d.account_name}</b>
@@ -341,7 +341,7 @@ export function CaptionsTab({ userId }) {
   return (
     <div>
       {items.map((c) => (
-        <MineralSurface key={`${c.at}-${c.platform}`} className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><div  className="hist-row hist-cap">
+        <MineralSurface key={`${c.at}-${c.platform}`} className="bg-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.12} glowRadius={22}><div  className="hist-row hist-cap">
           <span className="hist-ic"><BrandIcon id={c.platform} size={15} /></span>
           <span className="hist-body">
             <b>{c.text.length > 110 ? c.text.slice(0, 110) + '…' : c.text}</b>

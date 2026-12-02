@@ -214,7 +214,7 @@ export default function TeamVideoReviewPage({ session, onNavigate, onSignOut, on
       {notice && <p className="team-review-notice" role="status">{notice}</p>}
       {!loading && <section className="team-review-summary" aria-live="polite"><span>{String(jobs.length).padStart(2, '0')}</span><div><b>{jobs.length ? `${jobs.length} video${jobs.length === 1 ? '' : 's'} need a decision` : 'Inbox clear'}</b><small>{selectedJob ? `Reviewing ${selectedJob.file_name}` : 'Select a stopped video to inspect its evidence.'}</small></div><i className={jobs.length ? 'has-work' : ''} /></section>}
       {loading ? <p className="team-video-empty">Loading stopped videos…</p> : <div className="team-review-layout">
-        <MineralSurface className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><aside className="team-review-list" aria-label="Stopped videos">
+        <MineralSurface className="bg-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.12} glowRadius={22}><aside className="team-review-list" aria-label="Stopped videos">
           {!jobs.length && <p className="team-video-empty">No videos are waiting for a brand decision.</p>}
           {jobs.map((job) => <button type="button" key={job.id} className={`team-review-job${selectedId === job.id ? ' active' : ''}`} onClick={() => setSelectedId(job.id)}>
             <b>{job.file_name}</b><small>{job.account_name} · {new Date(job.updated_at || job.created_at).toLocaleString()}</small>
@@ -222,7 +222,7 @@ export default function TeamVideoReviewPage({ session, onNavigate, onSignOut, on
             {(job.result?.suggested_brands || []).length > 0 && <small>AI alternatives: {job.result.suggested_brands.map((item) => item.name).join(', ')}</small>}
           </button>)}
         </aside></MineralSurface>
-        <MineralSurface className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><section className="team-review-detail" aria-label="Video review detail">
+        <MineralSurface className="bg-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.12} glowRadius={22}><section className="team-review-detail" aria-label="Video review detail">
           {!selectedJob ? <div className="team-review-empty"><b>Select a stopped video</b><span>Its AI stop reason, video, brand options and destination controls will appear here.</span></div> : <>
             <div className="team-review-title"><div><span>STOPPED · NOT PUBLISHED</span><h2>{selectedJob.file_name}</h2></div><button type="button" className="team-review-stop" onClick={() => decide('stop')} disabled={!!busy}>{busy === 'stop' ? 'Stopping…' : 'Stop'}</button></div>
             <div className="team-review-reasons">{(selectedJob.result?.brand_reviews || []).map((item) => <p key={item.brand_id}><b>{item.brand_name}</b> · {item.verdict} ({Math.round((Number(item.confidence) || 0) * 100)}%): {item.reason}</p>)}{selectedJob.error && <p>{selectedJob.error}</p>}</div>

@@ -218,7 +218,7 @@ const link = gl => {
 };
 
 const Aurora = ({
-  colorStops = ['#5227FF', '#7cff67', '#5227FF'],
+  colorStops = ['#71717a', '#e4e4e7', '#71717a'],
   amplitude = 1,
   blend = 0.5,
   speed = 1,
@@ -243,7 +243,7 @@ const Aurora = ({
   const wakeRef = useRef(null);
   const stops = (Array.isArray(colorStops) ? colorStops : []).filter(Boolean).map(String).slice(0, MAX_STOPS);
   const settings = {
-    stops: stops.length >= 2 ? stops : stops.length === 1 ? [stops[0], stops[0]] : ['#5227FF', '#7cff67'],
+    stops: stops.length >= 2 ? stops : stops.length === 1 ? [stops[0], stops[0]] : ['#71717a', '#e4e4e7'],
     amplitude: Math.max(0, amplitude),
     blend: clamp(blend, 0, 1),
     speed,

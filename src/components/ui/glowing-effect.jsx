@@ -84,7 +84,7 @@ const GlowingEffect = memo(({
       style={{
         '--glow-spread': `${spread}deg`,
         '--glow-border-width': `${borderWidth}px`,
-        '--glow-variant': variant === 'white' ? '#ffffff' : 'var(--go, #a78bfa)',
+        '--glow-variant': variant === 'white' ? '#ffffff' : 'var(--go, #a1a1aa)',
         '--start': '0deg',
       }}
     />

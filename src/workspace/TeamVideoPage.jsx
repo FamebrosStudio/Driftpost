@@ -409,7 +409,7 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
         )}
 
         <form className="team-video-form" onSubmit={submit}>
-          <BorderGlow className="bg-glow" backgroundColor="#111114" borderRadius={14} glowColor="217 91 60" colors={['#3b82f6', '#60a5fa', '#93c5fd']} fillOpacity={0.12} glowRadius={22}>
+          <BorderGlow className="bg-glow" backgroundColor="#111114" borderRadius={14} glowColor="217 91 60" colors={['#fafafa', '#d4d4d8', '#e4e4e7']} fillOpacity={0.12} glowRadius={22}>
             <section className="team-video-panel">
               <div className="team-video-section-title">
                 <span>↑</span>
@@ -833,7 +833,7 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
           </BorderGlow>
         </form>
 
-        <BorderGlow className="bg-glow" backgroundColor="#111114" borderRadius={14} glowColor="217 91 60" colors={['#3b82f6', '#60a5fa', '#93c5fd']} fillOpacity={0.12} glowRadius={22}>
+        <BorderGlow className="bg-glow" backgroundColor="#111114" borderRadius={14} glowColor="217 91 60" colors={['#fafafa', '#d4d4d8', '#e4e4e7']} fillOpacity={0.12} glowRadius={22}>
           <section className="team-video-panel drive-intake-panel">
             <div className="team-video-section-title">
               <span>↗</span>

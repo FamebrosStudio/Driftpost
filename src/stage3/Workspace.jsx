@@ -98,7 +98,7 @@ export default function Workspace({
             : <span className="s3-pill">Needs review</span>;
 
   return (
-    <MineralSurface className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><div className={greyed ? 's3-work greyed' : 's3-work'}>
+    <MineralSurface className="bg-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.12} glowRadius={22}><div className={greyed ? 's3-work greyed' : 's3-work'}>
       <div className="s3-work-head">
         <BrandIcon id={pid} size={18} />
         <b>{NAMES[pid]}</b>

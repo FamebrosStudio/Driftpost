@@ -37,7 +37,7 @@ export default function MediaUploader({ count, onFiles, canUseAi = false }) {
         <b>Drop photos or videos here, or browse{count ? ` (${count}/${MAX_MEDIA_FILES})` : ''}</b>
         <small>{canUseAi ? 'High-resolution images or videos up to 400 MB. Open any item in Studio Edit to crop, color-grade, add text/shapes, or trim video.' : 'High-resolution images or videos up to 400 MB. Click Studio Edit on any item to crop, filter, add text, or trim.'}</small>
       </button>
-      {message && <small role="status" style={{ display: 'block', marginTop: 8, color: '#f87171' }}>{message}</small>}
+      {message && <small role="status" style={{ display: 'block', marginTop: 8, color: '#d4d4d8' }}>{message}</small>}
     </div>
   );
 }

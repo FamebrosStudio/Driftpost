@@ -1,12 +1,12 @@
 /* ==========================================================================
    DRIFTPOST LANDING PAGE — FULL-WIDTH HICK'S LAW + INTERACTIVE MINERAL GRID
-   Exact palette locked system-wide: #07090d / #0f1218 / #151922 / #f3f5f8 / #38bdf8 / #22c55e
+   Exact palette locked system-wide: #000000 / #09090b / #111113 / #fafafa / #fafafa / #fafafa
    ========================================================================== */
 
 .lp-root {
   min-height: 100vh;
-  background: #07090d;
-  color: #f3f5f8;
+  background: #000000;
+  color: #fafafa;
   position: relative;
   overflow-x: hidden;
   font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -33,9 +33,9 @@
 }
 
 .lp-cardnav-wrap .card-nav {
-  --cn-panel: rgba(15, 18, 24, 0.78) !important;
-  --cn-solid: #0f1218 !important;
-  --cn-tile: linear-gradient(180deg, #171b24 0%, #0f1218 100%) !important;
+  --cn-panel: rgba(9, 9, 11, 0.88) !important;
+  --cn-solid: #09090b !important;
+  --cn-tile: linear-gradient(180deg, #18181b 0%, #09090b 100%) !important;
   --cn-edge: rgba(255, 255, 255, 0.1) !important;
 }
 
@@ -61,7 +61,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  background: rgba(15, 18, 24, 0.76);
+  background: rgba(9, 9, 11, 0.88);
   backdrop-filter: blur(24px) saturate(180%);
   -webkit-backdrop-filter: blur(24px) saturate(180%);
   border: 1px solid rgba(255, 255, 255, 0.12);
@@ -90,7 +90,7 @@
 .lp-nav-links button {
   background: transparent;
   border: 0;
-  color: #96a1b3;
+  color: #a1a1aa;
   font-size: 14px;
   font-weight: 500;
   padding: 8px 14px;
@@ -102,7 +102,7 @@
 
 .lp-nav-links a:hover,
 .lp-nav-links button:hover {
-  color: #f3f5f8;
+  color: #fafafa;
   background: rgba(255, 255, 255, 0.06);
 }
 
@@ -120,8 +120,8 @@
   text-decoration: none;
   cursor: pointer;
   border: 0;
-  background: #f3f5f8;
-  color: #07090d;
+  background: #fafafa;
+  color: #000000;
   transition: transform 90ms cubic-bezier(0.16, 1, 0.3, 1), opacity 90ms ease;
 }
 
@@ -189,8 +189,8 @@
   border-radius: 999px;
   font-size: 12.5px;
   font-weight: 600;
-  color: #cbd5e1;
-  background: rgba(15, 18, 24, 0.85);
+  color: #e4e4e7;
+  background: rgba(9, 9, 11, 0.92);
   border: 1px solid rgba(255, 255, 255, 0.12);
   margin-bottom: 22px;
 }
@@ -199,8 +199,8 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #22c55e;
-  box-shadow: 0 0 8px rgba(34, 197, 94, 0.7);
+  background: #fafafa;
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.5);
 }
 
 .lp-h1 {
@@ -209,11 +209,11 @@
   font-weight: 700;
   line-height: 1.04;
   letter-spacing: -0.04em;
-  color: #f3f5f8;
+  color: #fafafa;
 }
 
 .lp-h1-muted {
-  color: #7d899c;
+  color: #71717a;
 }
 
 .lp-lead {
@@ -221,7 +221,7 @@
   max-width: 52ch;
   font-size: clamp(15.5px, 1.4vw, 18px);
   line-height: 1.55;
-  color: #96a1b3;
+  color: #a1a1aa;
 }
 
 .lp-hero-cta {
@@ -234,7 +234,7 @@
   margin-top: 24px;
   padding: 8px;
   border-radius: 16px;
-  background: rgba(15, 18, 24, 0.86);
+  background: rgba(9, 9, 11, 0.92);
   border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   display: inline-flex;
@@ -257,9 +257,9 @@
   min-height: 34px;
   padding: 0 12px;
   border-radius: 10px;
-  background: #151922;
+  background: #111113;
   border: 1px solid rgba(255, 255, 255, 0.08);
-  color: #f3f5f8;
+  color: #fafafa;
   font-size: 13px;
   font-weight: 600;
   transition: border-color 120ms ease, transform 90ms ease;
@@ -271,8 +271,8 @@
   height: 16px !important;
   min-width: 16px;
   flex-shrink: 0;
-  color: #f3f5f8 !important;
-  stroke: #f3f5f8 !important;
+  color: #fafafa !important;
+  stroke: #fafafa !important;
   fill: none !important;
   opacity: 1 !important;
   visibility: visible !important;
@@ -287,7 +287,7 @@
 .lp-preview-shell {
   width: 100%;
   border-radius: 24px;
-  background: #0f1218;
+  background: #09090b;
   border: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 28px 70px rgba(0, 0, 0, 0.5);
   overflow: hidden;
@@ -328,7 +328,7 @@
   border-radius: 999px;
   border: 0;
   background: transparent;
-  color: #96a1b3;
+  color: #a1a1aa;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -336,12 +336,12 @@
 }
 
 .lp-preview-tab:hover {
-  color: #f3f5f8;
+  color: #fafafa;
 }
 
 .lp-preview-tab.is-active {
-  background: #f3f5f8;
-  color: #07090d;
+  background: #fafafa;
+  color: #000000;
 }
 
 .lp-preview-badge {
@@ -350,9 +350,9 @@
   font-variant-numeric: tabular-nums;
   padding: 5px 11px;
   border-radius: 999px;
-  background: rgba(56, 189, 248, 0.14);
-  color: #38bdf8;
-  border: 1px solid rgba(56, 189, 248, 0.25);
+  background: rgba(255, 255, 255, 0.1);
+  color: #fafafa;
+  border: 1px solid rgba(255, 255, 255, 0.22);
 }
 
 .lp-preview-body {
@@ -368,7 +368,7 @@
   font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.025em;
-  color: #f3f5f8;
+  color: #fafafa;
 }
 
 .lp-preview-grid {
@@ -380,7 +380,7 @@
 .lp-metric-tile {
   padding: 16px 18px;
   border-radius: 14px;
-  background: #151922;
+  background: #111113;
   border: 1px solid rgba(255, 255, 255, 0.07);
   display: flex;
   flex-direction: column;
@@ -389,7 +389,7 @@
 
 .lp-metric-label {
   font-size: 13px;
-  color: #96a1b3;
+  color: #a1a1aa;
 }
 
 .lp-metric-value {
@@ -399,11 +399,11 @@
 }
 
 .lp-metric-value.is-ok {
-  color: #22c55e;
+  color: #fafafa;
 }
 
 .lp-metric-value.is-accent {
-  color: #38bdf8;
+  color: #fafafa;
 }
 
 /* Sections & Full-Width Bento Grid */
@@ -418,7 +418,7 @@
   font-size: clamp(28px, 3.2vw, 40px);
   font-weight: 700;
   letter-spacing: -0.03em;
-  color: #f3f5f8;
+  color: #fafafa;
 }
 
 .lp-bento {
@@ -430,7 +430,7 @@
 .lp-bento-card {
   padding: 28px;
   border-radius: 22px;
-  background: #0f1218;
+  background: #09090b;
   border: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   display: flex;
@@ -454,8 +454,8 @@
   font-weight: 600;
   padding: 4px 10px;
   border-radius: 999px;
-  background: #151922;
-  color: #cbd5e1;
+  background: #111113;
+  color: #e4e4e7;
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
@@ -464,14 +464,14 @@
   font-size: 20px;
   font-weight: 650;
   letter-spacing: -0.02em;
-  color: #f3f5f8;
+  color: #fafafa;
 }
 
 .lp-bento-card p {
   margin: 0;
   font-size: 14.5px;
   line-height: 1.55;
-  color: #96a1b3;
+  color: #a1a1aa;
 }
 
 /* 3-Step Strip */
@@ -484,7 +484,7 @@
 .lp-step-card {
   padding: 26px;
   border-radius: 20px;
-  background: #0f1218;
+  background: #09090b;
   border: 1px solid rgba(255, 255, 255, 0.08);
   display: flex;
   flex-direction: column;
@@ -495,28 +495,28 @@
   font-size: 13px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: #38bdf8;
+  color: #fafafa;
 }
 
 .lp-step-card h3 {
   margin: 0;
   font-size: 18px;
   font-weight: 650;
-  color: #f3f5f8;
+  color: #fafafa;
 }
 
 .lp-step-card p {
   margin: 0;
   font-size: 14.5px;
   line-height: 1.55;
-  color: #96a1b3;
+  color: #a1a1aa;
 }
 
 /* Final CTA Banner */
 .lp-cta-banner {
   padding: 52px 28px;
   border-radius: 24px;
-  background: #0f1218;
+  background: #09090b;
   border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   display: flex;
@@ -567,7 +567,7 @@
 .lp-footer-links button {
   background: transparent;
   border: 0;
-  color: #96a1b3;
+  color: #a1a1aa;
   font-size: 13.5px;
   padding: 6px 10px;
   border-radius: 8px;
@@ -575,7 +575,7 @@
 }
 
 .lp-footer-links button:hover {
-  color: #f3f5f8;
+  color: #fafafa;
 }
 
 @media (max-width: 1040px) {
@@ -606,7 +606,7 @@
 
 .lp-nav-links button.is-active,
 .lp-footer-links button.is-active {
-  color: #f3f5f8;
+  color: #fafafa;
   background: rgba(255, 255, 255, 0.08);
 }
 
@@ -631,9 +631,9 @@
   min-height: 40px;
   padding: 0 16px;
   border-radius: 999px;
-  background: rgba(15, 18, 24, 0.85);
+  background: rgba(9, 9, 11, 0.92);
   border: 1px solid rgba(255, 255, 255, 0.12);
-  color: #cbd5e1;
+  color: #e4e4e7;
   font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
@@ -641,7 +641,7 @@
 }
 
 .lp-back-pill:hover {
-  color: #f3f5f8;
+  color: #fafafa;
   border-color: rgba(255, 255, 255, 0.3);
 }
 
@@ -655,7 +655,7 @@
   font-weight: 700;
   line-height: 1.06;
   letter-spacing: -0.035em;
-  color: #f3f5f8;
+  color: #fafafa;
 }
 
 .lp-doc-intro {
@@ -663,7 +663,7 @@
   max-width: 72ch;
   font-size: clamp(15.5px, 1.4vw, 18px);
   line-height: 1.6;
-  color: #96a1b3;
+  color: #a1a1aa;
 }
 
 .lp-doc-grid {
@@ -687,7 +687,7 @@
   font-size: 12.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: #38bdf8;
+  color: #fafafa;
 }
 
 .lp-doc-card h2 {
@@ -695,14 +695,14 @@
   font-size: 19px;
   font-weight: 650;
   letter-spacing: -0.02em;
-  color: #f3f5f8;
+  color: #fafafa;
 }
 
 .lp-doc-card p {
   margin: 0;
   font-size: 14.5px;
   line-height: 1.6;
-  color: #96a1b3;
+  color: #a1a1aa;
 }
 
 @media (max-width: 860px) {
