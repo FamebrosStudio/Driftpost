@@ -280,14 +280,18 @@ export default function LandingPage({ onEnter, session, pubPage = 'home', pubCon
             </div>
 
             <div className="lp-platforms-card" aria-label="Supported platforms">
-              <span className="lp-platforms-label">Connected channels</span>
               <div className="lp-platforms-row">
-                <span className="lp-platform-pill"><BrandIcon id="instagram" size={16} /> Instagram</span>
-                <span className="lp-platform-pill"><BrandIcon id="facebook" size={16} /> Facebook</span>
-                <span className="lp-platform-pill"><BrandIcon id="youtube" size={16} /> YouTube</span>
-                <span className="lp-platform-pill"><BrandIcon id="x" size={15} /> X</span>
+                <span className="lp-platform-pill"><BrandIcon id="instagram" size={15} /> Instagram</span>
+                <span className="lp-platform-pill"><BrandIcon id="facebook" size={15} /> Facebook</span>
+                <span className="lp-platform-pill"><BrandIcon id="youtube" size={15} /> YouTube</span>
                 <span className="lp-platform-pill">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <svg className="lp-plat-svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+                  </svg>
+                  X
+                </span>
+                <span className="lp-platform-pill">
+                  <svg className="lp-plat-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                     <path d="M21.805 10.023H12v3.955h5.617c-.242 1.298-.977 2.398-2.082 3.133v2.602h3.367c1.97-1.813 3.103-4.484 3.103-7.656 0-.68-.062-1.355-.2-2.034z" fill="#4285F4" />
                     <path d="M12 22c2.81 0 5.168-.93 6.891-2.518l-3.367-2.602c-.934.625-2.129.996-3.524.996-2.711 0-5.008-1.832-5.828-4.293H2.695v2.688C4.41 19.676 7.93 22 12 22z" fill="#34A853" />
                     <path d="M6.172 13.583A5.97 5.97 0 0 1 5.852 12c0-.551.098-1.086.32-1.583V7.729H2.695A9.996 9.996 0 0 0 2 12c0 1.613.387 3.141 1.07 4.488l3.102-2.905z" fill="#FBBC05" />
