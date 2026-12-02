@@ -265,12 +265,15 @@
   transition: border-color 120ms ease, transform 90ms ease;
 }
 
-.lp-plat-svg {
-  display: block !important;
-  width: 15px !important;
-  height: 15px !important;
-  min-width: 15px;
+.lp-platform-pill .lp-plat-icon {
+  display: inline-block !important;
+  width: 16px !important;
+  height: 16px !important;
+  min-width: 16px;
   flex-shrink: 0;
+  color: #f3f5f8 !important;
+  stroke: #f3f5f8 !important;
+  fill: none !important;
   opacity: 1 !important;
   visibility: visible !important;
 }

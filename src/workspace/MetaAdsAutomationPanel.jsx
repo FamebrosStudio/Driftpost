@@ -1,0 +1,913 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CheckCircle2,
+  Clock,
+  Instagram,
+  Layers,
+  Loader2,
+  MapPin,
+  Megaphone,
+  MessageCircle,
+  PauseCircle,
+  Play,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Target,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { api, apiRequestUrl } from '../lib.js';
+import './meta-ads.css';
+
+function toLocalDateTimeInput(date) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function defaultSchedule() {
+  const start = new Date(Date.now() + 30 * 60 * 1000);
+  const end = new Date(start.getTime() + 7 * 24 * 60 * 60 * 1000);
+  return {
+    start: toLocalDateTimeInput(start),
+    end: toLocalDateTimeInput(end),
+  };
+}
+
+const PLACEMENT_OPTIONS = [
+  { id: 'instagram', label: 'Instagram' },
+  { id: 'facebook', label: 'Facebook' },
+  { id: 'reels', label: 'IG & FB Reels' },
+];
+
+export default function MetaAdsAutomationPanel({ session }) {
+  const token = session?.access_token || '';
+  const fileInputRef = useRef(null);
+
+  const [loading, setLoading] = useState(true);
+  const [connected, setConnected] = useState(false);
+  const [connections, setConnections] = useState([]);
+  const [adAccounts, setAdAccounts] = useState([]);
+  const [pages, setPages] = useState([]);
+  const [campaigns, setCampaigns] = useState([]);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  // Minimal manual inputs
+  const [adAccountId, setAdAccountId] = useState('');
+  const [pageId, setPageId] = useState('');
+  const [conversationPlatform, setConversationPlatform] = useState('whatsapp');
+  const [whatsappNumber, setWhatsappNumber] = useState('');
+  const [location, setLocation] = useState('');
+  const [dailyBudget, setDailyBudget] = useState('500');
+  const [{ start: startTime, end: endTime }, setSchedule] = useState(defaultSchedule);
+  const [adNote, setAdNote] = useState('');
+  const [mediaFile, setMediaFile] = useState(null);
+  const [mediaPreviewUrl, setMediaPreviewUrl] = useState('');
+
+  // Pipeline states
+  const [preparing, setPreparing] = useState(false);
+  const [prepareStage, setPrepareStage] = useState('');
+  const [reviewCampaign, setReviewCampaign] = useState(null);
+  const [publishingId, setPublishingId] = useState('');
+  const [pausingId, setPausingId] = useState('');
+
+  // Editable approval fields
+  const [editPrimaryText, setEditPrimaryText] = useState('');
+  const [editHeadline, setEditHeadline] = useState('');
+  const [editPrefilled, setEditPrefilled] = useState('');
+  const [editAgeMin, setEditAgeMin] = useState(21);
+  const [editAgeMax, setEditAgeMax] = useState(55);
+  const [editGender, setEditGender] = useState('all');
+  const [editInterests, setEditInterests] = useState([]);
+  const [interestInput, setInterestInput] = useState('');
+  const [addingInterest, setAddingInterest] = useState(false);
+  const [editPlacements, setEditPlacements] = useState(['instagram', 'facebook', 'reels']);
+  const [editLaunchStatus, setEditLaunchStatus] = useState('ACTIVE');
+
+  const selectedAdAccount = useMemo(
+    () => adAccounts.find((a) => a.id === adAccountId) || null,
+    [adAccounts, adAccountId]
+  );
+  const selectedPage = useMemo(
+    () => pages.find((p) => p.id === pageId) || null,
+    [pages, pageId]
+  );
+
+  const hydrateReview = useCallback((camp) => {
+    setReviewCampaign(camp);
+    if (!camp) return;
+    setEditPrimaryText(camp.primary_text || '');
+    setEditHeadline(camp.headline || '');
+    setEditPrefilled(camp.prefilled_message || '');
+    setEditAgeMin(Number(camp.targeting?.age_min) || 21);
+    setEditAgeMax(Number(camp.targeting?.age_max) || 55);
+    setEditGender(camp.targeting?.genders || 'all');
+    setEditInterests(Array.isArray(camp.targeting?.interests) ? camp.targeting.interests : []);
+    setEditPlacements(
+      Array.isArray(camp.targeting?.placements) && camp.targeting.placements.length
+        ? camp.targeting.placements
+        : camp.conversation_platform === 'instagram'
+          ? ['instagram', 'reels']
+          : ['instagram', 'facebook', 'reels']
+    );
+    setEditLaunchStatus(camp.launch_status === 'PAUSED' ? 'PAUSED' : 'ACTIVE');
+  }, []);
+
+  const loadStatus = useCallback(async ({ silent = false, preserveError = false } = {}) => {
+    if (!token) return;
+    if (!silent) setLoading(true);
+    if (!preserveError) setError('');
+    try {
+      const data = await api('/api/automations/meta-ads', token);
+      setConnected(Boolean(data.connected));
+      setConnections(data.connections || []);
+      const accs = data.ad_accounts || [];
+      const pgs = data.pages || [];
+      const camps = data.campaigns || [];
+      setAdAccounts(accs);
+      setPages(pgs);
+      setCampaigns(camps);
+      if (data.asset_error && !preserveError) setError(data.asset_error);
+
+      setAdAccountId((prev) => {
+        if (prev && accs.some((a) => a.id === prev)) return prev;
+        const activeAcc = accs.find((a) => a.account_status === 1) || accs[0];
+        return activeAcc?.id || '';
+      });
+      setPageId((prev) => {
+        if (prev && pgs.some((p) => p.id === prev)) return prev;
+        return pgs[0]?.id || '';
+      });
+
+      if (!silent) {
+        const pending = camps.find((c) => c.status === 'pending_approval');
+        if (pending) hydrateReview(pending);
+      }
+    } catch (e) {
+      if (!preserveError) setError(e.message || 'Could not load Meta Ad Automation.');
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  }, [token, hydrateReview]);
+
+  useEffect(() => {
+    void loadStatus();
+  }, [loadStatus]);
+
+  useEffect(() => {
+    setWhatsappNumber(selectedPage?.whatsapp_number || '');
+  }, [selectedPage?.id, selectedPage?.whatsapp_number]);
+
+  useEffect(() => {
+    return () => {
+      if (mediaPreviewUrl) URL.revokeObjectURL(mediaPreviewUrl);
+    };
+  }, [mediaPreviewUrl]);
+
+  const connectMetaAds = async () => {
+    setError('');
+    try {
+      const data = await api('/api/oauth/meta-ads/start', token, { method: 'POST' });
+      if (data?.url) window.location.assign(data.url);
+    } catch (e) {
+      setError(e.message || 'Could not start Meta Ads connection.');
+    }
+  };
+
+  const handleFilePick = (file) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/') && !file.type.startsWith('video/')) {
+      setError('Upload an image, video, or IG/FB Reel file.');
+      return;
+    }
+    setError('');
+    if (mediaPreviewUrl) URL.revokeObjectURL(mediaPreviewUrl);
+    setMediaFile(file);
+    setMediaPreviewUrl(URL.createObjectURL(file));
+  };
+
+  const handlePrepare = async (e) => {
+    e.preventDefault();
+    if (preparing) return;
+    setError('');
+    setNotice('');
+
+    if (!mediaFile) return setError('Add an image, video, or Reel first.');
+    if (!adAccountId) return setError('Select a Meta Ad Account.');
+    if (!pageId) return setError('Select a Facebook Page.');
+    if (conversationPlatform === 'instagram' && !selectedPage?.instagram_actor_id) {
+      return setError('Selected Page has no linked Instagram account. Choose a Page with Instagram linked or pick WhatsApp.');
+    }
+    if (!location.trim()) return setError('Enter a target location (city, state, or country).');
+    const numericBudget = Number(dailyBudget);
+    if (!numericBudget || numericBudget <= 0) return setError('Enter a valid daily budget.');
+    if (selectedAdAccount?.min_daily_budget && numericBudget < selectedAdAccount.min_daily_budget) {
+      return setError(
+        `Daily budget must be at least ${selectedAdAccount.currency} ${Math.ceil(selectedAdAccount.min_daily_budget)} for this Ad Account.`
+      );
+    }
+    const parsedStart = new Date(startTime);
+    const parsedEnd = new Date(endTime);
+    if (!startTime || !endTime || Number.isNaN(parsedStart.getTime()) || Number.isNaN(parsedEnd.getTime())) {
+      return setError('Select valid start and end dates/times.');
+    }
+    if (parsedEnd.getTime() <= parsedStart.getTime() + 60 * 60 * 1000) {
+      return setError('End time must be at least 1 hour after start time.');
+    }
+
+    setPreparing(true);
+    setPrepareStage('Analyzing media & searching Meta Ad Library…');
+    try {
+      const form = new FormData();
+      form.append('media', mediaFile);
+      form.append('objective', 'OUTCOME_ENGAGEMENT');
+      form.append('conversation_platform', conversationPlatform);
+      form.append('ad_account_id', adAccountId);
+      form.append('ad_account_name', selectedAdAccount?.name || '');
+      form.append('currency', selectedAdAccount?.currency || 'INR');
+      form.append('page_id', pageId);
+      form.append('page_name', selectedPage?.name || '');
+      form.append('instagram_actor_id', selectedPage?.instagram_actor_id || '');
+      form.append('whatsapp_number', whatsappNumber.trim());
+      form.append('location', location.trim());
+      form.append('budget_amount', String(dailyBudget));
+      form.append('start_time', new Date(startTime).toISOString());
+      form.append('end_time', new Date(endTime).toISOString());
+      if (adNote.trim()) form.append('ad_note', adNote.trim());
+
+      const res = await fetch(apiRequestUrl('/api/automations/meta-ads/prepare'), {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: form,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Preparation failed (${res.status})`);
+
+      if (data.campaign) {
+        setCampaigns((prev) => [data.campaign, ...prev.filter((c) => c.id !== data.campaign.id)]);
+        hydrateReview(data.campaign);
+        setNotice('Ad ready for your approval. Review targeting, copy, and pre-filled message before launching.');
+      }
+    } catch (err) {
+      setError(err.message || 'Could not prepare ad.');
+    } finally {
+      setPreparing(false);
+      setPrepareStage('');
+    }
+  };
+
+  const handleApproveAndPublish = async () => {
+    if (!reviewCampaign || publishingId) return;
+    setPublishingId(reviewCampaign.id);
+    setError('');
+    setNotice('');
+    try {
+      const data = await api(`/api/automations/meta-ads/${encodeURIComponent(reviewCampaign.id)}/approve`, token, {
+        method: 'POST',
+        body: JSON.stringify({
+          primary_text: editPrimaryText,
+          headline: editHeadline,
+          prefilled_message: editPrefilled,
+          age_min: Number(editAgeMin),
+          age_max: Number(editAgeMax),
+          genders: editGender,
+          interests: editInterests,
+          placements: editPlacements,
+          launch_status: editLaunchStatus,
+        }),
+      });
+      if (data.campaign) {
+        setCampaigns((prev) => prev.map((c) => (c.id === data.campaign.id ? data.campaign : c)));
+        setReviewCampaign(null);
+        setNotice(
+          data.campaign.launch_status === 'PAUSED'
+            ? `Campaign created in Meta Ads Manager (Paused). Campaign ID: ${data.campaign.meta_campaign_id}`
+            : `Campaign published live to Meta Ads Manager! Campaign ID: ${data.campaign.meta_campaign_id}`
+        );
+      }
+    } catch (err) {
+      setError(err.message || 'Meta rejected the ad launch. Fix the issue and retry.');
+      void loadStatus({ silent: true, preserveError: true });
+    } finally {
+      setPublishingId('');
+    }
+  };
+
+  const handleRejectDraft = async (id) => {
+    setError('');
+    try {
+      await api(`/api/automations/meta-ads/${encodeURIComponent(id)}/reject`, token, { method: 'POST' });
+      setCampaigns((prev) => prev.map((c) => (c.id === id ? { ...c, status: 'rejected' } : c)));
+      if (reviewCampaign?.id === id) setReviewCampaign(null);
+      setNotice('Draft discarded.');
+    } catch (err) {
+      setError(err.message || 'Could not discard draft.');
+    }
+  };
+
+  const handlePauseLive = async (id) => {
+    if (pausingId) return;
+    setPausingId(id);
+    setError('');
+    try {
+      const data = await api(`/api/automations/meta-ads/${encodeURIComponent(id)}/pause`, token, { method: 'POST' });
+      if (data.campaign) {
+        setCampaigns((prev) => prev.map((c) => (c.id === id ? data.campaign : c)));
+        setNotice('Campaign paused in Meta Ads Manager.');
+      }
+    } catch (err) {
+      setError(err.message || 'Could not pause campaign.');
+    } finally {
+      setPausingId('');
+    }
+  };
+
+  const togglePlacement = (id) => {
+    setEditPlacements((prev) => {
+      if (prev.includes(id)) {
+        return prev.length > 1 ? prev.filter((p) => p !== id) : prev;
+      }
+      return [...prev, id];
+    });
+  };
+
+  const removeInterest = (interestId) => {
+    setEditInterests((prev) => prev.filter((i) => i.id !== interestId));
+  };
+
+  const addInterestBySearch = async () => {
+    const q = interestInput.trim();
+    if (q.length < 2 || addingInterest) return;
+    setAddingInterest(true);
+    setError('');
+    try {
+      const data = await api(`/api/automations/meta-ads/interests?q=${encodeURIComponent(q)}`, token);
+      const hit = (data.interests || [])[0];
+      if (!hit) {
+        setError(`No Meta Ads interest matched "${q}". Try a broader term.`);
+      } else {
+        setEditInterests((prev) => (prev.some((i) => i.id === hit.id) ? prev : [...prev, hit].slice(0, 10)));
+        setInterestInput('');
+      }
+    } catch (err) {
+      setError(err.message || 'Could not search Meta interests.');
+    } finally {
+      setAddingInterest(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <section className="ma-card ma-loading">
+        <Loader2 size={18} className="ma-spin" />
+        <span>Loading Meta Ad Automation…</span>
+      </section>
+    );
+  }
+
+  return (
+    <div className="ma-root">
+      {error ? <div className="auto-banner is-error">{error}</div> : null}
+      {notice ? <div className="auto-banner is-success">{notice}</div> : null}
+
+      {/* Top Connection Bar */}
+      <section className="ma-card ma-conn-bar">
+        <div className="ma-conn-left">
+          <span className={`ma-dot ${connected ? 'is-live' : ''}`} />
+          <div>
+            <div className="ma-conn-title">
+              {connected
+                ? `Meta Ads Connected${connections[0]?.account_name ? ` · ${connections[0].account_name}` : ''}`
+                : 'Connect Meta Ads Manager'}
+            </div>
+            <div className="ma-conn-sub">
+              {connected
+                ? `${adAccounts.length} Ad Account${adAccounts.length === 1 ? '' : 's'} · ${pages.length} Page${pages.length === 1 ? '' : 's'} · Engagement (Max Conversations)`
+                : 'Grant ads_management & ads_read to analyze Ad Library and launch Engagement campaigns.'}
+            </div>
+          </div>
+        </div>
+        <div className="ma-conn-actions">
+          {connected ? (
+            <button type="button" className="ma-btn-ghost" onClick={loadStatus}>
+              <RefreshCw size={14} />
+              Refresh
+            </button>
+          ) : null}
+          <button type="button" className="ma-btn-primary" onClick={connectMetaAds}>
+            <Megaphone size={15} />
+            {connected ? 'Reconnect Meta Ads' : 'Connect Meta Ads'}
+          </button>
+        </div>
+      </section>
+
+      {!connected ? null : (
+        <>
+          {/* Approval Gate Card (Always shown prominently when a draft is pending approval) */}
+          {reviewCampaign ? (
+            <section className="ma-card ma-approval-card">
+              <div className="ma-approval-head">
+                <div className="ma-approval-badge">
+                  <ShieldCheck size={16} />
+                  <span>Approval Required Before Publishing</span>
+                </div>
+                <span className="ma-goal-pill">
+                  Engagement · Max Conversations · Ad Set Daily Budget ({reviewCampaign.currency} {reviewCampaign.budget_amount}/day)
+                </span>
+              </div>
+
+              <div className="ma-approval-grid">
+                {/* Unified Audience Block: Location + Age + Gender in ONE section */}
+                <div className="ma-subcard">
+                  <div className="ma-subcard-title">
+                    <Target size={15} />
+                    <span>Audience (Location · Age · Gender)</span>
+                  </div>
+                  <div className="ma-audience-row">
+                    <div className="ma-field">
+                      <label>Location</label>
+                      <div className="ma-readonly-chip">
+                        <MapPin size={13} />
+                        <span>{reviewCampaign.location_resolved?.display_name || reviewCampaign.location_query}</span>
+                      </div>
+                    </div>
+                    <div className="ma-field">
+                      <label>Age</label>
+                      <div className="ma-age-pair">
+                        <input
+                          type="number"
+                          min={18}
+                          max={60}
+                          value={editAgeMin}
+                          onChange={(e) => setEditAgeMin(e.target.value)}
+                          aria-label="Minimum age"
+                        />
+                        <span>to</span>
+                        <input
+                          type="number"
+                          min={18}
+                          max={65}
+                          value={editAgeMax}
+                          onChange={(e) => setEditAgeMax(e.target.value)}
+                          aria-label="Maximum age"
+                        />
+                      </div>
+                    </div>
+                    <div className="ma-field">
+                      <label>Gender</label>
+                      <select value={editGender} onChange={(e) => setEditGender(e.target.value)}>
+                        <option value="all">All</option>
+                        <option value="female">Women</option>
+                        <option value="male">Men</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Detailed Targeting (Verified Meta Interests) */}
+                  <div className="ma-field ma-mt">
+                    <label>Detailed Targeting (AI + Meta Interests)</label>
+                    {editInterests.length ? (
+                      <div className="ma-chips">
+                        {editInterests.map((item) => (
+                          <span key={item.id} className="ma-chip">
+                            {item.name}
+                            <button
+                              type="button"
+                              className="ma-chip-x"
+                              onClick={() => removeInterest(item.id)}
+                              aria-label={`Remove ${item.name}`}
+                            >
+                              <X size={12} />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="ma-muted-note">Broad Advantage+ engagement audience in target location.</div>
+                    )}
+                    <div className="ma-interest-add">
+                      <input
+                        type="text"
+                        placeholder="Add Meta interest (e.g. Jewelry, Fitness)…"
+                        value={interestInput}
+                        onChange={(e) => setInterestInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void addInterestBySearch();
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="ma-btn-ghost"
+                        disabled={addingInterest || interestInput.trim().length < 2}
+                        onClick={addInterestBySearch}
+                      >
+                        {addingInterest ? 'Adding…' : '+ Add'}
+                      </button>
+                    </div>
+                    {reviewCampaign.targeting?.rationale ? (
+                      <p className="ma-rationale">{reviewCampaign.targeting.rationale}</p>
+                    ) : null}
+                  </div>
+
+                  {/* Placements */}
+                  <div className="ma-field ma-mt">
+                    <label>Ad Placements (Destination: {reviewCampaign.conversation_platform === 'whatsapp' ? 'WhatsApp' : 'Instagram DM'})</label>
+                    <div className="ma-chips">
+                      {PLACEMENT_OPTIONS.map((opt) => {
+                        const disabled = reviewCampaign.conversation_platform === 'instagram' && opt.id === 'facebook';
+                        const active = !disabled && editPlacements.includes(opt.id);
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            disabled={disabled}
+                            className={`ma-toggle-chip ${active ? 'is-on' : ''}`}
+                            onClick={() => togglePlacement(opt.id)}
+                          >
+                            <Layers size={12} />
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Ad Copy + Pre-filled Message */}
+                <div className="ma-subcard">
+                  <div className="ma-subcard-title">
+                    <Sparkles size={15} />
+                    <span>AI Ad Copy & Pre-filled Message</span>
+                  </div>
+
+                  <div className="ma-field">
+                    <label>Primary Text</label>
+                    <textarea
+                      rows={4}
+                      value={editPrimaryText}
+                      onChange={(e) => setEditPrimaryText(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="ma-field ma-mt">
+                    <label>Headline</label>
+                    <input
+                      type="text"
+                      value={editHeadline}
+                      onChange={(e) => setEditHeadline(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="ma-field ma-mt">
+                    <label>
+                      Default Pre-filled Message ({reviewCampaign.conversation_platform === 'whatsapp' ? 'WhatsApp' : 'Instagram DM'})
+                    </label>
+                    <input
+                      type="text"
+                      value={editPrefilled}
+                      onChange={(e) => setEditPrefilled(e.target.value)}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Meta Ad Library Research Summary */}
+              {reviewCampaign.ad_library_insights ? (
+                <div className="ma-library-box">
+                  <div className="ma-library-head">
+                    <span>Meta Ad Library Research</span>
+                    <span className={`ma-status-tag ${reviewCampaign.ad_library_insights.status === 'live' ? 'is-ok' : ''}`}>
+                      {reviewCampaign.ad_library_insights.status === 'live'
+                        ? `${reviewCampaign.ad_library_insights.ads?.length || 0} live ads analyzed`
+                        : 'Creative-grounded mode'}
+                    </span>
+                  </div>
+                  <p className="ma-muted-note">{reviewCampaign.ad_library_insights.note}</p>
+                  {Array.isArray(reviewCampaign.ad_library_insights.ads) && reviewCampaign.ad_library_insights.ads.length > 0 ? (
+                    <div className="ma-library-refs">
+                      {reviewCampaign.ad_library_insights.ads.slice(0, 3).map((ref) => (
+                        <div key={ref.id} className="ma-library-ref">
+                          <strong>{ref.page_name}</strong>
+                          <span>{ref.headline || ref.body}</span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {/* Approval Action Bar */}
+              <div className="ma-approval-footer">
+                <div className="ma-launch-mode">
+                  <button
+                    type="button"
+                    className={`ma-mode-btn ${editLaunchStatus === 'ACTIVE' ? 'is-active' : ''}`}
+                    onClick={() => setEditLaunchStatus('ACTIVE')}
+                  >
+                    Launch Active
+                  </button>
+                  <button
+                    type="button"
+                    className={`ma-mode-btn ${editLaunchStatus === 'PAUSED' ? 'is-active' : ''}`}
+                    onClick={() => setEditLaunchStatus('PAUSED')}
+                  >
+                    Publish Paused
+                  </button>
+                </div>
+                <div className="ma-approval-btns">
+                  <button
+                    type="button"
+                    className="ma-btn-ghost"
+                    disabled={Boolean(publishingId)}
+                    onClick={() => handleRejectDraft(reviewCampaign.id)}
+                  >
+                    <Trash2 size={14} />
+                    Discard
+                  </button>
+                  <button
+                    type="button"
+                    className="ma-btn-approve"
+                    disabled={Boolean(publishingId)}
+                    onClick={handleApproveAndPublish}
+                  >
+                    {publishingId ? <Loader2 size={15} className="ma-spin" /> : <CheckCircle2 size={15} />}
+                    {publishingId ? 'Publishing to Meta…' : 'Approve & Publish Ad'}
+                  </button>
+                </div>
+              </div>
+            </section>
+          ) : null}
+
+          {/* Minimal Manual Creation Form */}
+          <form className="ma-card ma-form-card" onSubmit={handlePrepare}>
+            <div className="ma-form-top">
+              <div>
+                <h2 className="ma-section-title">New Engagement Ad</h2>
+                <p className="ma-section-sub">
+                  Upload media, pick destination, location, budget & dates. AI handles targeting, Ad Library copy, and pre-filled message.
+                </p>
+              </div>
+              <div className="ma-locked-badges">
+                <span className="ma-goal-pill">Goal: Engagement</span>
+                <span className="ma-goal-pill">Max Conversations</span>
+                <span className="ma-goal-pill">Ad Set Daily Budget</span>
+              </div>
+            </div>
+
+            {/* Ad Account + Page Row */}
+            <div className="ma-grid-2">
+              <div className="ma-field">
+                <label>Ad Account</label>
+                <select value={adAccountId} onChange={(e) => setAdAccountId(e.target.value)} required>
+                  {adAccounts.length === 0 ? <option value="">No Ad Accounts found</option> : null}
+                  {adAccounts.map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.name} ({acc.currency} · {acc.account_status_label})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="ma-field">
+                <label>Facebook Page / IG Identity</label>
+                <select value={pageId} onChange={(e) => setPageId(e.target.value)} required>
+                  {pages.length === 0 ? <option value="">No Pages found</option> : null}
+                  {pages.map((pg) => (
+                    <option key={pg.id} value={pg.id}>
+                      {pg.name}{pg.instagram_username ? ` · ${pg.instagram_username}` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Media Upload (Image, Video, IG/FB Reel) */}
+            <div className="ma-field">
+              <label>Media (Image, Video, Instagram Reel, or Facebook Reel)</label>
+              <div
+                className={`ma-dropzone ${mediaFile ? 'has-file' : ''}`}
+                onClick={() => fileInputRef.current?.click()}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  handleFilePick(e.dataTransfer?.files?.[0]);
+                }}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') fileInputRef.current?.click();
+                }}
+              >
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*,video/*"
+                  hidden
+                  onChange={(e) => handleFilePick(e.target.files?.[0])}
+                />
+                {mediaFile ? (
+                  <div className="ma-media-preview">
+                    {mediaFile.type.startsWith('video/') ? (
+                      <video src={mediaPreviewUrl} muted playsInline className="ma-thumb" />
+                    ) : (
+                      <img src={mediaPreviewUrl} alt="Ad creative preview" className="ma-thumb" />
+                    )}
+                    <div className="ma-media-meta">
+                      <strong>{mediaFile.name}</strong>
+                      <span>{(mediaFile.size / (1024 * 1024)).toFixed(2)} MB · Click to replace</span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="ma-drop-empty">
+                    <Upload size={18} />
+                    <span>Click to upload image, video, or IG/FB Reel</span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Message Destination (WhatsApp or Instagram ONLY) */}
+            <div className="ma-grid-2">
+              <div className="ma-field">
+                <label>Message Destination (Required)</label>
+                <div className="ma-dest-row">
+                  <button
+                    type="button"
+                    className={`ma-dest-btn ${conversationPlatform === 'whatsapp' ? 'is-active' : ''}`}
+                    onClick={() => setConversationPlatform('whatsapp')}
+                  >
+                    <MessageCircle size={15} />
+                    <span>WhatsApp</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`ma-dest-btn ${conversationPlatform === 'instagram' ? 'is-active' : ''}`}
+                    onClick={() => setConversationPlatform('instagram')}
+                  >
+                    <Instagram size={15} />
+                    <span>Instagram DM</span>
+                  </button>
+                </div>
+              </div>
+
+              {conversationPlatform === 'whatsapp' ? (
+                <div className="ma-field">
+                  <label>WhatsApp Business Number (Optional)</label>
+                  <input
+                    type="text"
+                    placeholder="+91 9876543210 (uses Page default if blank)"
+                    value={whatsappNumber}
+                    onChange={(e) => setWhatsappNumber(e.target.value)}
+                  />
+                </div>
+              ) : (
+                <div className="ma-field">
+                  <label>Linked Instagram Account</label>
+                  <div className="ma-readonly-chip">
+                    <Instagram size={14} />
+                    <span>{selectedPage?.instagram_username || 'No Instagram linked to selected Page'}</span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Location + Daily Budget */}
+            <div className="ma-grid-2">
+              <div className="ma-field">
+                <label>Target Location</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Mumbai, India"
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="ma-field">
+                <label>
+                  Daily Budget ({selectedAdAccount?.currency || 'INR'}
+                  {selectedAdAccount?.min_daily_budget ? ` · min ${Math.ceil(selectedAdAccount.min_daily_budget)}` : ''}) · Ad Set
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  step="any"
+                  value={dailyBudget}
+                  onChange={(e) => setDailyBudget(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+
+            {/* Start & End Time */}
+            <div className="ma-grid-2">
+              <div className="ma-field">
+                <label>Start Date & Time</label>
+                <input
+                  type="datetime-local"
+                  value={startTime}
+                  onChange={(e) => setSchedule((s) => ({ ...s, start: e.target.value }))}
+                  required
+                />
+              </div>
+              <div className="ma-field">
+                <label>End Date & Time</label>
+                <input
+                  type="datetime-local"
+                  value={endTime}
+                  onChange={(e) => setSchedule((s) => ({ ...s, end: e.target.value }))}
+                  required
+                />
+              </div>
+            </div>
+
+            {/* Optional short note */}
+            <div className="ma-field">
+              <label>Optional Offer / Text Context</label>
+              <input
+                type="text"
+                placeholder="Optional: mention a specific offer, price, or service detail for the AI"
+                value={adNote}
+                onChange={(e) => setAdNote(e.target.value)}
+              />
+            </div>
+
+            <div className="ma-form-actions">
+              <button type="submit" className="ma-btn-primary ma-btn-lg" disabled={preparing}>
+                {preparing ? <Loader2 size={16} className="ma-spin" /> : <Sparkles size={16} />}
+                {preparing ? prepareStage || 'Analyzing & Preparing…' : 'Analyze Media & Prepare Ad'}
+              </button>
+            </div>
+          </form>
+
+          {/* Recent Campaigns List */}
+          {campaigns.length > 0 ? (
+            <section className="ma-card ma-history-card">
+              <h3 className="ma-subcard-title">
+                <Clock size={15} />
+                <span>Meta Ad Campaigns</span>
+              </h3>
+              <div className="ma-history-list">
+                {campaigns.map((camp) => (
+                  <div key={camp.id} className="ma-history-row">
+                    <div className="ma-history-info">
+                      <div className="ma-history-top">
+                        <strong>{camp.headline || camp.media_filename || 'Engagement Ad'}</strong>
+                        <span className={`ma-status-tag is-${camp.status}`}>
+                          {camp.status.replace('_', ' ')}
+                        </span>
+                      </div>
+                      <div className="ma-history-meta">
+                        <span>{camp.conversation_platform === 'whatsapp' ? 'WhatsApp' : 'Instagram DM'}</span>
+                        <span>·</span>
+                        <span>{camp.location_resolved?.display_name || camp.location_query}</span>
+                        <span>·</span>
+                        <span>{camp.currency} {camp.budget_amount}/day</span>
+                        {camp.meta_campaign_id ? (
+                          <>
+                            <span>·</span>
+                            <span>ID: {camp.meta_campaign_id}</span>
+                          </>
+                        ) : null}
+                      </div>
+                      {camp.error_message ? (
+                        <div className="ma-history-err">{camp.error_message}</div>
+                      ) : null}
+                    </div>
+                    <div className="ma-history-actions">
+                      {['pending_approval', 'failed'].includes(camp.status) ? (
+                        <button
+                          type="button"
+                          className="ma-btn-ghost"
+                          onClick={() => hydrateReview(camp)}
+                        >
+                          <Play size={13} />
+                          Review & Approve
+                        </button>
+                      ) : null}
+                      {camp.status === 'published' && camp.meta_campaign_id ? (
+                        <button
+                          type="button"
+                          className="ma-btn-ghost"
+                          disabled={pausingId === camp.id}
+                          onClick={() => handlePauseLive(camp.id)}
+                        >
+                          <PauseCircle size={14} />
+                          {pausingId === camp.id ? 'Pausing…' : 'Pause'}
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ) : null}
+        </>
+      )}
+    </div>
+  );
+}

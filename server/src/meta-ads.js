@@ -1,0 +1,948 @@
+// Hardened Meta Ad Automation Engine — Engagement (Messaging / Conversations) Only
+// Pipeline:
+// 1. OAuth with ads_management + ads_read + pages_show_list + instagram_basic
+// 2. Discover Ad Accounts + Facebook Pages / Instagram / WhatsApp assets
+// 3. Analyze uploaded image or video (ffmpeg keyframes + transcript + AI Vision)
+// 4. Search Meta Ad Library (ads_archive) for live winning engagement creatives
+// 5. Resolve real Meta Geo-Locations & Interest IDs via Graph /search
+// 6. Synthesize Primary Text, Headline, Pre-filled Message & Ice-Breakers
+// 7. Mandatory user approval gate -> Transactional 5-step Meta Marketing API launch with rollback
+
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { buildChatBody, providerNotConfiguredMessage, resolveProvider } from './ai-provider.js';
+import { transcribeVideo } from './video-analysis.js';
+
+const execFileAsync = promisify(execFile);
+
+const ADS_GRAPH_VERSION = String(process.env.META_ADS_GRAPH_VERSION || 'v21.0').trim() || 'v21.0';
+const ADS_GRAPH = `https://graph.facebook.com/${ADS_GRAPH_VERSION}`;
+
+const META_ADS_SCOPES = [
+  'ads_management',
+  'ads_read',
+  'pages_show_list',
+  'pages_read_engagement',
+  'instagram_basic',
+  'business_management',
+];
+
+export const CONVERSATION_PLATFORMS = ['whatsapp', 'instagram'];
+export const ALLOWED_OBJECTIVES = ['OUTCOME_ENGAGEMENT'];
+export const DEFAULT_PLACEMENTS = ['facebook', 'instagram', 'reels'];
+const ZERO_DECIMAL_CURRENCIES = new Set(['BIF', 'CLP', 'DJF', 'GNF', 'HUF', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG', 'RWF', 'TWD', 'UGX', 'VND', 'VUV', 'XAF', 'XOF', 'XPF']);
+
+function toMinorBudget(amount, currency = 'INR') {
+  const cur = String(currency || 'INR').toUpperCase();
+  const mult = ZERO_DECIMAL_CURRENCIES.has(cur) ? 1 : 100;
+  return Math.max(mult, Math.round(Number(amount) * mult));
+}
+
+export function metaAdsAuthorizationUrl(state) {
+  const extra = String(process.env.META_ADS_SCOPES || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const scopes = [...new Set([...META_ADS_SCOPES, ...extra])].join(',');
+  const p = new URLSearchParams({
+    client_id: process.env.META_APP_ID,
+    redirect_uri: process.env.META_REDIRECT_URI,
+    response_type: 'code',
+    auth_type: 'rerequest',
+    scope: scopes,
+    state,
+  });
+  return `https://www.facebook.com/${ADS_GRAPH_VERSION}/dialog/oauth?${p}`;
+}
+
+export function formatMetaGraphError(payload, fallback = 'Meta Marketing API request failed') {
+  const err = payload?.error;
+  if (!err) return fallback;
+  const userTitle = String(err.error_user_title || '').trim();
+  const userMsg = String(err.error_user_msg || '').trim();
+  const msg = String(err.message || '').trim();
+  const code = err.code ? ` (code ${err.code}${err.error_subcode ? `/${err.error_subcode}` : ''})` : '';
+  if (userTitle && userMsg) return `${userTitle}: ${userMsg}${code}`;
+  if (userMsg) return `${userMsg}${code}`;
+  if (msg) return `${msg}${code}`;
+  return fallback;
+}
+
+async function graphFetchJson(url, options = {}, timeoutMs = 25000) {
+  const res = await fetch(url, {
+    ...options,
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data?.error) {
+    const err = new Error(formatMetaGraphError(data, `Meta API HTTP ${res.status}`));
+    err.status = res.status;
+    err.metaError = data?.error || null;
+    throw err;
+  }
+  return data;
+}
+
+export async function fetchMetaMe(userToken) {
+  const url = `${ADS_GRAPH}/me?fields=id,name&access_token=${encodeURIComponent(userToken)}`;
+  return graphFetchJson(url, {}, 15000);
+}
+
+export async function fetchMetaAdAssets(userToken) {
+  const adAccountsUrl = `${ADS_GRAPH}/me/adaccounts?fields=id,account_id,name,account_status,currency,min_daily_budget,timezone_name,business_name&limit=50&access_token=${encodeURIComponent(userToken)}`;
+  const pagesUrl = `${ADS_GRAPH}/me/accounts?fields=id,name,instagram_business_account{id,username},whatsapp_number&limit=50&access_token=${encodeURIComponent(userToken)}`;
+
+  const [adAccountsRes, pagesRes] = await Promise.all([
+    graphFetchJson(adAccountsUrl, {}, 20000),
+    graphFetchJson(pagesUrl, {}, 20000).catch(() => ({ data: [] })),
+  ]);
+
+  const STATUS_LABELS = {
+    1: 'Active',
+    2: 'Disabled',
+    3: 'Unsettled',
+    7: 'Pending Risk Review',
+    8: 'Pending Settlement',
+    9: 'In Grace Period',
+    100: 'Pending Closure',
+    101: 'Closed',
+  };
+
+  const adAccounts = (adAccountsRes.data || []).map((acc) => ({
+    id: String(acc.id || '').startsWith('act_') ? String(acc.id) : `act_${acc.account_id || acc.id}`,
+    account_id: String(acc.account_id || ''),
+    name: String(acc.name || acc.id || 'Ad Account'),
+    currency: String(acc.currency || 'INR').toUpperCase(),
+    account_status: Number(acc.account_status || 0),
+    account_status_label: STATUS_LABELS[Number(acc.account_status)] || 'Unknown',
+    min_daily_budget: acc.min_daily_budget ? Number(acc.min_daily_budget) / 100 : null,
+    timezone_name: String(acc.timezone_name || ''),
+    business_name: String(acc.business_name || ''),
+  }));
+
+  const pages = (pagesRes.data || []).map((page) => ({
+    id: String(page.id || ''),
+    name: String(page.name || 'Facebook Page'),
+    instagram_actor_id: page.instagram_business_account?.id ? String(page.instagram_business_account.id) : '',
+    instagram_username: page.instagram_business_account?.username ? `@${page.instagram_business_account.username}` : '',
+    whatsapp_number: String(page.whatsapp_number || ''),
+  }));
+
+  return { adAccounts, pages };
+}
+
+// --- Media Frame Extraction (Video -> JPEG frames) + AI Vision Analysis ---
+
+async function extractVideoFrames(filePath, count = 4) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'driftpost-adframes-'));
+  try {
+    let duration = 0;
+    try {
+      const { stdout } = await execFileAsync('ffprobe', [
+        '-v', 'error',
+        '-show_entries', 'format=duration',
+        '-of', 'default=noprint_wrappers=1:nokey=1',
+        filePath,
+      ], { timeout: 15000 });
+      duration = Number.parseFloat(String(stdout || '').trim()) || 0;
+    } catch {
+      duration = 0;
+    }
+
+    const timestamps = duration > 1
+      ? [0.1, 0.35, 0.65, 0.85].slice(0, count).map((ratio) => Math.max(0.1, Number((duration * ratio).toFixed(2))))
+      : [0.2, 1.5, 3.0].slice(0, count);
+
+    const images = [];
+    for (let i = 0; i < timestamps.length; i++) {
+      const outPath = path.join(dir, `frame-${i}.jpg`);
+      try {
+        await execFileAsync('ffmpeg', [
+          '-hide_banner', '-loglevel', 'error', '-y',
+          '-ss', String(timestamps[i]),
+          '-i', filePath,
+          '-vframes', '1',
+          '-vf', 'scale=720:-2',
+          '-q:v', '5',
+          outPath,
+        ], { timeout: 20000 });
+        const buf = await fs.readFile(outPath);
+        if (buf.length > 0) {
+          images.push({
+            mimetype: 'image/jpeg',
+            base64: buf.toString('base64'),
+            detail: 'low',
+          });
+        }
+      } catch {
+        // skip frame if timestamp out of bounds
+      }
+    }
+    return images;
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+export async function extractVideoThumbnailBuffer(filePath) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'driftpost-adthumb-'));
+  try {
+    const outPath = path.join(dir, 'thumb.jpg');
+    await execFileAsync('ffmpeg', [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-ss', '0.5',
+      '-i', filePath,
+      '-vframes', '1',
+      '-vf', 'scale=1080:-2',
+      '-q:v', '3',
+      outPath,
+    ], { timeout: 25000 });
+    return await fs.readFile(outPath);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+async function callAiJson({ systemText, userMsg, images = [], maxTokens = 1100, temperature = 0.5 }) {
+  const provider = resolveProvider();
+  if (!provider.hasKey) throw new Error(providerNotConfiguredMessage(provider));
+
+  const body = buildChatBody({
+    provider,
+    model: provider.model,
+    systemText,
+    userMsg,
+    images,
+    maxTokens,
+    temperature,
+  });
+
+  const res = await fetch(provider.config.chatUrl, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${provider.apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(60000),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error?.message || `AI analysis failed (${res.status})`);
+  }
+  const raw = String(data?.choices?.[0]?.message?.content || '').trim();
+  const cleaned = raw.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const match = cleaned.match(/\{[\s\S]*\}/);
+    if (match) return JSON.parse(match[0]);
+    throw new Error('AI returned an unreadable response while analyzing the ad creative.');
+  }
+}
+
+export async function analyzeAdMedia({ filePath, mediaType, mimeType, originalName, locationQuery, conversationPlatform, userBrief = '' }) {
+  let images = [];
+  let transcript = '';
+
+  if (mediaType === 'image') {
+    const buf = await fs.readFile(filePath);
+    if (buf.length > 6 * 1024 * 1024) {
+      // Compress large images with ffmpeg so vision payloads stay fast & reliable
+      const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'driftpost-adimg-'));
+      try {
+        const out = path.join(dir, 'resized.jpg');
+        await execFileAsync('ffmpeg', [
+          '-hide_banner', '-loglevel', 'error', '-y',
+          '-i', filePath, '-vf', 'scale=1080:-2', '-q:v', '4', out,
+        ], { timeout: 20000 });
+        const small = await fs.readFile(out);
+        images = [{ mimetype: 'image/jpeg', base64: small.toString('base64'), detail: 'high' }];
+      } finally {
+        await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+      }
+    } else {
+      images = [{
+        mimetype: mimeType || 'image/jpeg',
+        base64: buf.toString('base64'),
+        detail: 'high',
+      }];
+    }
+  } else {
+    images = await extractVideoFrames(filePath, 4);
+    try {
+      const tr = await transcribeVideo(filePath, originalName, mimeType);
+      transcript = String(tr?.text || '').trim();
+    } catch {
+      transcript = '';
+    }
+  }
+
+  const systemText = `You are a senior Meta Performance Marketer analyzing an uploaded ad creative for an OUTCOME_ENGAGEMENT (Click-to-Message) campaign.
+Return ONE valid JSON object only, no markdown:
+{
+  "product_or_service": "concise description of what is shown",
+  "niche": "specific industry/niche e.g. Bridal Jewellery, Hair Salon, Fitness Coaching",
+  "visual_hook": "the strongest visual element in the creative",
+  "offer_details": "any visible offer, price, or key benefit (empty string if none visible)",
+  "ad_library_search_terms": ["2 to 3 short high-signal keywords to search Meta Ad Library for competitor ads"],
+  "interest_keywords": ["6 to 8 specific Meta Ads interest targeting keywords"],
+  "recommended_age_min": 21,
+  "recommended_age_max": 50,
+  "recommended_genders": "all",
+  "tone": "confident, warm, luxury, etc.",
+  "language": "English"
+}
+Rules:
+- Base everything strictly on what is visible in the creative and transcript. Never invent prices or discounts not present.
+- recommended_genders must be one of "all", "male", or "female".
+- recommended_age_min between 18 and 60, recommended_age_max between recommended_age_min and 65.
+- interest_keywords must be real, broad-enough Meta Ads interest names (e.g. "Jewelry", "Bridal fashion", "Hair care", "Online shopping", "Interior design").`;
+
+  const userMsg = [
+    `Media type: ${mediaType}`,
+    `Target location: ${locationQuery}`,
+    `Conversation platform: ${conversationPlatform}`,
+    userBrief ? `Advertiser notes / text context: ${String(userBrief).slice(0, 800)}` : '',
+    transcript ? `Video audio transcript: ${transcript.slice(0, 1500)}` : '',
+    'Analyze this creative and produce the JSON targeting and Ad Library research brief.',
+  ].filter(Boolean).join('\n');
+
+  const parsed = await callAiJson({ systemText, userMsg, images, maxTokens: 900, temperature: 0.35 });
+
+  const ageMin = Math.max(18, Math.min(60, Number(parsed.recommended_age_min) || 21));
+  const ageMax = Math.max(ageMin, Math.min(65, Number(parsed.recommended_age_max) || 55));
+  const genders = ['all', 'male', 'female'].includes(String(parsed.recommended_genders || '').toLowerCase())
+    ? String(parsed.recommended_genders).toLowerCase()
+    : 'all';
+
+  return {
+    product_or_service: String(parsed.product_or_service || 'Featured product or service').trim(),
+    niche: String(parsed.niche || 'Local Business').trim(),
+    visual_hook: String(parsed.visual_hook || '').trim(),
+    offer_details: String(parsed.offer_details || '').trim(),
+    ad_library_search_terms: Array.isArray(parsed.ad_library_search_terms)
+      ? parsed.ad_library_search_terms.map((s) => String(s || '').trim()).filter(Boolean).slice(0, 3)
+      : [String(parsed.niche || 'business').trim()],
+    interest_keywords: Array.isArray(parsed.interest_keywords)
+      ? parsed.interest_keywords.map((s) => String(s || '').trim()).filter(Boolean).slice(0, 8)
+      : [],
+    recommended_age_min: ageMin,
+    recommended_age_max: ageMax,
+    recommended_genders: genders,
+    tone: String(parsed.tone || 'warm and clear').trim(),
+    language: String(parsed.language || 'English').trim(),
+    transcript: transcript.slice(0, 1000),
+  };
+}
+
+// --- Meta Ad Library Research (GET /ads_archive) ---
+
+export async function searchMetaAdLibrary({ searchTerms, countryCode = 'IN', userToken }) {
+  const token = String(process.env.META_AD_LIBRARY_TOKEN || userToken || '').trim();
+  const terms = (Array.isArray(searchTerms) ? searchTerms : [searchTerms])
+    .map((s) => String(s || '').trim())
+    .filter(Boolean)
+    .slice(0, 3);
+
+  const country = /^[A-Z]{2}$/.test(String(countryCode || '').toUpperCase())
+    ? String(countryCode).toUpperCase()
+    : 'IN';
+
+  if (!token || !terms.length) {
+    return { status: 'skipped', country, queries: terms, ads: [], note: 'No Meta token or search terms available for Ad Library lookup.' };
+  }
+
+  const collected = [];
+  const seenIds = new Set();
+  let lastError = '';
+
+  for (const term of terms) {
+    try {
+      const p = new URLSearchParams({
+        search_terms: term,
+        ad_reached_countries: JSON.stringify([country]),
+        ad_active_status: 'ACTIVE',
+        ad_type: 'ALL',
+        fields: 'id,page_name,ad_creative_bodies,ad_creative_link_titles,ad_creative_link_captions,publisher_platforms',
+        limit: '10',
+        access_token: token,
+      });
+      const data = await graphFetchJson(`${ADS_GRAPH}/ads_archive?${p}`, {}, 15000);
+      for (const item of data.data || []) {
+        if (!item?.id || seenIds.has(item.id)) continue;
+        const body = Array.isArray(item.ad_creative_bodies) ? String(item.ad_creative_bodies[0] || '').trim() : '';
+        const title = Array.isArray(item.ad_creative_link_titles) ? String(item.ad_creative_link_titles[0] || '').trim() : '';
+        if (!body && !title) continue;
+        seenIds.add(item.id);
+        collected.push({
+          id: String(item.id),
+          page_name: String(item.page_name || 'Advertiser'),
+          body: body.slice(0, 320),
+          headline: title.slice(0, 120),
+          platforms: Array.isArray(item.publisher_platforms) ? item.publisher_platforms : [],
+          query: term,
+        });
+        if (collected.length >= 10) break;
+      }
+      if (collected.length >= 10) break;
+    } catch (e) {
+      lastError = e?.message || 'Meta Ad Library lookup failed';
+    }
+  }
+
+  if (collected.length > 0) {
+    return {
+      status: 'live',
+      country,
+      queries: terms,
+      ads: collected.slice(0, 8),
+      note: `Analyzed ${collected.length} active Meta Ad Library creatives in ${country}.`,
+    };
+  }
+
+  return {
+    status: 'fallback',
+    country,
+    queries: terms,
+    ads: [],
+    note: lastError
+      ? `Meta Ad Library API returned: ${lastError}. Generated copy using creative analysis + engagement best practices.`
+      : `No active Ad Library matches returned for "${terms.join(', ')}" in ${country}. Generated copy from creative analysis.`,
+  };
+}
+
+// --- Resolve Meta Geo-Locations & Interests via Graph /search ---
+
+export async function resolveMetaGeoLocation(locationQuery, userToken) {
+  const q = String(locationQuery || '').trim();
+  if (!q) throw new Error('Location is required.');
+  const p = new URLSearchParams({
+    type: 'adgeolocation',
+    q,
+    location_types: JSON.stringify(['city', 'region', 'country']),
+    limit: '5',
+    access_token: userToken,
+  });
+
+  try {
+    const data = await graphFetchJson(`${ADS_GRAPH}/search?${p}`, {}, 15000);
+    const hit = (data.data || [])[0];
+    if (hit) {
+      const type = String(hit.type || 'country').toLowerCase();
+      const countryCode = String(hit.country_code || (type === 'country' ? hit.key : 'IN')).toUpperCase();
+      if (type === 'city') {
+        return {
+          matched: true,
+          display_name: [hit.name, hit.region, hit.country_name].filter(Boolean).join(', '),
+          country_code: countryCode,
+          geo_locations: {
+            cities: [{ key: String(hit.key), radius: 25, distance_unit: 'kilometer' }],
+            location_types: ['home', 'recent'],
+          },
+        };
+      }
+      if (type === 'region') {
+        return {
+          matched: true,
+          display_name: [hit.name, hit.country_name].filter(Boolean).join(', '),
+          country_code: countryCode,
+          geo_locations: {
+            regions: [{ key: String(hit.key) }],
+            location_types: ['home', 'recent'],
+          },
+        };
+      }
+      return {
+        matched: true,
+        display_name: String(hit.name || q),
+        country_code: countryCode,
+        geo_locations: {
+          countries: [countryCode],
+          location_types: ['home', 'recent'],
+        },
+      };
+    }
+  } catch {
+    // fallback below
+  }
+
+  // Fallback: map common country names/codes cleanly
+  const lower = q.toLowerCase();
+  const fallbackCountry = /\b(india|mumbai|delhi|bangalore|bengaluru|pune|hyderabad|chennai|kolkata|ahmedabad|surat|jaipur|kanpur|sangli|rajkot)\b/.test(lower)
+    ? 'IN'
+    : /\b(usa|united states|new york|los angeles|california|texas|chicago|miami)\b/.test(lower)
+      ? 'US'
+      : /\b(uk|united kingdom|london|manchester)\b/.test(lower)
+        ? 'GB'
+        : /\b(uae|dubai|abu dhabi)\b/.test(lower)
+          ? 'AE'
+          : /^[a-z]{2}$/.test(lower)
+            ? lower.toUpperCase()
+            : 'IN';
+
+  return {
+    matched: false,
+    display_name: `${q} (${fallbackCountry})`,
+    country_code: fallbackCountry,
+    geo_locations: {
+      countries: [fallbackCountry],
+      location_types: ['home', 'recent'],
+    },
+  };
+}
+
+export async function resolveMetaInterests(keywords, userToken) {
+  const unique = new Map();
+  const terms = (Array.isArray(keywords) ? keywords : [])
+    .map((k) => String(k || '').trim())
+    .filter(Boolean)
+    .slice(0, 8);
+
+  await Promise.all(
+    terms.map(async (term) => {
+      try {
+        const p = new URLSearchParams({
+          type: 'adinterest',
+          q: term,
+          limit: '3',
+          access_token: userToken,
+        });
+        const data = await graphFetchJson(`${ADS_GRAPH}/search?${p}`, {}, 12000);
+        const best = (data.data || [])[0];
+        if (best?.id && best?.name && !unique.has(String(best.id))) {
+          unique.set(String(best.id), {
+            id: String(best.id),
+            name: String(best.name),
+            audience_size_lower_bound: Number(best.audience_size_lower_bound || 0),
+            audience_size_upper_bound: Number(best.audience_size_upper_bound || 0),
+          });
+        }
+      } catch {
+        // ignore individual interest lookup errors
+      }
+    })
+  );
+
+  return [...unique.values()].slice(0, 8);
+}
+
+// --- Synthesize Engagement Ad Copy + Pre-filled Message ---
+
+export async function generateEngagementAdCopy({
+  mediaAnalysis,
+  adLibraryInsights,
+  conversationPlatform,
+  locationDisplay,
+  pageName,
+}) {
+  const platformLabel = conversationPlatform === 'whatsapp'
+    ? 'WhatsApp'
+    : conversationPlatform === 'instagram'
+      ? 'Instagram DM'
+      : 'Facebook Messenger';
+
+  const systemText = `You are a Meta Ads Engagement copywriter creating a Click-to-${platformLabel} ad for a real business.
+Return ONE valid JSON object only, no markdown:
+{
+  "primary_text": "scroll-stopping engagement ad body (2-3 short punchy lines, max 380 chars, ends with a natural CTA to message on ${platformLabel})",
+  "headline": "crisp headline for the message card (max 40 chars)",
+  "prefilled_message": "the pre-filled chat message that opens in ${platformLabel} when someone taps the ad (natural, first-person from the customer, e.g. 'Hi! I saw your ad for ... and would like to know more.')",
+  "ice_breakers": ["3 short quick-reply customer questions, max 60 chars each"],
+  "targeting_rationale": "1 concise sentence explaining why this audience targeting fits the creative"
+}
+Rules:
+- Study the Meta Ad Library examples (if provided) for hook structure, clarity, and direct conversational CTAs, but write 100% original copy tailored to this creative.
+- Never copy competitor brand names.
+- Never invent prices, discounts, or claims that are not in the creative analysis.
+- Keep language natural, concrete, and high-converting. No em dashes, no filler buzzwords.`;
+
+  const librarySnippet = (adLibraryInsights?.ads || [])
+    .slice(0, 5)
+    .map((a, idx) => `Example ${idx + 1} (${a.page_name}): Headline="${a.headline}" | Body="${a.body}"`)
+    .join('\n');
+
+  const userMsg = [
+    `Business Page: ${pageName || 'Connected Business'}`,
+    `Target Location: ${locationDisplay}`,
+    `Conversation Platform: ${platformLabel}`,
+    `Creative Analysis: ${JSON.stringify({
+      product_or_service: mediaAnalysis.product_or_service,
+      niche: mediaAnalysis.niche,
+      visual_hook: mediaAnalysis.visual_hook,
+      offer_details: mediaAnalysis.offer_details,
+      tone: mediaAnalysis.tone,
+      language: mediaAnalysis.language,
+    })}`,
+    librarySnippet ? `Active Meta Ad Library References:\n${librarySnippet}` : 'No live Ad Library references returned; use proven Click-to-Message engagement patterns.',
+  ].join('\n\n');
+
+  const parsed = await callAiJson({ systemText, userMsg, maxTokens: 700, temperature: 0.65 });
+
+  const primaryText = String(parsed.primary_text || '').trim().slice(0, 600);
+  const headline = String(parsed.headline || '').trim().slice(0, 80);
+  const prefilledMessage = String(parsed.prefilled_message || '').trim().slice(0, 300);
+  const iceBreakers = Array.isArray(parsed.ice_breakers)
+    ? parsed.ice_breakers.map((s) => String(s || '').trim().slice(0, 80)).filter(Boolean).slice(0, 3)
+    : [];
+
+  return {
+    primary_text: primaryText || `Interested in ${mediaAnalysis.product_or_service}? Tap below to message us on ${platformLabel} and get details right away.`,
+    headline: headline || `Message us on ${platformLabel}`,
+    prefilled_message: prefilledMessage || `Hi! I saw your ad for ${mediaAnalysis.product_or_service} and would like to know more.`,
+    ice_breakers: iceBreakers.length ? iceBreakers : [
+      'Can you share pricing & details?',
+      'Is this available right now?',
+      'How can I book or order?',
+    ],
+    targeting_rationale: String(parsed.targeting_rationale || '').trim(),
+  };
+}
+
+// --- Transactional 5-Step Meta Marketing API Launch (Engagement / Conversations Only) ---
+
+async function uploadAdImage({ adAccountId, buffer, filename, mimeType, userToken }) {
+  const form = new FormData();
+  form.append('filename', new Blob([buffer], { type: mimeType || 'image/jpeg' }), filename || 'creative.jpg');
+  form.append('access_token', userToken);
+  const data = await graphFetchJson(`${ADS_GRAPH}/${encodeURIComponent(adAccountId)}/adimages`, {
+    method: 'POST',
+    body: form,
+  }, 60000);
+  const imagesMap = data?.images || {};
+  const firstKey = Object.keys(imagesMap)[0];
+  const hash = firstKey ? imagesMap[firstKey]?.hash : null;
+  if (!hash) throw new Error('Meta did not return an image hash after uploading the ad image.');
+  return { image_hash: String(hash) };
+}
+
+async function uploadAdVideo({ adAccountId, buffer, filename, mimeType, userToken }) {
+  const form = new FormData();
+  form.append('source', new Blob([buffer], { type: mimeType || 'video/mp4' }), filename || 'creative.mp4');
+  form.append('access_token', userToken);
+  const data = await graphFetchJson(`${ADS_GRAPH}/${encodeURIComponent(adAccountId)}/advideos`, {
+    method: 'POST',
+    body: form,
+  }, 120000);
+  if (!data?.id) throw new Error('Meta did not return a video ID after uploading the ad video.');
+  const videoId = String(data.id);
+
+  // Wait for Meta video transcoding to finish so /adcreatives doesn't reject with "video not ready"
+  for (let attempt = 0; attempt < 18; attempt++) {
+    try {
+      const statusData = await graphFetchJson(
+        `${ADS_GRAPH}/${encodeURIComponent(videoId)}?fields=status&access_token=${encodeURIComponent(userToken)}`,
+        {},
+        10000
+      );
+      const vStatus = String(statusData?.status?.video_status || '').toLowerCase();
+      if (vStatus === 'ready') break;
+      if (vStatus === 'error') {
+        throw new Error('Meta rejected this video during ad processing. Check aspect ratio/codec and retry.');
+      }
+    } catch (pollErr) {
+      if (/Meta rejected this video/i.test(String(pollErr?.message || ''))) throw pollErr;
+    }
+    await new Promise((r) => setTimeout(r, 2500));
+  }
+
+  return { video_id: videoId };
+}
+
+function buildTargetingSpec(row) {
+  const t = row.targeting || {};
+  const geoLocations = row.location_resolved?.geo_locations || {
+    countries: [row.location_resolved?.country_code || 'IN'],
+    location_types: ['home', 'recent'],
+  };
+
+  const spec = {
+    geo_locations: geoLocations,
+    age_min: Math.max(18, Math.min(65, Number(t.age_min) || 21)),
+    age_max: Math.max(18, Math.min(65, Number(t.age_max) || 55)),
+    targeting_automation: { advantage_audience: 0 },
+  };
+
+  if (t.genders === 'male') spec.genders = [1];
+  else if (t.genders === 'female') spec.genders = [2];
+
+  const interests = Array.isArray(t.interests)
+    ? t.interests.filter((i) => i?.id && i?.name).map((i) => ({ id: String(i.id), name: String(i.name) }))
+    : [];
+  if (interests.length) {
+    spec.flexible_spec = [{ interests }];
+  }
+
+  const requestedPlacements = Array.isArray(t.placements) && t.placements.length
+    ? t.placements.map((p) => String(p).toLowerCase())
+    : DEFAULT_PLACEMENTS;
+  const includeReels = requestedPlacements.includes('reels');
+  const includeFb = requestedPlacements.includes('facebook') && row.conversation_platform !== 'instagram';
+  const includeIg = requestedPlacements.includes('instagram') || row.conversation_platform === 'instagram';
+
+  const publisherPlatforms = [];
+  if (includeFb) {
+    publisherPlatforms.push('facebook');
+    spec.facebook_positions = includeReels
+      ? ['feed', 'story', 'facebook_reels', 'video_feeds']
+      : ['feed', 'story'];
+  }
+  if (includeIg) {
+    publisherPlatforms.push('instagram');
+    spec.instagram_positions = includeReels
+      ? ['stream', 'story', 'reels', 'explore']
+      : ['stream', 'story', 'explore'];
+  }
+  spec.publisher_platforms = publisherPlatforms.length ? publisherPlatforms : ['facebook', 'instagram'];
+
+  return spec;
+}
+
+function buildWelcomeMessagePayload(prefilledMessage, iceBreakers) {
+  const quickReplies = (Array.isArray(iceBreakers) ? iceBreakers : [])
+    .map((q) => String(q || '').trim())
+    .filter(Boolean)
+    .slice(0, 3)
+    .map((q) => ({
+      content_type: 'text',
+      title: q.slice(0, 80),
+      payload: q.slice(0, 120),
+    }));
+
+  return JSON.stringify({
+    type: 'VISUAL_EDITOR',
+    version: 2,
+    landing_screen_type: 'welcome_message',
+    media_type: 'text',
+    text_format: {
+      message: {
+        text: String(prefilledMessage || 'Hi! How can we help you today?').slice(0, 300),
+        ...(quickReplies.length ? { quick_replies: quickReplies } : {}),
+      },
+    },
+  });
+}
+
+export async function publishEngagementAdToMeta({
+  row,
+  userToken,
+  mediaBuffer,
+  thumbnailBuffer = null,
+}) {
+  const adAccountId = String(row.ad_account_id || '').startsWith('act_')
+    ? String(row.ad_account_id)
+    : `act_${row.ad_account_id}`;
+  const launchStatus = row.launch_status === 'PAUSED' ? 'PAUSED' : 'ACTIVE';
+  const dateTag = new Date().toISOString().slice(0, 10);
+  const shortTitle = String(row.headline || row.media_analysis?.niche || 'Engagement').slice(0, 36);
+  const campaignName = `Driftpost Engagement · ${shortTitle} (${dateTag})`;
+
+  let campaignId = null;
+  let adsetId = null;
+  let creativeId = null;
+  let adId = null;
+  let mediaRef = '';
+
+  const postForm = (endpoint, fields, timeoutMs = 30000) => {
+    const body = new URLSearchParams();
+    for (const [k, v] of Object.entries(fields)) {
+      if (v === undefined || v === null || v === '') continue;
+      body.set(k, typeof v === 'object' ? JSON.stringify(v) : String(v));
+    }
+    body.set('access_token', userToken);
+    return graphFetchJson(`${ADS_GRAPH}/${endpoint}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body,
+    }, timeoutMs);
+  };
+
+  try {
+    // 1. Create Campaign (always PAUSED first so partial failure never spends budget)
+    const camp = await postForm(`${encodeURIComponent(adAccountId)}/campaigns`, {
+      name: campaignName,
+      objective: 'OUTCOME_ENGAGEMENT',
+      status: 'PAUSED',
+      special_ad_categories: [],
+      is_adset_budget_sharing_enabled: 'false',
+    });
+    campaignId = String(camp.id);
+
+    // 2. Create AdSet (CONVERSATIONS optimization + chosen messaging destination)
+    const destinationType = row.conversation_platform === 'whatsapp'
+      ? 'WHATSAPP'
+      : row.conversation_platform === 'instagram'
+        ? 'INSTAGRAM_DIRECT'
+        : 'MESSENGER';
+
+    const promotedObject = { page_id: String(row.page_id) };
+    if (row.conversation_platform === 'whatsapp' && row.whatsapp_number) {
+      const cleanWa = String(row.whatsapp_number).trim().replace(/[^\d+]/g, '');
+      if (cleanWa) promotedObject.whatsapp_phone_number = cleanWa;
+    }
+
+    const budgetMinor = toMinorBudget(row.budget_amount, row.currency);
+    const nowPlus5m = new Date(Date.now() + 5 * 60 * 1000);
+    const parsedStart = new Date(row.start_time);
+    const effectiveStart = Number.isNaN(parsedStart.getTime()) || parsedStart.getTime() < Date.now() + 2 * 60 * 1000
+      ? nowPlus5m
+      : parsedStart;
+    const parsedEnd = new Date(row.end_time);
+    if (Number.isNaN(parsedEnd.getTime()) || parsedEnd.getTime() <= effectiveStart.getTime() + 60 * 60 * 1000) {
+      throw new Error('End time must be at least 1 hour after the start time. Update your schedule and retry.');
+    }
+
+    const adsetFields = {
+      name: `${campaignName} - AdSet`,
+      campaign_id: campaignId,
+      optimization_goal: 'CONVERSATIONS',
+      billing_event: 'IMPRESSIONS',
+      bid_strategy: 'LOWEST_COST_WITHOUT_CAP',
+      destination_type: destinationType,
+      promoted_object: promotedObject,
+      targeting: buildTargetingSpec(row),
+      start_time: effectiveStart.toISOString(),
+      end_time: parsedEnd.toISOString(),
+      status: 'PAUSED',
+    };
+    if (row.budget_type === 'lifetime') {
+      adsetFields.lifetime_budget = budgetMinor;
+    } else {
+      adsetFields.daily_budget = budgetMinor;
+    }
+
+    const adset = await postForm(`${encodeURIComponent(adAccountId)}/adsets`, adsetFields);
+    adsetId = String(adset.id);
+
+    // 3. Upload Creative Media
+    let imageHash = '';
+    let videoId = '';
+    if (row.media_type === 'video') {
+      const vid = await uploadAdVideo({
+        adAccountId,
+        buffer: mediaBuffer,
+        filename: row.media_filename || 'ad.mp4',
+        mimeType: row.media_mime || 'video/mp4',
+        userToken,
+      });
+      videoId = vid.video_id;
+      mediaRef = videoId;
+      if (thumbnailBuffer) {
+        const thumb = await uploadAdImage({
+          adAccountId,
+          buffer: thumbnailBuffer,
+          filename: 'thumb.jpg',
+          mimeType: 'image/jpeg',
+          userToken,
+        });
+        imageHash = thumb.image_hash;
+      }
+    } else {
+      const img = await uploadAdImage({
+        adAccountId,
+        buffer: mediaBuffer,
+        filename: row.media_filename || 'ad.jpg',
+        mimeType: row.media_mime || 'image/jpeg',
+        userToken,
+      });
+      imageHash = img.image_hash;
+      mediaRef = imageHash;
+    }
+
+    // 4. Create AdCreative with Call-to-Action & Pre-filled Message
+    const cta = row.conversation_platform === 'whatsapp'
+      ? {
+          type: 'WHATSAPP_MESSAGE',
+          value: { app_destination: 'WHATSAPP' },
+        }
+      : row.conversation_platform === 'instagram'
+        ? {
+            type: 'INSTAGRAM_MESSAGE',
+            value: { app_destination: 'INSTAGRAM_DIRECT' },
+          }
+        : {
+            type: 'MESSAGE_PAGE',
+            value: { app_destination: 'MESSENGER' },
+          };
+
+    const welcomePayload = buildWelcomeMessagePayload(row.prefilled_message, row.ice_breakers);
+    const objectStorySpec = {
+      page_id: String(row.page_id),
+      ...(row.instagram_actor_id ? { instagram_actor_id: String(row.instagram_actor_id) } : {}),
+    };
+
+    if (row.media_type === 'video') {
+      objectStorySpec.video_data = {
+        video_id: videoId,
+        ...(imageHash ? { image_hash: imageHash } : {}),
+        message: String(row.primary_text || '').trim(),
+        title: String(row.headline || '').trim(),
+        call_to_action: cta,
+        page_welcome_message: welcomePayload,
+      };
+    } else {
+      objectStorySpec.link_data = {
+        image_hash: imageHash,
+        link: row.conversation_platform === 'whatsapp'
+          ? 'https://api.whatsapp.com/send'
+          : `https://fb.me/${encodeURIComponent(row.page_id)}`,
+        message: String(row.primary_text || '').trim(),
+        name: String(row.headline || '').trim(),
+        call_to_action: cta,
+        page_welcome_message: welcomePayload,
+      };
+    }
+
+    const creative = await postForm(`${encodeURIComponent(adAccountId)}/adcreatives`, {
+      name: `${campaignName} - Creative`,
+      object_story_spec: objectStorySpec,
+    });
+    creativeId = String(creative.id);
+
+    // 5. Create Ad
+    const ad = await postForm(`${encodeURIComponent(adAccountId)}/ads`, {
+      name: `${campaignName} - Ad`,
+      adset_id: adsetId,
+      creative: { creative_id: creativeId },
+      status: launchStatus,
+    });
+    adId = String(ad.id);
+
+    // 6. Activate AdSet & Campaign only after the entire pipeline succeeded
+    if (launchStatus === 'ACTIVE') {
+      await postForm(encodeURIComponent(adsetId), { status: 'ACTIVE' });
+      await postForm(encodeURIComponent(campaignId), { status: 'ACTIVE' });
+    }
+
+    return {
+      meta_campaign_id: campaignId,
+      meta_adset_id: adsetId,
+      meta_creative_id: creativeId,
+      meta_ad_id: adId,
+      meta_media_ref: mediaRef,
+      launch_status: launchStatus,
+    };
+  } catch (err) {
+    // Automatic rollback: clean up orphaned campaign so Ads Manager stays spotless
+    if (campaignId) {
+      await fetch(`${ADS_GRAPH}/${encodeURIComponent(campaignId)}?access_token=${encodeURIComponent(userToken)}`, {
+        method: 'DELETE',
+        signal: AbortSignal.timeout(10000),
+      }).catch(() => {});
+    }
+    throw err;
+  }
+}
+
+export async function pauseMetaAdCampaign({ metaCampaignId, userToken }) {
+  if (!metaCampaignId || !userToken) throw new Error('Missing Meta campaign ID or access token.');
+  const body = new URLSearchParams({ status: 'PAUSED', access_token: userToken });
+  return graphFetchJson(`${ADS_GRAPH}/${encodeURIComponent(metaCampaignId)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body,
+  }, 15000);
+}

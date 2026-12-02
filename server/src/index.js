@@ -24,6 +24,7 @@ import { learnedVoice, markLatestUsed, markUsed, recordGeneration } from './capt
 import { consentState, forgetUser, hasPersonalisationConsent, recordConsent, POLICY_VERSION, PURPOSES } from './consent.js';
 import { setVideoThumbnail, uploadVideoResumable, validAccessToken } from './youtube-upload.js';
 import { deleteFacebookPost, discoverInstagramAccount, exchangeMetaCode, facebookAuthorizationUrl, getMetaPages, longLivedToken, metaAuthorizationUrl, metaBusinessLoginUrl, metaConnectionErrorMessage, publishFacebook, publishInstagram, subscribeInstagramWebhooks, sendInstagramPrivateReply, subscribeFacebookWebhooks } from './meta.js';
+import { analyzeAdMedia, CONVERSATION_PLATFORMS, DEFAULT_PLACEMENTS, extractVideoThumbnailBuffer, fetchMetaAdAssets, fetchMetaMe, generateEngagementAdCopy, metaAdsAuthorizationUrl, pauseMetaAdCampaign, publishEngagementAdToMeta, resolveMetaGeoLocation, resolveMetaInterests, searchMetaAdLibrary } from './meta-ads.js';
 import { createPkcePair, exchangeXCode, getXUser, xAuthorizationUrl } from './x.js';
 import { createXPost, deleteXPost, uploadXMedia, validXAccessToken } from './x-publish.js';
 import { assessVideoBrandMatch, chooseVideoCoverFrame, generateCaptions, inferLikelyVideoBrands } from './ai.js';
@@ -1235,7 +1236,7 @@ app.get('/api/instagram/collaborators', requireUser, connectionsLimit, igLookupL
 
 app.get('/api/automations/:platform', requireUser, connectionsLimit, burstLimit, async (req, res, next) => {
   const platform = req.params.platform;
-  if (platform === 'google-business') return next();
+  if (platform === 'google-business' || platform === 'meta-ads') return next();
   if (!['instagram', 'facebook'].includes(platform)) return res.status(404).json({ error: 'Unsupported automation platform' });
   const { data: connections, error: connectionError } = await supabase.from('platform_connections').select('id, account_name').eq('user_id', req.user.id).eq('platform', platform);
   if (connectionError) return res.status(500).json({ error: 'Could not load connected accounts' });
@@ -1756,6 +1757,485 @@ async function pollGoogleBusinessReviews() {
 }
 setTimeout(() => { void pollGoogleBusinessReviews(); }, 15 * 1000).unref();
 setInterval(() => { void pollGoogleBusinessReviews(); }, 5 * 60 * 1000).unref();
+
+// --- Meta Ad Automation (Engagement / Messaging Only, with Mandatory Approval Gate) ---
+app.post('/api/oauth/meta-ads/start', requireUser, oauthLimit, (req, res) => {
+  if (!process.env.META_APP_ID || !process.env.META_APP_SECRET || !process.env.META_REDIRECT_URI) {
+    return res.status(503).json({ error: 'Meta is not configured on the API yet. Set META_APP_ID, META_APP_SECRET and META_REDIRECT_URI.' });
+  }
+  const state = signState({
+    userId: req.user.id,
+    platform: 'meta-ads',
+    nonce: crypto.randomUUID(),
+    exp: Date.now() + 10 * 60 * 1000,
+  });
+  res.json({ url: metaAdsAuthorizationUrl(state) });
+});
+
+async function getLatestMetaAdConnection(userId, connectionId = null) {
+  let query = supabase
+    .from('meta_ad_connections')
+    .select('id, meta_user_id, account_name, encrypted_tokens, token_expires_at, updated_at')
+    .eq('user_id', userId);
+  if (connectionId) query = query.eq('id', connectionId);
+  const { data, error } = await query.order('updated_at', { ascending: false }).limit(1);
+  if (error) throw new Error('Meta Ads storage is not ready. Apply Supabase migration 019_meta_ads_automation.sql.');
+  return (data || [])[0] || null;
+}
+
+app.get('/api/automations/meta-ads', requireUser, connectionsLimit, burstLimit, async (req, res) => {
+  try {
+    const { data: conns, error: connErr } = await supabase
+      .from('meta_ad_connections')
+      .select('id, meta_user_id, account_name, encrypted_tokens, token_expires_at, updated_at')
+      .eq('user_id', req.user.id)
+      .order('updated_at', { ascending: false });
+    if (connErr) {
+      return res.status(500).json({ error: 'Meta Ads tables are not ready yet. Apply Supabase migration 019_meta_ads_automation.sql.' });
+    }
+
+    const { data: campaigns, error: campErr } = await supabase
+      .from('meta_ad_campaigns')
+      .select('*')
+      .eq('user_id', req.user.id)
+      .order('created_at', { ascending: false })
+      .limit(30);
+    if (campErr) {
+      return res.status(500).json({ error: 'Could not load Meta Ad campaigns.' });
+    }
+
+    let adAccounts = [];
+    let pages = [];
+    let assetError = '';
+    const activeConn = (conns || [])[0] || null;
+    if (activeConn?.encrypted_tokens) {
+      try {
+        const tokens = decryptJson(activeConn.encrypted_tokens);
+        if (tokens?.access_token) {
+          const assets = await fetchMetaAdAssets(tokens.access_token);
+          adAccounts = assets.adAccounts;
+          pages = assets.pages;
+        }
+      } catch (e) {
+        assetError = e?.message || 'Could not load Meta Ad Accounts. Reconnect Meta Ads.';
+      }
+    }
+
+    res.json({
+      connected: Boolean(activeConn),
+      connections: (conns || []).map((c) => ({
+        id: c.id,
+        meta_user_id: c.meta_user_id,
+        account_name: c.account_name,
+        updated_at: c.updated_at,
+      })),
+      ad_accounts: adAccounts,
+      pages,
+      campaigns: campaigns || [],
+      asset_error: assetError || null,
+      meta_ads_ready: Boolean(process.env.META_APP_ID && process.env.META_APP_SECRET && process.env.META_REDIRECT_URI),
+    });
+  } catch (e) {
+    res.status(500).json({ error: e?.message || 'Could not load Meta Ad Automation.' });
+  }
+});
+
+app.post('/api/automations/meta-ads/prepare', requireUser, strictBurstLimit, upload.single('media'), async (req, res) => {
+  const tempPath = req.file?.path || null;
+  let uploadedStoragePath = null;
+  let savedCampaignRow = false;
+  try {
+    const conn = await getLatestMetaAdConnection(req.user.id, req.body?.connection_id || null);
+    if (!conn?.encrypted_tokens) {
+      return res.status(400).json({ error: 'Connect Meta Ads first so Driftpost can read your Ad Account and targeting data.' });
+    }
+    const tokens = decryptJson(conn.encrypted_tokens);
+    const userToken = String(tokens?.access_token || '').trim();
+    if (!userToken) {
+      return res.status(400).json({ error: 'Meta Ads token is missing. Please reconnect Meta Ads.' });
+    }
+
+    if (!req.file) {
+      return res.status(400).json({ error: 'Upload an image or video (or Reel) to create your Engagement ad.' });
+    }
+    const mimeType = String(req.file.mimetype || '').toLowerCase();
+    const isVideo = mimeType.startsWith('video/');
+    const isImage = mimeType.startsWith('image/');
+    if (!isVideo && !isImage) {
+      return res.status(400).json({ error: 'Only image or video files are supported for Meta Ads.' });
+    }
+
+    const objective = String(req.body?.objective || 'OUTCOME_ENGAGEMENT').trim().toUpperCase();
+    if (objective !== 'OUTCOME_ENGAGEMENT') {
+      return res.status(400).json({ error: 'Only Engagement (OUTCOME_ENGAGEMENT) campaigns are enabled right now.' });
+    }
+
+    const conversationPlatform = String(req.body?.conversation_platform || '').trim().toLowerCase();
+    if (!CONVERSATION_PLATFORMS.includes(conversationPlatform)) {
+      return res.status(400).json({ error: 'Select a conversation destination: WhatsApp or Instagram.' });
+    }
+
+    const adAccountId = String(req.body?.ad_account_id || '').trim();
+    const adAccountName = String(req.body?.ad_account_name || '').trim();
+    const currency = String(req.body?.currency || 'INR').trim().toUpperCase().slice(0, 8);
+    const pageId = String(req.body?.page_id || '').trim();
+    const pageName = String(req.body?.page_name || '').trim();
+    const instagramActorId = String(req.body?.instagram_actor_id || '').trim();
+    const whatsappNumber = String(req.body?.whatsapp_number || '').trim();
+
+    if (!adAccountId) return res.status(400).json({ error: 'Select a Meta Ad Account.' });
+    if (!pageId) return res.status(400).json({ error: 'Select a Facebook Page for the ad identity.' });
+    if (conversationPlatform === 'instagram' && !instagramActorId) {
+      return res.status(400).json({ error: 'The selected Facebook Page does not have a linked Instagram Business account. Pick a Page linked to Instagram or switch destination to WhatsApp.' });
+    }
+
+    const locationQuery = String(req.body?.location || '').trim();
+    if (!locationQuery) return res.status(400).json({ error: 'Enter a target location (city, state, or country).' });
+
+    const budgetType = 'daily';
+    const budgetAmount = Number.parseFloat(String(req.body?.budget_amount || ''));
+    if (!Number.isFinite(budgetAmount) || budgetAmount <= 0) {
+      return res.status(400).json({ error: 'Enter a valid positive daily budget.' });
+    }
+
+    const startTime = new Date(String(req.body?.start_time || ''));
+    const endTime = new Date(String(req.body?.end_time || ''));
+    if (Number.isNaN(startTime.getTime()) || Number.isNaN(endTime.getTime())) {
+      return res.status(400).json({ error: 'Provide valid start and end dates/times.' });
+    }
+    if (endTime.getTime() <= startTime.getTime() + 60 * 60 * 1000) {
+      return res.status(400).json({ error: 'End time must be at least 1 hour after start time.' });
+    }
+    if (endTime.getTime() <= Date.now() + 15 * 60 * 1000) {
+      return res.status(400).json({ error: 'End time must be in the future.' });
+    }
+
+    const userBrief = String(req.body?.ad_note || '').trim().slice(0, 800);
+
+    // 1. Store media in private Supabase Storage so it survives until user approval
+    const ext = path.extname(req.file.originalname || '').toLowerCase() || (isVideo ? '.mp4' : '.jpg');
+    const storagePath = `${req.user.id}/meta-ads/${crypto.randomUUID()}${ext}`;
+    const fileBuf = await fs.readFile(tempPath);
+    const { error: uploadErr } = await supabase.storage.from(BUCKET).upload(storagePath, fileBuf, {
+      contentType: mimeType,
+      upsert: false,
+    });
+    if (uploadErr) {
+      return res.status(502).json({ error: 'Could not store ad media for review. Please retry.' });
+    }
+    uploadedStoragePath = storagePath;
+
+    // 2. Analyze media + resolve Meta geo-location in parallel
+    const [mediaAnalysis, locationResolved] = await Promise.all([
+      analyzeAdMedia({
+        filePath: tempPath,
+        mediaType: isVideo ? 'video' : 'image',
+        mimeType,
+        originalName: req.file.originalname,
+        locationQuery,
+        conversationPlatform,
+        userBrief,
+      }),
+      resolveMetaGeoLocation(locationQuery, userToken),
+    ]);
+
+    // 3. Search Meta Ad Library + resolve real Meta Interest IDs in parallel
+    const [adLibraryInsights, resolvedInterests] = await Promise.all([
+      searchMetaAdLibrary({
+        searchTerms: mediaAnalysis.ad_library_search_terms,
+        countryCode: locationResolved.country_code,
+        userToken,
+      }),
+      resolveMetaInterests(mediaAnalysis.interest_keywords, userToken),
+    ]);
+
+    // 4. Generate Primary Text, Headline, Pre-filled Message & Ice-Breakers
+    const copy = await generateEngagementAdCopy({
+      mediaAnalysis,
+      adLibraryInsights,
+      conversationPlatform,
+      locationDisplay: locationResolved.display_name,
+      pageName,
+    });
+
+    const placements = conversationPlatform === 'instagram'
+      ? ['instagram', 'reels']
+      : [...DEFAULT_PLACEMENTS];
+
+    const targeting = {
+      age_min: mediaAnalysis.recommended_age_min,
+      age_max: mediaAnalysis.recommended_age_max,
+      genders: mediaAnalysis.recommended_genders,
+      interests: resolvedInterests,
+      placements,
+      optimization_goal: 'CONVERSATIONS',
+      budget_level: 'adset',
+      rationale: copy.targeting_rationale,
+    };
+
+    // 5. Save as pending_approval (NEVER publishes until explicit user approval!)
+    const { data: saved, error: saveErr } = await supabase
+      .from('meta_ad_campaigns')
+      .insert({
+        user_id: req.user.id,
+        connection_id: conn.id,
+        ad_account_id: adAccountId,
+        ad_account_name: adAccountName,
+        currency,
+        page_id: pageId,
+        page_name: pageName,
+        instagram_actor_id: instagramActorId || null,
+        whatsapp_number: whatsappNumber || null,
+        objective: 'OUTCOME_ENGAGEMENT',
+        conversation_platform: conversationPlatform,
+        status: 'pending_approval',
+        media_type: isVideo ? 'video' : 'image',
+        media_storage_path: storagePath,
+        media_filename: String(req.file.originalname || '').slice(0, 180),
+        media_mime: mimeType,
+        location_query: locationQuery,
+        location_resolved: locationResolved,
+        budget_type: budgetType,
+        budget_amount: budgetAmount,
+        start_time: startTime.toISOString(),
+        end_time: endTime.toISOString(),
+        media_analysis: mediaAnalysis,
+        ad_library_insights: adLibraryInsights,
+        targeting,
+        primary_text: copy.primary_text,
+        headline: copy.headline,
+        prefilled_message: copy.prefilled_message,
+        ice_breakers: copy.ice_breakers,
+        launch_status: 'ACTIVE',
+      })
+      .select('*')
+      .single();
+
+    if (saveErr || !saved) {
+      await supabase.storage.from(BUCKET).remove([storagePath]).catch(() => {});
+      uploadedStoragePath = null;
+      return res.status(500).json({ error: saveErr?.message || 'Could not save ad draft for approval.' });
+    }
+    savedCampaignRow = true;
+
+    res.json({ campaign: saved });
+  } catch (e) {
+    if (uploadedStoragePath && !savedCampaignRow) {
+      await supabase.storage.from(BUCKET).remove([uploadedStoragePath]).catch(() => {});
+    }
+    res.status(400).json({ error: e?.message || 'Could not analyze media and prepare Meta Ad.' });
+  } finally {
+    if (tempPath) await fs.unlink(tempPath).catch(() => {});
+  }
+});
+
+app.post('/api/automations/meta-ads/:id/approve', requireUser, strictBurstLimit, async (req, res) => {
+  const campaignRowId = String(req.params.id || '').trim();
+  if (!campaignRowId) return res.status(400).json({ error: 'Missing campaign ID.' });
+
+  let tempVideoPath = null;
+  try {
+    const { data: existing, error: fetchErr } = await supabase
+      .from('meta_ad_campaigns')
+      .select('*')
+      .eq('id', campaignRowId)
+      .eq('user_id', req.user.id)
+      .single();
+    if (fetchErr || !existing) return res.status(404).json({ error: 'Ad draft not found.' });
+    if (existing.status === 'publishing') {
+      return res.status(409).json({ error: 'This ad is already being published to Meta.' });
+    }
+    if (existing.status === 'published') {
+      return res.status(409).json({ error: 'This ad has already been published to Meta.' });
+    }
+    if (!['pending_approval', 'failed'].includes(existing.status)) {
+      return res.status(400).json({ error: `Cannot approve an ad with status "${existing.status}".` });
+    }
+
+    const conn = await getLatestMetaAdConnection(req.user.id, existing.connection_id || null);
+    if (!conn?.encrypted_tokens) {
+      return res.status(400).json({ error: 'Reconnect Meta Ads before publishing.' });
+    }
+    const userToken = String(decryptJson(conn.encrypted_tokens)?.access_token || '').trim();
+    if (!userToken) return res.status(400).json({ error: 'Meta Ads token missing. Reconnect Meta Ads.' });
+
+    // Apply user's final approval edits cleanly
+    const nextPrimaryText = String(req.body?.primary_text ?? existing.primary_text ?? '').trim().slice(0, 600);
+    const nextHeadline = String(req.body?.headline ?? existing.headline ?? '').trim().slice(0, 80);
+    const nextPrefilled = String(req.body?.prefilled_message ?? existing.prefilled_message ?? '').trim().slice(0, 300);
+    const nextLaunchStatus = req.body?.launch_status === 'PAUSED' ? 'PAUSED' : 'ACTIVE';
+    const nextBudget = req.body?.budget_amount !== undefined
+      ? Number.parseFloat(String(req.body.budget_amount))
+      : Number(existing.budget_amount);
+    if (!nextPrimaryText) return res.status(400).json({ error: 'Primary text cannot be empty.' });
+    if (!nextHeadline) return res.status(400).json({ error: 'Headline cannot be empty.' });
+    if (!nextPrefilled) return res.status(400).json({ error: 'Default pre-filled message cannot be empty.' });
+    if (!Number.isFinite(nextBudget) || nextBudget <= 0) return res.status(400).json({ error: 'Budget must be a positive number.' });
+
+    const existingTargeting = existing.targeting || {};
+    const nextAgeMin = Math.max(18, Math.min(60, Number(req.body?.age_min ?? existingTargeting.age_min) || 21));
+    const nextAgeMax = Math.max(nextAgeMin, Math.min(65, Number(req.body?.age_max ?? existingTargeting.age_max) || 55));
+    const rawGender = String(req.body?.genders ?? existingTargeting.genders ?? 'all').toLowerCase();
+    const nextGenders = ['all', 'male', 'female'].includes(rawGender) ? rawGender : 'all';
+    const nextInterests = Array.isArray(req.body?.interests)
+      ? req.body.interests.filter((i) => i?.id && i?.name).slice(0, 10)
+      : (Array.isArray(existingTargeting.interests) ? existingTargeting.interests : []);
+    const nextPlacements = Array.isArray(req.body?.placements) && req.body.placements.length
+      ? req.body.placements.map((p) => String(p).toLowerCase()).filter((p) => ['facebook', 'instagram', 'reels'].includes(p))
+      : (Array.isArray(existingTargeting.placements) ? existingTargeting.placements : DEFAULT_PLACEMENTS);
+
+    const nextTargeting = {
+      ...existingTargeting,
+      age_min: nextAgeMin,
+      age_max: nextAgeMax,
+      genders: nextGenders,
+      interests: nextInterests,
+      placements: nextPlacements.length ? nextPlacements : DEFAULT_PLACEMENTS,
+    };
+
+    // Atomic idempotency lock: pending_approval/failed -> publishing
+    const { data: locked, error: lockErr } = await supabase
+      .from('meta_ad_campaigns')
+      .update({
+        status: 'publishing',
+        primary_text: nextPrimaryText,
+        headline: nextHeadline,
+        prefilled_message: nextPrefilled,
+        budget_amount: nextBudget,
+        targeting: nextTargeting,
+        launch_status: nextLaunchStatus,
+        approved_at: new Date().toISOString(),
+        error_message: null,
+      })
+      .eq('id', campaignRowId)
+      .eq('user_id', req.user.id)
+      .in('status', ['pending_approval', 'failed'])
+      .select('*')
+      .single();
+
+    if (lockErr || !locked) {
+      return res.status(409).json({ error: 'Could not lock ad draft for publishing. Please refresh.' });
+    }
+
+    try {
+      // Download stored media from Supabase Storage
+      const { data: blob, error: dlErr } = await supabase.storage.from(BUCKET).download(locked.media_storage_path);
+      if (dlErr || !blob) {
+        throw new Error('Stored ad media could not be retrieved. Please re-upload and prepare again.');
+      }
+      const mediaBuffer = Buffer.from(await blob.arrayBuffer());
+
+      let thumbnailBuffer = null;
+      if (locked.media_type === 'video') {
+        tempVideoPath = path.join(os.tmpdir(), `driftpost-adpub-${crypto.randomUUID()}.mp4`);
+        await fs.writeFile(tempVideoPath, mediaBuffer);
+        thumbnailBuffer = await extractVideoThumbnailBuffer(tempVideoPath).catch(() => null);
+      }
+
+      const published = await publishEngagementAdToMeta({
+        row: locked,
+        userToken,
+        mediaBuffer,
+        thumbnailBuffer,
+      });
+
+      const { data: updated } = await supabase
+        .from('meta_ad_campaigns')
+        .update({
+          status: published.launch_status === 'PAUSED' ? 'paused' : 'published',
+          meta_campaign_id: published.meta_campaign_id,
+          meta_adset_id: published.meta_adset_id,
+          meta_creative_id: published.meta_creative_id,
+          meta_ad_id: published.meta_ad_id,
+          meta_media_ref: published.meta_media_ref,
+          published_at: new Date().toISOString(),
+          error_message: null,
+        })
+        .eq('id', campaignRowId)
+        .select('*')
+        .single();
+
+      res.json({ campaign: updated || { ...locked, ...published, status: 'published' } });
+    } catch (metaErr) {
+      const msg = String(metaErr?.message || 'Meta Marketing API rejected this ad.').slice(0, 600);
+      await supabase
+        .from('meta_ad_campaigns')
+        .update({ status: 'failed', error_message: msg })
+        .eq('id', campaignRowId);
+      res.status(502).json({ error: msg });
+    }
+  } catch (e) {
+    res.status(500).json({ error: e?.message || 'Could not publish Meta Ad.' });
+  } finally {
+    if (tempVideoPath) await fs.unlink(tempVideoPath).catch(() => {});
+  }
+});
+
+app.post('/api/automations/meta-ads/:id/reject', requireUser, strictBurstLimit, async (req, res) => {
+  const id = String(req.params.id || '').trim();
+  const { data: row } = await supabase
+    .from('meta_ad_campaigns')
+    .select('id, status, media_storage_path')
+    .eq('id', id)
+    .eq('user_id', req.user.id)
+    .single();
+  if (!row) return res.status(404).json({ error: 'Ad draft not found.' });
+  if (row.status === 'published' || row.status === 'publishing') {
+    return res.status(400).json({ error: 'Cannot reject an already published ad.' });
+  }
+  await supabase
+    .from('meta_ad_campaigns')
+    .update({ status: 'rejected' })
+    .eq('id', id)
+    .eq('user_id', req.user.id);
+  if (row.media_storage_path) {
+    await supabase.storage.from(BUCKET).remove([row.media_storage_path]).catch(() => {});
+  }
+  res.json({ ok: true, id, status: 'rejected' });
+});
+
+app.post('/api/automations/meta-ads/:id/pause', requireUser, strictBurstLimit, async (req, res) => {
+  const id = String(req.params.id || '').trim();
+  try {
+    const { data: row } = await supabase
+      .from('meta_ad_campaigns')
+      .select('*')
+      .eq('id', id)
+      .eq('user_id', req.user.id)
+      .single();
+    if (!row || !row.meta_campaign_id) {
+      return res.status(404).json({ error: 'Published Meta campaign not found.' });
+    }
+    const conn = await getLatestMetaAdConnection(req.user.id, row.connection_id || null);
+    const userToken = conn?.encrypted_tokens ? String(decryptJson(conn.encrypted_tokens)?.access_token || '') : '';
+    if (!userToken) return res.status(400).json({ error: 'Reconnect Meta Ads to pause this campaign.' });
+
+    await pauseMetaAdCampaign({ metaCampaignId: row.meta_campaign_id, userToken });
+    const { data: updated } = await supabase
+      .from('meta_ad_campaigns')
+      .update({ status: 'paused', launch_status: 'PAUSED' })
+      .eq('id', id)
+      .select('*')
+      .single();
+    res.json({ campaign: updated });
+  } catch (e) {
+    res.status(502).json({ error: e?.message || 'Could not pause campaign on Meta.' });
+  }
+});
+
+app.get('/api/automations/meta-ads/interests', requireUser, burstLimit, async (req, res) => {
+  try {
+    const q = String(req.query?.q || '').trim().slice(0, 80);
+    if (q.length < 2) return res.json({ interests: [] });
+    const conn = await getLatestMetaAdConnection(req.user.id);
+    const userToken = conn?.encrypted_tokens ? String(decryptJson(conn.encrypted_tokens)?.access_token || '') : '';
+    if (!userToken) return res.status(400).json({ error: 'Connect Meta Ads first.' });
+    const interests = await resolveMetaInterests([q], userToken);
+    res.json({ interests });
+  } catch (e) {
+    res.status(500).json({ error: e?.message || 'Could not search Meta interests.' });
+  }
+});
 
 // Read account-level metrics from the official platform APIs using the
 // already-connected account token. A platform may reject metrics if the
@@ -2907,10 +3387,32 @@ app.get('/api/oauth/meta/callback', callbackLimit, async (req, res) => {
     }
     const state = verifyState(req.query.state);
     burnState(state);
+    if (state.platform === 'meta-ads') {
+      back.pathname = '/console/automations';
+    }
     if (!req.query.code) throw new Error('Meta did not return an authorization code. No account was added. Please try connecting again.');
     const short = await exchangeMetaCode(String(req.query.code || ''));
     const long = await longLivedToken(short.access_token);
     const userToken = long.access_token;
+    if (state.platform === 'meta-ads') {
+      const me = await fetchMetaMe(userToken);
+      const expiresAt = long.expires_in
+        ? new Date(Date.now() + Number(long.expires_in) * 1000).toISOString()
+        : null;
+      const { error: adConnErr } = await supabase.from('meta_ad_connections').upsert({
+        user_id: state.userId,
+        meta_user_id: String(me.id),
+        account_name: String(me.name || 'Meta Ads Account'),
+        encrypted_tokens: encryptJson({ access_token: userToken }),
+        token_expires_at: expiresAt,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'user_id,meta_user_id' });
+      if (adConnErr) {
+        throw new Error(`Connected to Meta Ads (${me.name || me.id}) but could not save credentials. Apply migration 019_meta_ads_automation.sql.`);
+      }
+      back.searchParams.set('connected', 'meta-ads');
+      return safeFrontendRedirect(res, back);
+    }
     const connectingFacebook = state.platform === 'facebook';
     const pages = await getMetaPages(userToken, { includeInstagram: !connectingFacebook });
     if (!pages.length) throw new Error('Meta login succeeded, but it returned no Facebook Pages. Connect a Facebook Page that this profile can access (a personal profile alone cannot publish). For Instagram publishing, switch Instagram to a Business or Creator account and link it to that Page.');
