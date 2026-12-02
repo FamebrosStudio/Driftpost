@@ -856,3 +856,35 @@ html body #root .ws .ws-stat > button:active:not(:disabled),
 html body #root .ws .ws-stat button:active:not(:disabled) {
   transform: scale(0.96) !important;
 }
+
+/* ==========================================================================
+   ULTRA-MINIMAL HOVER & STATUS DOT LOCK (Zero glow, zero bounce, pure mono)
+   ========================================================================== */
+html body #root *:hover {
+  filter: none !important;
+}
+
+html body #root .ws .ws-welcome:hover,
+html body #root .ws .ws-stat:hover,
+html body #root .ws .ws-panel:hover,
+html body #root .ws .ws-metric-card:hover,
+html body #root .ws .ws-create-mode-card:hover,
+html body #root .ws .ws-route-stop:hover,
+html body #root .ws .ws-route-stop:hover > svg,
+html body #root .ws .ws-stat:hover .ws-stat-icon > svg,
+html body #root .ws .ws-primary:hover,
+html body #root .ws .ws-secondary:hover {
+  box-shadow: none !important;
+  filter: none !important;
+  transform: none !important;
+}
+
+/* Force all live status dots & spinners to pure monochrome */
+html body #root .ws-live-status > span,
+html body #root .ws-route-stop i,
+html body #root .ws-route-stop .dot,
+html body #root .ws-status-dot,
+html body #root .dp-dot {
+  background: #fafafa !important;
+  box-shadow: none !important;
+}
