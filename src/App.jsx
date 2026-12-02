@@ -1318,11 +1318,13 @@ export default function App() {
   if (entry === 'landing' && !signedInConsoleHome) {
     return (
       <>
-        {pubPage === 'home' ? (
-          <LandingPage session={session} setPubPage={setPubPage} onEnter={() => session ? navigateTo('console') : navigateTo('auth', 'login')} />
-        ) : (
-          <Landing session={session} pubPage={pubPage} setPubPage={setPubPage} onEnter={() => session ? navigateTo('console') : navigateTo('auth', 'login')} />
-        )}
+        <LandingPage
+          session={session}
+          pubPage={pubPage}
+          pubContent={PUB_CONTENT[pubPage] || null}
+          setPubPage={setPubPage}
+          onEnter={() => session ? navigateTo('console') : navigateTo('auth', 'login')}
+        />
         {!online && <OfflinePage onRetry={retry} checking={checking} />}
       </>
     );

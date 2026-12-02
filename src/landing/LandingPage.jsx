@@ -77,9 +77,16 @@ const STEPS = [
   { num: '03', title: 'Publish & automate', copy: 'Schedule across every account while background automations handle replies.' },
 ];
 
-export default function LandingPage({ onEnter, session, setPubPage }) {
+export default function LandingPage({ onEnter, session, pubPage = 'home', pubContent = null, setPubPage }) {
   const [activeTab, setActiveTab] = useState('publish');
   const current = PREVIEW_TABS.find((t) => t.id === activeTab) || PREVIEW_TABS[0];
+  const isDocPage = pubPage && pubPage !== 'home' && pubContent;
+
+  const goHome = (e) => {
+    if (e) e.preventDefault();
+    setPubPage('home');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   return (
     <div className="lp-root">
@@ -124,21 +131,15 @@ export default function LandingPage({ onEnter, session, setPubPage }) {
       {/* Full-Width Liquid Glass Floating Navbar (Hick's Law: minimal choices) */}
       <header className="lp-nav-wrap">
         <nav className="lp-nav" aria-label="Primary">
-          <a
-            href="/"
-            className="lp-logo"
-            onClick={(e) => {
-              e.preventDefault();
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          >
+          <a href="/" className="lp-logo" onClick={goHome}>
             <img src="/logo-dark.png" alt="Driftpost" width="132" height="34" />
           </a>
 
           <div className="lp-nav-links">
-            <a href="#features">Features</a>
-            <a href="#workflow">Workflow</a>
-            <button type="button" onClick={() => setPubPage('faq')}>FAQ</button>
+            <a href="#features" onClick={() => { if (isDocPage) setPubPage('home'); }}>Features</a>
+            <a href="#workflow" onClick={() => { if (isDocPage) setPubPage('home'); }}>Workflow</a>
+            <button type="button" className={pubPage === 'about' ? 'is-active' : ''} onClick={() => setPubPage('about')}>About</button>
+            <button type="button" className={pubPage === 'faq' ? 'is-active' : ''} onClick={() => setPubPage('faq')}>FAQ</button>
           </div>
 
           <button type="button" className="lp-btn-primary" onClick={onEnter}>
@@ -152,6 +153,43 @@ export default function LandingPage({ onEnter, session, setPubPage }) {
       </header>
 
       <main className="lp-main">
+        {isDocPage ? (
+          <section className="lp-doc-page">
+            <div className="lp-doc-header">
+              <button type="button" className="lp-back-pill" onClick={goHome}>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M19 12H5" />
+                  <path d="m12 19-7-7 7-7" />
+                </svg>
+                Back to Home
+              </button>
+              <h1 className="lp-doc-title">{pubContent.title}</h1>
+              {pubContent.intro ? <p className="lp-doc-intro">{pubContent.intro}</p> : null}
+            </div>
+
+            {Array.isArray(pubContent.sections) && pubContent.sections.length > 0 ? (
+              <div className="lp-doc-grid">
+                {pubContent.sections.map((sec, idx) => (
+                  <article key={`${sec.h}-${idx}`} className="lp-doc-card">
+                    <span className="lp-doc-num">{String(idx + 1).padStart(2, '0')}</span>
+                    <h2>{sec.h}</h2>
+                    <p>{sec.p}</p>
+                  </article>
+                ))}
+              </div>
+            ) : null}
+
+            {pubPage === 'contact' ? (
+              <div className="lp-cta-banner">
+                <h2>Reach the Driftpost team directly.</h2>
+                <a href="mailto:famebros.studio@gmail.com" className="lp-btn-primary lp-btn-lg">
+                  famebros.studio@gmail.com
+                </a>
+              </div>
+            ) : null}
+          </section>
+        ) : (
+          <>
         {/* Full-Width Split Hero (Hick's Law: 1 primary CTA, zero wasted margins) */}
         <section className="lp-hero-split">
           <div className="lp-hero-left">
@@ -279,6 +317,8 @@ export default function LandingPage({ onEnter, session, setPubPage }) {
             {session ? 'Open Console' : 'Start Free with Google'}
           </button>
         </section>
+          </>
+        )}
       </main>
 
       {/* Clean Full-Width Footer */}
@@ -286,11 +326,11 @@ export default function LandingPage({ onEnter, session, setPubPage }) {
         <div className="lp-footer-inner">
           <span className="lp-footer-copy">© {new Date().getFullYear()} Driftpost</span>
           <div className="lp-footer-links">
-            <button type="button" onClick={() => setPubPage('about')}>About</button>
-            <button type="button" onClick={() => setPubPage('privacy')}>Privacy</button>
-            <button type="button" onClick={() => setPubPage('terms')}>Terms</button>
-            <button type="button" onClick={() => setPubPage('data-deletion')}>Data Deletion</button>
-            <button type="button" onClick={() => setPubPage('contact')}>Contact</button>
+            <button type="button" className={pubPage === 'about' ? 'is-active' : ''} onClick={() => setPubPage('about')}>About</button>
+            <button type="button" className={pubPage === 'privacy' ? 'is-active' : ''} onClick={() => setPubPage('privacy')}>Privacy</button>
+            <button type="button" className={pubPage === 'terms' ? 'is-active' : ''} onClick={() => setPubPage('terms')}>Terms</button>
+            <button type="button" className={pubPage === 'data-deletion' ? 'is-active' : ''} onClick={() => setPubPage('data-deletion')}>Data Deletion</button>
+            <button type="button" className={pubPage === 'contact' ? 'is-active' : ''} onClick={() => setPubPage('contact')}>Contact</button>
           </div>
         </div>
       </footer>
