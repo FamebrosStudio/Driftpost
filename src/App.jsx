@@ -10,6 +10,7 @@ import { NotFoundPage, OfflinePage, ServerStartingPage, useConnectivity, useServ
 import { apiRequestUrl } from './lib.js';
 import BorderGlow from './components/reactbits/BorderGlow.jsx';
 import DriftIcon from './components/DriftIcons.jsx';
+import LandingPage from './landing/LandingPage.jsx';
 import Aurora from './components/Aurora.jsx';
 import { GlowingEffect } from './components/ui/glowing-effect.jsx';
 import Lenis from 'lenis';
@@ -1317,7 +1318,11 @@ export default function App() {
   if (entry === 'landing' && !signedInConsoleHome) {
     return (
       <>
-        <Landing session={session} pubPage={pubPage} setPubPage={setPubPage} onEnter={() => session ? navigateTo('console') : navigateTo('auth', 'login')} />
+        {pubPage === 'home' ? (
+          <LandingPage session={session} setPubPage={setPubPage} onEnter={() => session ? navigateTo('console') : navigateTo('auth', 'login')} />
+        ) : (
+          <Landing session={session} pubPage={pubPage} setPubPage={setPubPage} onEnter={() => session ? navigateTo('console') : navigateTo('auth', 'login')} />
+        )}
         {!online && <OfflinePage onRetry={retry} checking={checking} />}
       </>
     );
