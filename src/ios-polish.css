@@ -982,3 +982,31 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+
+/* ==========================================================================
+   Ultra-Minimal Cleanliness: Remove Redundant Eyebrows, Boilerplate Intros & Footnotes
+   ========================================================================== */
+
+#root .ws-eyebrow,
+#root .ws-footnote,
+#root .ws-heading > div > p,
+#root .auto-subtitle,
+#root .auto-card-sub,
+#root .cn-head > p,
+#root .hist-head > p,
+#root .stage1-head > p,
+#root .stage2-head > p,
+#root .s3-head > p,
+#root .drive-intake-guide:first-of-type {
+  display: none !important;
+}
+
+#root .ws-heading {
+  margin-bottom: 18px !important;
+  align-items: center !important;
+}
+
+#root .ws-panel-head {
+  margin-bottom: 14px !important;
+}

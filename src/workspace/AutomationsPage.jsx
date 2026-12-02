@@ -525,11 +525,6 @@ export default function AutomationsPage({ session, onNavigate, onSignOut }) {
             <h1 className="auto-title">
               {isGoogle ? 'Google Review Auto-Replies' : `${platformName} Automations`}
             </h1>
-            <p className="auto-subtitle">
-              {isGoogle
-                ? 'Automatically reply to 1★–5★ Google Business Profile reviews.'
-                : `Automatically reply to ${platformName} comments and incoming DMs.`}
-            </p>
           </div>
           <div className="auto-header-actions">
             {!isGoogle ? (
@@ -755,10 +750,7 @@ export default function AutomationsPage({ session, onNavigate, onSignOut }) {
                 <AutoCard>
                   <div className="auto-card-head">
                     <div>
-                      <h2 className="auto-card-title">Review Auto-Reply Rules</h2>
-                      <p className="auto-card-sub">
-                        All 1★–5★ replies are pre-configured. Runs automatically when saved and every few minutes.
-                      </p>
+                      <h2 className="auto-card-title">Auto-Reply Rules</h2>
                     </div>
                     <button
                       type="button"
@@ -895,11 +887,8 @@ export default function AutomationsPage({ session, onNavigate, onSignOut }) {
                   <div className="auto-card-head">
                     <div>
                       <h2 className="auto-card-title">
-                        Posted Google Reviews {reviews.length ? `(${reviews.length})` : ''}
+                        Posted Reviews {reviews.length ? `(${reviews.length})` : ''}
                       </h2>
-                      <p className="auto-card-sub">
-                        Load recent reviews to manually write, edit, or replace any owner reply on Google.
-                      </p>
                     </div>
                     <button
                       type="button"
@@ -987,10 +976,7 @@ export default function AutomationsPage({ session, onNavigate, onSignOut }) {
                 <AutoCard>
                   <div className="auto-card-head">
                     <div>
-                      <h2 className="auto-card-title">Replies to Comments</h2>
-                      <p className="auto-card-sub">
-                        Reply publicly under matching comments, send a private DM, or both.
-                      </p>
+                      <h2 className="auto-card-title">Comment Replies</h2>
                     </div>
                     <button
                       type="button"
@@ -1075,9 +1061,6 @@ export default function AutomationsPage({ session, onNavigate, onSignOut }) {
                   <div className="auto-card-head">
                     <div>
                       <h2 className="auto-card-title">DM Replies</h2>
-                      <p className="auto-card-sub">
-                        Auto-reply to incoming DMs and choose whether to DM people who comment.
-                      </p>
                     </div>
                   </div>
 
