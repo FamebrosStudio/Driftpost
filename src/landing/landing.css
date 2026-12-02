@@ -20,6 +20,10 @@
   z-index: 0;
 }
 
+.lp-root > .landing-color-bends-layer.is-active {
+  opacity: 0.72;
+}
+
 /* Edge-to-Edge Full-Screen Refractive Liquid Glass Floating Navbar */
 .lp-nav-wrap {
   position: sticky;

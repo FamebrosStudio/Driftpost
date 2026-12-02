@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import BrandIcon from '../brand.jsx';
 import Aurora from '../components/Aurora.jsx';
 import './landing.css';
@@ -79,45 +79,11 @@ const STEPS = [
 
 export default function LandingPage({ onEnter, session, setPubPage }) {
   const [activeTab, setActiveTab] = useState('publish');
-  const [colorBendsActive, setColorBendsActive] = useState(false);
-  const [colorBendsMounted, setColorBendsMounted] = useState(false);
   const current = PREVIEW_TABS.find((t) => t.id === activeTab) || PREVIEW_TABS[0];
-
-  useEffect(() => {
-    const preload = () => import('../components/ColorBends.jsx').catch(() => {});
-    const timer = window.setTimeout(preload, 500);
-    let hideTimer = 0;
-    const onScroll = () => {
-      const y = window.scrollY || 0;
-      if (y > 40) {
-        if (hideTimer) {
-          window.clearTimeout(hideTimer);
-          hideTimer = 0;
-        }
-        setColorBendsMounted(true);
-        setColorBendsActive(true);
-      } else if (y < 24) {
-        setColorBendsActive(false);
-        if (!hideTimer) {
-          hideTimer = window.setTimeout(() => {
-            hideTimer = 0;
-            setColorBendsMounted(false);
-          }, 760);
-        }
-      }
-    };
-    window.addEventListener('scroll', onScroll, { passive: true });
-    onScroll();
-    return () => {
-      window.clearTimeout(timer);
-      if (hideTimer) window.clearTimeout(hideTimer);
-      window.removeEventListener('scroll', onScroll);
-    };
-  }, []);
 
   return (
     <div className="lp-root">
-      {/* Aurora hero backdrop + scroll-triggered ColorBends banded blades */}
+      {/* Aurora backdrop + always-active ColorBends banded blades */}
       <div className="landing-aurora-layer" aria-hidden="true">
         <Aurora
           colorStops={['#d39af2', '#7742df', '#35166f']}
@@ -133,29 +99,27 @@ export default function LandingPage({ onEnter, session, setPubPage }) {
           intro={false}
           opacity={0.32}
           dpr={1}
-          paused={colorBendsActive}
+          paused={false}
         />
       </div>
-      {colorBendsMounted && (
-        <div className={`landing-color-bends-layer${colorBendsActive ? ' is-active' : ''}`} aria-hidden="true">
-          <Suspense fallback={null}>
-            <ColorBends
-              className="landing-color-bends"
-              colors={['#51249c', '#8b4bd4', '#bd82e8']}
-              speed={0.12}
-              scale={1.1}
-              frequency={1}
-              warpStrength={0.85}
-              mouseInfluence={0.12}
-              parallax={0.15}
-              noise={0.2}
-              iterations={1}
-              intensity={0.95}
-              bandWidth={5}
-            />
-          </Suspense>
-        </div>
-      )}
+      <div className="landing-color-bends-layer is-active" aria-hidden="true">
+        <Suspense fallback={null}>
+          <ColorBends
+            className="landing-color-bends"
+            colors={['#51249c', '#8b4bd4', '#bd82e8']}
+            speed={0.12}
+            scale={1.1}
+            frequency={1}
+            warpStrength={0.85}
+            mouseInfluence={0.12}
+            parallax={0.15}
+            noise={0.2}
+            iterations={1}
+            intensity={0.95}
+            bandWidth={5}
+          />
+        </Suspense>
+      </div>
 
       {/* Full-Width Liquid Glass Floating Navbar (Hick's Law: minimal choices) */}
       <header className="lp-nav-wrap">
