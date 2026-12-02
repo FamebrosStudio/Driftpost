@@ -58,7 +58,7 @@
   background: var(--panel2);
   color: var(--ink);
   cursor: pointer;
-}.cg-acts button.go{ background: var(--acc); border-color: transparent; color: var(--acc-ink); }.cg-acts button:disabled{ opacity: 0.45; cursor: not-allowed; }.cg-err{ margin: 12px 0 0; font-size: 13px; color: var(--danger, #e5484d); }.cg-foot{ margin: 18px 0 0; font-size: 12.5px; color: var(--muted); }.cg-foot .link{ background: none; border: 0; padding: 0; color: var(--acc); text-decoration: underline; font-size: 12.5px; cursor: pointer; }.cg-ver{ opacity: 0.7; }
+}.cg-acts button.go{ background: var(--acc); border-color: transparent; color: var(--acc-ink); }.cg-acts button:disabled{ opacity: 0.45; cursor: not-allowed; }.cg-err{ margin: 12px 0 0; font-size: 13px; color: var(--danger, #a1a1aa); }.cg-foot{ margin: 18px 0 0; font-size: 12.5px; color: var(--muted); }.cg-foot .link{ background: none; border: 0; padding: 0; color: var(--acc); text-decoration: underline; font-size: 12.5px; cursor: pointer; }.cg-ver{ opacity: 0.7; }
 
 @media (prefers-reduced-motion: no-preference) {.cg-card{ animation: cgIn 0.22s ease both; }
   @keyframes cgIn {from{ opacity: 0; transform: translateY(6px); }to{ opacity: 1; transform: none; } }

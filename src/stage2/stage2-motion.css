@@ -11,8 +11,8 @@
   opacity: 1 !important;
   cursor: wait !important;
   color: #ffffff !important;
-  border-color: rgba(125, 211, 252, 0.75) !important;
-  background: linear-gradient(115deg, #2563eb, #3b82f6, #0ea5e9, #3b82f6) !important;
+  border-color: rgba(255, 255, 255, 0.75) !important;
+  background: linear-gradient(115deg, #52525b, #a1a1aa, #a1a1aa, #a1a1aa) !important;
   background-size: 250% 250% !important;
   animation: s2Pulse 1.4s ease-in-out infinite, s2Flow 2.2s linear infinite !important;
 }
@@ -31,11 +31,11 @@
 /* Status bar while generating */
 #root .stage2 .s2-status { animation: s2Up .35s ease both; }
 #root .stage2 .s2-bar { height: 5px; position: relative; border-radius: 999px !important; overflow: hidden; }
-#root .stage2 .s2-bar i { width: 36%; border-radius: 999px !important; background: linear-gradient(90deg, var(--go, #3b82f6), #7dd3fc, var(--go, #3b82f6)); background-size: 200% 100%; animation: s2Progress 1.15s ease-in-out infinite alternate, s2Flow 1.4s linear infinite !important; }
+#root .stage2 .s2-bar i { width: 36%; border-radius: 999px !important; background: linear-gradient(90deg, var(--go, #a1a1aa), #e4e4e7, var(--go, #a1a1aa)); background-size: 200% 100%; animation: s2Progress 1.15s ease-in-out infinite alternate, s2Flow 1.4s linear infinite !important; }
 
 /* Done / error message pop-in */
 .stage2 .s2-msg { animation: s2MsgIn .5s cubic-bezier(.2,.9,.3,1.25) both; position: relative; overflow: hidden; }
-.stage2 .s2-msg.ok::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(100deg, transparent 20%, rgba(125,211,252,.18) 50%, transparent 80%); transform: translateX(-100%); animation: s2Sweep 1.1s .15s ease-out both; }
+.stage2 .s2-msg.ok::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, .18) 50%, transparent 80%); transform: translateX(-100%); animation: s2Sweep 1.1s .15s ease-out both; }
 .stage2 .s2-msg.err { animation: s2MsgIn .4s ease both, s2Shake .45s .4s ease both; }
 
 /* Output cards stagger + hover lift */
@@ -43,20 +43,20 @@
 .stage2 .s2-out:nth-child(2) { animation-delay: .08s; }
 .stage2 .s2-out:nth-child(3) { animation-delay: .16s; }
 .stage2 .s2-out:nth-child(4) { animation-delay: .24s; }
-.stage2 .s2-out:hover { transform: translateY(-3px); box-shadow: 0 14px 34px -14px rgba(59,130,246,.45); }
+.stage2 .s2-out:hover { transform: translateY(-3px); box-shadow: 0 14px 34px -14px rgba(255, 255, 255, .45); }
 .stage2 .s2-out-acts button { transition: transform .15s ease, background .2s ease, border-color .2s ease; }
 .stage2 .s2-out-acts button:not(:disabled):hover { transform: translateY(-1px); }
 .stage2 .s2-out-acts button:not(:disabled):active { transform: scale(.96); }
 
 /* Section reveal + prompt focus glow */
 .stage2 .s2-sec { transition: border-color .25s ease, box-shadow .3s ease; }
-.stage2 .s2-sec:focus-within { box-shadow: 0 0 0 1px color-mix(in srgb, var(--go, #3b82f6) 40%, transparent), 0 18px 40px -22px rgba(59,130,246,.5); }
+.stage2 .s2-sec:focus-within { box-shadow: 0 0 0 1px color-mix(in srgb, var(--go, #a1a1aa) 40%, transparent), 0 18px 40px -22px rgba(255, 255, 255, .5); }
 .stage2 .s2-prompt { transition: border-color .2s ease, box-shadow .3s ease; }
 .stage2 .s2-media { animation: s2In .4s cubic-bezier(.2,.9,.3,1.2) both; }
 .stage2 .s2-drop-icon { animation: s2Float 3s ease-in-out infinite; }
 
 @keyframes s2Shine { 0%, 55% { transform: translateX(-120%); } 100% { transform: translateX(120%); } }
-@keyframes s2Pulse { 0%, 100% { box-shadow: 0 6px 20px -6px rgba(59,130,246,.5); } 50% { box-shadow: 0 0 0 6px rgba(59,130,246,.18), 0 10px 30px -6px rgba(59,130,246,.75); } }
+@keyframes s2Pulse { 0%, 100% { box-shadow: 0 6px 20px -6px rgba(255, 255, 255, .5); } 50% { box-shadow: 0 0 0 6px rgba(255, 255, 255, .18), 0 10px 30px -6px rgba(255, 255, 255, .75); } }
 @keyframes s2Flow { to { background-position: 200% 0; } }
 @keyframes s2MsgIn { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: none; } }
 @keyframes s2Sweep { to { transform: translateX(100%); } }

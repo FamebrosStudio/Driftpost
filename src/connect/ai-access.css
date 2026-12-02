@@ -4,32 +4,32 @@
   place-items: center;
   padding: 24px;
   background: #000000;
-  color: #eef5f9;
+  color: #fafafa;
 }.ai-lock-card{
   width: min(100%, 420px);
   display: grid;
   gap: 14px;
   padding: 28px;
-  border: 1px solid #142430;
+  border: 1px solid #111113;
   border-radius: 0;
-  background: #071019;
+  background: #09090b;
   box-shadow: none;
-}.ai-lock-card h1,.ai-lock-card p{ margin: 0; }.ai-lock-card p{ color: #a9becd; line-height: 1.55; }.ai-lock-card label{ font-size: 13px; font-weight: 700; }.ai-lock-card input{
+}.ai-lock-card h1,.ai-lock-card p{ margin: 0; }.ai-lock-card p{ color: #e4e4e7; line-height: 1.55; }.ai-lock-card label{ font-size: 13px; font-weight: 700; }.ai-lock-card input{
   width: 100%;
   box-sizing: border-box;
   padding: 12px 14px;
-  border: 1px solid #2a4156;
+  border: 1px solid #18181b;
   border-radius: 0;
   background: #02070b;
-  color: #eef5f9;
+  color: #fafafa;
   font: inherit;
 }.ai-lock-card button{
   min-height: 44px;
   border: 0;
   border-radius: 0;
-  background: #7dd3fc;
-  color: #0a1520;
+  background: #e4e4e7;
+  color: #09090b;
   font: inherit;
   font-weight: 800;
   cursor: pointer;
-}.ai-lock-card button:disabled{ opacity: .55; cursor: wait; }.ai-lock-card .ai-lock-error{ color: #ff7777; }
+}.ai-lock-card button:disabled{ opacity: .55; cursor: wait; }.ai-lock-card .ai-lock-error{ color: #e4e4e7; }
