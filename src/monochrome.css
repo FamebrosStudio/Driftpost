@@ -698,3 +698,161 @@ html[data-theme="light"] body {
 #root .ws-nav-item svg {
   color: var(--mono-ink) !important;
 }
+
+/* ==========================================================================
+   HIGH-SPECIFICITY CONSOLE OVERRIDES (Beats lazy-loaded workspace/stage CSS!)
+   ========================================================================== */
+html body,
+html body #root,
+html body #root .ws,
+html body #root .ws-main,
+html body #root .ws-shell,
+html body #root .stage1,
+html body #root .stage2,
+html body #root .stage3,
+html body #root .connect,
+html body #root .hist-shell {
+  background: #000000 !important;
+  background-image: none !important;
+  color: #fafafa !important;
+  --bg: #000000 !important;
+  --panel: #09090b !important;
+  --panel2: #111113 !important;
+  --line: rgba(255, 255, 255, 0.09) !important;
+  --line-hard: rgba(255, 255, 255, 0.2) !important;
+  --ink: #fafafa !important;
+  --muted: #a1a1aa !important;
+  --faint: #71717a !important;
+  --go: #fafafa !important;
+  --go-ink: #09090b !important;
+  --acc: #fafafa !important;
+  --acc-ink: #09090b !important;
+  --dp-accent: #fafafa !important;
+  --mg-accent: #fafafa !important;
+}
+
+/* Sidebar — Pure Obsidian Monochrome + Seamless Logo */
+html body #root .ws .ws-sidebar,
+html body #root .ws-sidebar {
+  background: #09090b !important;
+  border-right: 1px solid rgba(255, 255, 255, 0.08) !important;
+  box-shadow: none !important;
+}
+
+html body #root .ws-sidebar img,
+html body #root .ws-wordmark img {
+  mix-blend-mode: lighten !important;
+}
+
+html body #root .ws .ws-sidebar .ws-nav-item,
+html body #root .ws-sidebar .ws-nav-item {
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  border-radius: 10px !important;
+  color: #a1a1aa !important;
+  box-shadow: none !important;
+}
+
+html body #root .ws .ws-sidebar .ws-nav-item:hover,
+html body #root .ws-sidebar .ws-nav-item:hover {
+  background: #111113 !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+  color: #fafafa !important;
+}
+
+html body #root .ws .ws-sidebar .ws-nav-item.is-active,
+html body #root .ws-sidebar .ws-nav-item.is-active {
+  background: #18181b !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  color: #fafafa !important;
+  box-shadow: none !important;
+}
+
+html body #root .ws .ws-sidebar .ws-nav-item svg,
+html body #root .ws .ws-sidebar .ws-nav-item.is-active svg,
+html body #root .ws-sidebar .ws-nav-item svg,
+html body #root .ws-sidebar .ws-nav-item.is-active svg {
+  color: currentColor !important;
+  filter: none !important;
+}
+
+/* Console Eyebrows, Labels, Headings */
+html body #root .ws .ws-eyebrow,
+html body #root .ws-eyebrow,
+html body #root .ws-nav-group-label {
+  color: #71717a !important;
+}
+
+/* Console Cards (Welcome, Stats, Panels) */
+html body #root .ws .ws-welcome,
+html body #root .ws .ws-stat,
+html body #root .ws .ws-panel,
+html body #root .ws .ws-metric-card,
+html body #root .ws .ws-create-mode-card {
+  background: #09090b !important;
+  background-image: none !important;
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+  border-radius: 14px !important;
+  box-shadow: none !important;
+}
+
+/* Primary Buttons in Console (e.g. "Connect accounts") — Pure White/Black, Zero Blue */
+html body #root .ws .ws-primary,
+html body #root .ws button.ws-primary,
+html body #root .ws-welcome .ws-primary,
+html body #root .ws-empty .ws-primary,
+html body #root .auto-btn-primary,
+html body #root .ma-btn-primary,
+html body #root .ma-btn-approve {
+  background: #fafafa !important;
+  background-image: none !important;
+  color: #09090b !important;
+  border: 1px solid #fafafa !important;
+  border-radius: 10px !important;
+  box-shadow: none !important;
+  font-weight: 600 !important;
+  padding: 0 18px !important;
+  min-height: 40px !important;
+}
+
+html body #root .ws .ws-primary:hover:not(:disabled),
+html body #root .ws button.ws-primary:hover:not(:disabled) {
+  background: #e4e4e7 !important;
+  border-color: #e4e4e7 !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+html body #root .ws .ws-primary:active:not(:disabled),
+html body #root .ws button.ws-primary:active:not(:disabled) {
+  transform: scale(0.96) !important;
+}
+
+/* Stat Card Action Buttons ("Manage accounts", "Open calendar", "View analytics") — Modern Rounded Minimal */
+html body #root .ws .ws-stat > button,
+html body #root .ws .ws-stat button {
+  background: #141416 !important;
+  background-image: none !important;
+  color: #fafafa !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border-radius: 10px !important;
+  box-shadow: none !important;
+  min-height: 38px !important;
+  padding: 0 14px !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  transition: background-color 110ms ease, border-color 110ms ease, transform 80ms ease !important;
+}
+
+html body #root .ws .ws-stat > button:hover:not(:disabled),
+html body #root .ws .ws-stat button:hover:not(:disabled) {
+  background: #1f1f23 !important;
+  border-color: rgba(255, 255, 255, 0.28) !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+html body #root .ws .ws-stat > button:active:not(:disabled),
+html body #root .ws .ws-stat button:active:not(:disabled) {
+  transform: scale(0.96) !important;
+}
