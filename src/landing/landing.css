@@ -9,40 +9,15 @@
   color: #f3f5f8;
   position: relative;
   overflow-x: hidden;
-  --px: 50vw;
-  --py: 24vh;
   font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
-/* Layer 1: Subtle full-bleed architectural grid */
-.lp-bg-base {
+.lp-root > .landing-aurora-layer,
+.lp-root > .landing-color-bends-layer {
   position: fixed;
   inset: 0;
   pointer-events: none;
   z-index: 0;
-  background-color: #07090d;
-  background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.032) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.032) 1px, transparent 1px);
-  background-size: 48px 48px;
-}
-
-/* Layer 2: Crisp cursor-illuminated architectural grid lines (ZERO colored glow) */
-.lp-bg-interactive {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 0;
-  background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.14) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.14) 1px, transparent 1px);
-  background-size: 48px 48px;
-  mask-image: radial-gradient(280px circle at var(--px) var(--py), #000 0%, transparent 100%);
-  -webkit-mask-image: radial-gradient(280px circle at var(--px) var(--py), #000 0%, transparent 100%);
-}
-
-.lp-bg-beam {
-  display: none;
 }
 
 /* Edge-to-Edge Full-Screen Refractive Liquid Glass Floating Navbar */
