@@ -862,6 +862,10 @@ export default function MetaAdsAutomationPanel({ session }) {
                         </span>
                       </div>
                       <div className="ma-history-meta">
+                        <span>{camp.ad_account_name || camp.ad_account_id}</span>
+                        <span>·</span>
+                        <span>Page: {camp.page_name || camp.page_id}</span>
+                        <span>·</span>
                         <span>{camp.conversation_platform === 'whatsapp' ? 'WhatsApp' : 'Instagram DM'}</span>
                         <span>·</span>
                         <span>{camp.location_resolved?.display_name || camp.location_query}</span>
@@ -870,7 +874,14 @@ export default function MetaAdsAutomationPanel({ session }) {
                         {camp.meta_campaign_id ? (
                           <>
                             <span>·</span>
-                            <span>ID: {camp.meta_campaign_id}</span>
+                            <a
+                              href={`https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=${encodeURIComponent(String(camp.ad_account_id || '').replace(/^act_/, ''))}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              style={{ color: '#fafafa', textDecoration: 'underline' }}
+                            >
+                              Open in Meta Ads Manager (ID: {camp.meta_campaign_id})
+                            </a>
                           </>
                         ) : null}
                       </div>

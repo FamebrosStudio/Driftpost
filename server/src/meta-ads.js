@@ -871,7 +871,7 @@ export async function publishEngagementAdToMeta({
     const welcomePayload = buildWelcomeMessagePayload(row.prefilled_message, row.ice_breakers);
     const objectStorySpec = {
       page_id: String(row.page_id),
-      ...(row.instagram_actor_id ? { instagram_actor_id: String(row.instagram_actor_id) } : {}),
+      ...(row.instagram_actor_id ? { instagram_user_id: String(row.instagram_actor_id) } : {}),
     };
 
     if (row.media_type === 'video') {
