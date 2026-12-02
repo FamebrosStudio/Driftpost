@@ -10,6 +10,7 @@ import { useDevice } from '../utils/device.js';
 import { isSfxEnabled, setSfxEnabled } from '../utils/sfx.js';
 import { CURSOR_STYLES, getCursorStyle, setCursorStyle } from '../utils/interactivePhysics.js';
 import './workspace.css';
+import './overview.css';
 import '../ios-polish.css';
 
 const NAV_GROUPS = [
@@ -524,52 +525,31 @@ export function DashboardPage({ session, onNavigate, onCreate, onSignOut }) {
   }, [session.access_token]);
   const posts = useMemo(readPostLog, []);
   const upcoming = (schedules || []).filter((s) => s.status === 'scheduled').slice(0, 4);
-  const connectedPlatforms = PLATFORMS.filter((platform) => connections?.some((account) => account.platform === platform.id));
-  const recentPosts = posts.slice(0, 3);
-  const firstRun = connections !== null && connections.length === 0;
-  const loadingConnections = connections === null;
-  return <PageFrame page="home" onNavigate={onNavigate} email={session.user?.email} onSignOut={onSignOut} eyebrow="Publishing desk" title="Overview" intro="Your brands, channels and upcoming posts—together in one place.">
-    <section className={`ws-welcome${firstRun ? ' is-first-run' : ''}`}>
-      <div className="ws-welcome-copy">
-        <span className="ws-eyebrow">{loadingConnections ? 'Loading workspace' : firstRun ? 'A good place to start' : 'One idea for every channel'}</span>
-        <h2>{loadingConnections ? 'Getting your channels ready.' : firstRun ? 'Connect your first channel.' : 'Make one post travel further.'}</h2>
-        <p>{loadingConnections
-          ? 'Your publishing desk will be ready in a moment.'
-          : firstRun
-            ? 'Connect the accounts you publish to. We will guide you through choosing destinations and preparing your first post.'
-            : 'Choose your destinations, shape each platform version, then publish now or schedule it for later.'}</p>
-        <div className="ws-welcome-actions">
-          <button className="ws-primary" disabled={loadingConnections} onClick={() => firstRun ? onNavigate('accounts') : onCreate}>
-            {loadingConnections ? 'Checking accounts…' : firstRun ? 'Connect accounts' : 'Create a post'} {!loadingConnections && <Icon name="arrowRight" size={15} />}
-          </button>
-          {isAiAccount(session.user?.email) && <button className="ws-secondary ws-team-entry" onClick={() => onNavigate('team-video')}>Team video <Icon name="arrowRight" size={15} /></button>}
-        </div>
-      </div>
-      <div className="ws-welcome-route" aria-label={`${connectedPlatforms.length} connected publishing channels`}>
-        <span className="ws-route-heading"><b>YOUR DESTINATIONS</b><small>{String(connectedPlatforms.length).padStart(2, '0')} / 04</small></span>
-        {connectedPlatforms.length ? connectedPlatforms.map((platform, index) => <span className="ws-route-stop" key={platform.id} style={{ '--route-order': index }} title={platform.name}><BrandIcon id={platform.id} size={18} /><small>{platform.name}</small><i aria-hidden="true" /></span>) : <button type="button" className="ws-route-empty" onClick={() => onNavigate('accounts')}>Connect a channel to see it here <Icon name="arrowRight" size={14} /></button>}
-      </div>
-      <div className="ws-welcome-foot"><span><i />{loadingConnections ? 'Loading accounts' : connections.length ? `${connections.length} accounts ready` : 'Workspace setup'}</span><span>{schedules === null ? 'Checking your schedule...' : `${upcoming.length} posts coming up`}</span><span className="ws-welcome-foot-mark">PLAN / PREPARE / PUBLISH</span></div>
-    </section>
-    <div className="ws-stat-grid">
-      <BorderGlow className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><article className="ws-stat"><span>Connected accounts</span><strong>{connections === null ? '—' : connections.length}</strong><small>{connections?.length ? 'Ready to publish' : 'Connect your first channel'}</small><button onClick={() => onNavigate('accounts')}>Manage accounts <Icon name="arrowRight" size={13} /></button></article></BorderGlow>
-      <BorderGlow className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><article className="ws-stat"><span>Scheduled posts</span><strong>{schedules === null ? '—' : schedules.filter((s) => s.status === 'scheduled').length}</strong><small>Waiting in your calendar</small><button onClick={() => onNavigate('calendar')}>Open calendar <Icon name="arrowRight" size={13} /></button></article></BorderGlow>
-      <BorderGlow className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><article className="ws-stat"><span>Posts in this browser</span><strong>{posts.length}</strong><small>Saved publishing history</small><button onClick={() => onNavigate('analytics')}>View analytics <Icon name="arrowRight" size={13} /></button></article></BorderGlow>
-    </div>
-    <div className="ws-dashboard-grid">
-      <BorderGlow className="bg-glow" backgroundColor="#071019" borderRadius={0} glowColor="199 95 74" colors={['#7dd3fc', '#4dc3f7', '#a5ddfa']} fillOpacity={0.12} glowRadius={22}><section className="ws-panel"><div className="ws-panel-head"><div><span className="ws-eyebrow">Coming up</span><h2>Next on your calendar</h2></div><button className="ws-text-button" onClick={() => onNavigate('calendar')}>View calendar <Icon name="arrowRight" size={13} /></button></div>
-        {upcoming.length ? <div className="ws-upcoming">{upcoming.map((item) => <div className="ws-upcoming-row" key={item.id}><span className="ws-icon"><BrandIcon id={item.platform} size={17} /></span><div><b>{platformName(item.platform)}</b><small>{item.body?.text || item.body?.caption || 'Scheduled post'}</small></div><time>{new Date(item.scheduled_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}<small>{new Date(item.scheduled_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</small></time></div>)}</div> : <div className="ws-empty"><span><Icon name="calendar" size={22} /></span><b>No upcoming posts</b><small>Your next scheduled post will show up here.</small><button onClick={() => onNavigate('calendar')}>Plan a post <Icon name="arrowRight" size={13} /></button></div>}
-      </section></BorderGlow>
-      <section className="ws-panel ws-recent-panel">
-        <div className="ws-panel-head"><div><span className="ws-eyebrow">Recently published</span><h2>Still moving</h2></div><button className="ws-text-button" onClick={() => onNavigate('history')}>Open history <Icon name="arrowRight" size={13} /></button></div>
-        {recentPosts.length ? <div className="ws-recent-list">{recentPosts.map((post, index) => <article className="ws-recent-row" key={`${post.at}-${post.platform}-${index}`}>
-          <span className="ws-recent-platform"><BrandIcon id={post.platform} size={17} /></span>
-          <div><b>{platformName(post.platform)}</b><small>{post.text || 'Published post'}</small></div>
-          <time>{Number(post.at) ? new Date(Number(post.at)).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '—'}</time>
-        </article>)}</div> : <div className="ws-recent-empty"><span className="ws-recent-mark" aria-hidden="true">✳</span><b>Your next post starts here.</b><small>Published posts will appear here, with a shortcut to the full history.</small><button onClick={onCreate}>Create your first post <Icon name="arrowRight" size={13} /></button></div>}
+  return <PageFrame page="home" onNavigate={onNavigate} email={session.user?.email} onSignOut={onSignOut} eyebrow="" title="Overview" intro="Your brands, channels and upcoming posts—together in one place.">
+    <div className="dp-overview">
+      <section className="dp-overview-welcome">
+        <span className="dp-overview-label">A good place to start</span>
+        <h2>{connections?.length ? 'Your publishing desk is ready.' : 'Connect your first channel.'}</h2>
+        <p>{connections?.length ? 'Your channels are connected. Create a post or check what is coming up.' : 'Connect the accounts you publish to. We will guide you through choosing destinations and preparing your first post.'}</p>
+        <button className="dp-overview-primary" onClick={() => connections?.length ? onCreate() : onNavigate('accounts')}>{connections?.length ? 'Create a post' : 'Connect accounts'}</button>
       </section>
+      <div className="dp-overview-stats">
+        <article><span>Connected accounts</span><strong>{connections === null ? '—' : connections.length}</strong><small>{connections?.length ? 'Ready to publish' : 'Connect your first channel'}</small><button onClick={() => onNavigate('accounts')}>Manage accounts</button></article>
+        <article><span>Scheduled posts</span><strong>{schedules === null ? '—' : schedules.filter((s) => s.status === 'scheduled').length}</strong><small>Waiting in your calendar</small><button onClick={() => onNavigate('calendar')}>Open calendar</button></article>
+        <article><span>Posts in this browser</span><strong>{posts.length}</strong><small>Saved publishing history</small><button onClick={() => onNavigate('analytics')}>View analytics</button></article>
+      </div>
+      <div className="dp-overview-panels">
+        <section className="dp-overview-panel">
+          <header><div><span className="dp-overview-label">Coming up</span><h3>Next on your calendar</h3></div><button onClick={() => onNavigate('calendar')}>View calendar</button></header>
+          {upcoming.length ? upcoming.map((item) => <div className="dp-overview-post" key={item.id}><BrandIcon id={item.platform} size={18} /><div><b>{platformName(item.platform)}</b><small>{item.body?.text || item.body?.caption || 'Scheduled post'}</small></div><time>{new Date(item.scheduled_at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</time></div>) : <div className="dp-overview-empty"><b>No upcoming posts</b><small>Your next scheduled post will show up here.</small><button onClick={() => onNavigate('calendar')}>Plan a post</button></div>}
+        </section>
+        <section className="dp-overview-panel">
+          <header><div><span className="dp-overview-label">Recently published</span><h3>Still moving</h3></div><button onClick={() => onNavigate('history')}>Open history</button></header>
+          {posts.length ? <div className="dp-overview-empty"><b>{posts.length} {posts.length === 1 ? 'post' : 'posts'} published</b><small>Your publishing history is ready whenever you need it.</small><button onClick={() => onNavigate('history')}>View publishing history</button></div> : <div className="dp-overview-empty"><b>Your next post starts here.</b><small>Published posts will appear here, with a shortcut to the full history.</small><button className="dp-overview-create" onClick={onCreate}>Create your first post</button></div>}
+        </section>
+      </div>
+      <footer>Your publishing details stay in your account. Overview metrics reflect the post history saved in this browser.</footer>
     </div>
-    <footer className="ws-footnote">Your publishing details stay in your account. Overview metrics reflect the post history saved in this browser.</footer>
   </PageFrame>;
 }
 
