@@ -24,7 +24,7 @@
   opacity: 0.72;
 }
 
-/* CardNav sticky wrapper */
+/* CardNav sticky wrapper — seamless logo blend & mineral glass tone */
 .lp-cardnav-wrap {
   position: sticky;
   top: 16px;
@@ -32,9 +32,22 @@
   padding: 0 clamp(16px, 2vw, 32px);
 }
 
+.lp-cardnav-wrap .card-nav {
+  --cn-panel: rgba(15, 18, 24, 0.78) !important;
+  --cn-solid: #0f1218 !important;
+  --cn-tile: linear-gradient(180deg, #171b24 0%, #0f1218 100%) !important;
+  --cn-edge: rgba(255, 255, 255, 0.1) !important;
+}
+
 .lp-cardnav-wrap .card-nav__logo img {
-  height: 26px;
+  height: 28px;
   width: auto;
+  mix-blend-mode: lighten;
+  filter: contrast(1.08);
+}
+
+.lp-cardnav-wrap .card-nav__rim {
+  inset: 0 !important;
 }
 
 .lp-nav {
