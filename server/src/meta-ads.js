@@ -693,8 +693,8 @@ function buildTargetingSpec(row) {
   if (includeIg) {
     publisherPlatforms.push('instagram');
     spec.instagram_positions = includeReels
-      ? ['stream', 'story', 'reels', 'explore']
-      : ['stream', 'story', 'explore'];
+      ? ['stream', 'story', 'reels']
+      : ['stream', 'story'];
   }
   spec.publisher_platforms = publisherPlatforms.length ? publisherPlatforms : ['facebook', 'instagram'];
 
