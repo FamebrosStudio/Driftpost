@@ -27,56 +27,35 @@
   background-size: 48px 48px;
 }
 
-/* Layer 2: Interactive cursor-illuminated grid + mineral ice spotlight (60fps GPU) */
+/* Layer 2: Crisp cursor-illuminated architectural grid lines (ZERO colored glow) */
 .lp-bg-interactive {
   position: fixed;
   inset: 0;
   pointer-events: none;
   z-index: 0;
   background-image:
-    linear-gradient(to right, rgba(56, 189, 248, 0.16) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(56, 189, 248, 0.16) 1px, transparent 1px),
-    radial-gradient(280px circle at var(--px) var(--py), rgba(56, 189, 248, 0.09), transparent 72%);
-  background-size: 48px 48px, 48px 48px, 100% 100%;
-  mask-image: radial-gradient(360px circle at var(--px) var(--py), #000 0%, transparent 100%);
-  -webkit-mask-image: radial-gradient(360px circle at var(--px) var(--py), #000 0%, transparent 100%);
-}
-
-/* Layer 3: Soft drifting horizon light beam (zero purple) */
-@keyframes lpHorizonDrift {
-  0%, 100% {
-    transform: translate3d(-4%, 0, 0) scale(1);
-    opacity: 0.75;
-  }
-  50% {
-    transform: translate3d(4%, 1%, 0) scale(1.06);
-    opacity: 1;
-  }
+    linear-gradient(to right, rgba(255, 255, 255, 0.14) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.14) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(280px circle at var(--px) var(--py), #000 0%, transparent 100%);
+  -webkit-mask-image: radial-gradient(280px circle at var(--px) var(--py), #000 0%, transparent 100%);
 }
 
 .lp-bg-beam {
-  position: fixed;
-  inset: -10% -10% auto -10%;
-  height: 55vh;
-  pointer-events: none;
-  z-index: 0;
-  background:
-    radial-gradient(ellipse 60% 55% at 25% 0%, rgba(56, 189, 248, 0.11), transparent 70%),
-    radial-gradient(ellipse 55% 50% at 78% 10%, rgba(34, 197, 94, 0.06), transparent 70%);
-  animation: lpHorizonDrift 14s ease-in-out infinite;
+  display: none;
 }
 
-/* Full-Width Refractive Liquid Glass Floating Navbar */
+/* Edge-to-Edge Full-Screen Refractive Liquid Glass Floating Navbar */
 .lp-nav-wrap {
   position: sticky;
-  top: 16px;
+  top: 14px;
   z-index: 40;
-  padding: 0 clamp(16px, 3vw, 48px);
+  padding: 0 clamp(16px, 2vw, 32px);
 }
 
 .lp-nav {
   width: 100%;
-  max-width: 1560px;
+  max-width: none;
   margin: 0 auto;
   height: 62px;
   padding: 0 10px 0 22px;
@@ -164,18 +143,18 @@
   font-size: 15px;
 }
 
-/* Full-Width Smart Main Container */
+/* Edge-to-Edge Full-Screen Main Container */
 .lp-main {
   position: relative;
   z-index: 1;
   width: 100%;
-  max-width: 1560px;
+  max-width: none;
   margin: 0 auto;
-  padding: clamp(44px, 6vw, 84px) clamp(16px, 3vw, 48px) 84px;
+  padding: clamp(44px, 5vw, 76px) clamp(16px, 2vw, 32px) 84px;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: clamp(64px, 8vw, 108px);
+  gap: clamp(64px, 7vw, 96px);
 }
 
 @keyframes lpFadeUp {
@@ -521,17 +500,17 @@
   letter-spacing: -0.03em;
 }
 
-/* Full-Width Footer */
+/* Edge-to-Edge Full-Screen Footer */
 .lp-footer {
   position: relative;
   z-index: 1;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
-  padding: 28px clamp(16px, 3vw, 48px) 44px;
+  padding: 28px clamp(16px, 2vw, 32px) 44px;
 }
 
 .lp-footer-inner {
   width: 100%;
-  max-width: 1560px;
+  max-width: none;
   margin: 0 auto;
   display: flex;
   align-items: center;
