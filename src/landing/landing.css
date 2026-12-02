@@ -1,6 +1,6 @@
 /* ==========================================================================
-   DRIFTPOST LANDING PAGE — FROSTED MINERAL GLASS
-   Zero AI-slop purple gradients · Strict concentric radii · 60fps GPU motion
+   DRIFTPOST LANDING PAGE — FULL-WIDTH HICK'S LAW + INTERACTIVE MINERAL GRID
+   Exact palette locked system-wide: #07090d / #0f1218 / #151922 / #f3f5f8 / #38bdf8 / #22c55e
    ========================================================================== */
 
 .lp-root {
@@ -9,47 +9,87 @@
   color: #f3f5f8;
   position: relative;
   overflow-x: hidden;
+  --px: 50vw;
+  --py: 24vh;
   font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
-.lp-bg-grid {
+/* Layer 1: Subtle full-bleed architectural grid */
+.lp-bg-base {
   position: fixed;
   inset: 0;
   pointer-events: none;
   z-index: 0;
   background-color: #07090d;
   background-image:
-    radial-gradient(ellipse 80% 45% at 50% -10%, rgba(56, 189, 248, 0.09), transparent 70%),
-    linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
-  background-size: 100% 100%, 44px 44px, 44px 44px;
-  mask-image: radial-gradient(ellipse 90% 70% at 50% 20%, #000 45%, transparent 100%);
-  -webkit-mask-image: radial-gradient(ellipse 90% 70% at 50% 20%, #000 45%, transparent 100%);
+    linear-gradient(to right, rgba(255, 255, 255, 0.032) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.032) 1px, transparent 1px);
+  background-size: 48px 48px;
 }
 
-/* Refractive Liquid Glass Floating Navbar */
+/* Layer 2: Interactive cursor-illuminated grid + mineral ice spotlight (60fps GPU) */
+.lp-bg-interactive {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-image:
+    linear-gradient(to right, rgba(56, 189, 248, 0.16) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(56, 189, 248, 0.16) 1px, transparent 1px),
+    radial-gradient(280px circle at var(--px) var(--py), rgba(56, 189, 248, 0.09), transparent 72%);
+  background-size: 48px 48px, 48px 48px, 100% 100%;
+  mask-image: radial-gradient(360px circle at var(--px) var(--py), #000 0%, transparent 100%);
+  -webkit-mask-image: radial-gradient(360px circle at var(--px) var(--py), #000 0%, transparent 100%);
+}
+
+/* Layer 3: Soft drifting horizon light beam (zero purple) */
+@keyframes lpHorizonDrift {
+  0%, 100% {
+    transform: translate3d(-4%, 0, 0) scale(1);
+    opacity: 0.75;
+  }
+  50% {
+    transform: translate3d(4%, 1%, 0) scale(1.06);
+    opacity: 1;
+  }
+}
+
+.lp-bg-beam {
+  position: fixed;
+  inset: -10% -10% auto -10%;
+  height: 55vh;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(ellipse 60% 55% at 25% 0%, rgba(56, 189, 248, 0.11), transparent 70%),
+    radial-gradient(ellipse 55% 50% at 78% 10%, rgba(34, 197, 94, 0.06), transparent 70%);
+  animation: lpHorizonDrift 14s ease-in-out infinite;
+}
+
+/* Full-Width Refractive Liquid Glass Floating Navbar */
 .lp-nav-wrap {
   position: sticky;
   top: 16px;
   z-index: 40;
-  padding: 0 20px;
+  padding: 0 clamp(16px, 3vw, 48px);
 }
 
 .lp-nav {
-  max-width: 1120px;
+  width: 100%;
+  max-width: 1560px;
   margin: 0 auto;
   height: 62px;
-  padding: 0 10px 0 20px;
+  padding: 0 10px 0 22px;
   border-radius: 999px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  background: rgba(15, 18, 24, 0.72);
+  background: rgba(15, 18, 24, 0.76);
   backdrop-filter: blur(24px) saturate(180%);
   -webkit-backdrop-filter: blur(24px) saturate(180%);
   border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 12px 32px rgba(0, 0, 0, 0.35);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 12px 32px rgba(0, 0, 0, 0.35);
 }
 
 .lp-logo {
@@ -90,27 +130,23 @@
   background: rgba(255, 255, 255, 0.06);
 }
 
-/* Tactile Buttons (44px touch target) */
-.lp-btn-primary,
-.lp-btn-secondary {
+/* Primary Tactile CTA (44px+ touch target) */
+.lp-btn-primary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   min-height: 44px;
-  padding: 0 20px;
+  padding: 0 22px;
   border-radius: 999px;
   font-size: 14px;
   font-weight: 600;
   text-decoration: none;
   cursor: pointer;
-  border: 1px solid transparent;
-  transition: transform 90ms cubic-bezier(0.16, 1, 0.3, 1), opacity 90ms ease, border-color 120ms ease;
-}
-
-.lp-btn-primary {
+  border: 0;
   background: #f3f5f8;
   color: #07090d;
+  transition: transform 90ms cubic-bezier(0.16, 1, 0.3, 1), opacity 90ms ease;
 }
 
 .lp-btn-primary:hover {
@@ -118,47 +154,28 @@
   transform: translateY(-1px);
 }
 
-.lp-btn-secondary {
-  background: rgba(255, 255, 255, 0.05);
-  border-color: rgba(255, 255, 255, 0.14);
-  color: #f3f5f8;
-}
-
-.lp-btn-secondary:hover {
-  border-color: rgba(255, 255, 255, 0.34);
-  transform: translateY(-1px);
-}
-
-.lp-btn-primary:active,
-.lp-btn-secondary:active {
+.lp-btn-primary:active {
   transform: scale(0.97);
 }
 
 .lp-btn-lg {
-  min-height: 48px;
-  padding: 0 26px;
+  min-height: 50px;
+  padding: 0 28px;
   font-size: 15px;
 }
 
-/* Main Container */
+/* Full-Width Smart Main Container */
 .lp-main {
   position: relative;
   z-index: 1;
-  max-width: 1120px;
+  width: 100%;
+  max-width: 1560px;
   margin: 0 auto;
-  padding: 64px 20px 80px;
+  padding: clamp(44px, 6vw, 84px) clamp(16px, 3vw, 48px) 84px;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 92px;
-}
-
-/* Hero */
-.lp-hero {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  animation: lpFadeUp 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  gap: clamp(64px, 8vw, 108px);
 }
 
 @keyframes lpFadeUp {
@@ -172,6 +189,22 @@
   }
 }
 
+/* Split Full-Width Hero (Zero Empty Left/Right Corners) */
+.lp-hero-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.1fr);
+  gap: clamp(28px, 4vw, 60px);
+  align-items: center;
+  animation: lpFadeUp 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.lp-hero-left {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+}
+
 .lp-live-pill {
   display: inline-flex;
   align-items: center;
@@ -181,10 +214,9 @@
   font-size: 12.5px;
   font-weight: 600;
   color: #cbd5e1;
-  background: rgba(17, 20, 26, 0.8);
+  background: rgba(15, 18, 24, 0.85);
   border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  margin-bottom: 24px;
+  margin-bottom: 22px;
 }
 
 .lp-live-dot {
@@ -197,7 +229,7 @@
 
 .lp-h1 {
   margin: 0;
-  font-size: clamp(42px, 6.4vw, 76px);
+  font-size: clamp(40px, 5vw, 72px);
   font-weight: 700;
   line-height: 1.04;
   letter-spacing: -0.04em;
@@ -209,9 +241,9 @@
 }
 
 .lp-lead {
-  margin: 22px 0 32px;
-  max-width: 58ch;
-  font-size: clamp(16px, 1.8vw, 18.5px);
+  margin: 20px 0 30px;
+  max-width: 52ch;
+  font-size: clamp(15.5px, 1.4vw, 18px);
   line-height: 1.55;
   color: #96a1b3;
 }
@@ -219,50 +251,35 @@
 .lp-hero-cta {
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: 12px;
-  flex-wrap: wrap;
 }
 
-.lp-platforms-strip {
-  margin-top: 32px;
+.lp-platforms-row {
+  margin-top: 28px;
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 10px;
+  gap: 18px;
   flex-wrap: wrap;
-}
-
-.lp-plat-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 7px 13px;
-  border-radius: 999px;
+  color: #7d899c;
   font-size: 13px;
   font-weight: 500;
-  color: #cbd5e1;
-  background: #0f1218;
-  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-/* Interactive Product Preview Window (Concentric 24px -> 14px) */
+.lp-platforms-row > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Interactive Product Preview Shell */
 .lp-preview-shell {
-  margin-top: 48px;
   width: 100%;
   border-radius: 24px;
   background: #0f1218;
   border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 28px 70px rgba(0, 0, 0, 0.55);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 28px 70px rgba(0, 0, 0, 0.5);
   overflow: hidden;
   text-align: left;
-  position: relative;
-}
-
-.lp-preview-shell::before,
-.lp-bento-card::before,
-.lp-cta-banner::before {
-  display: none;
 }
 
 .lp-preview-bar {
@@ -290,15 +307,14 @@
 
 .lp-preview-tabs {
   display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
+  gap: 4px;
 }
 
 .lp-preview-tab {
   min-height: 36px;
   padding: 0 14px;
   border-radius: 999px;
-  border: 1px solid transparent;
+  border: 0;
   background: transparent;
   color: #96a1b3;
   font-size: 13px;
@@ -329,36 +345,28 @@
 
 .lp-preview-body {
   padding: 26px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
-  gap: 24px;
-  align-items: center;
-  animation: lpFadeUp 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  animation: lpFadeUp 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-.lp-preview-copy h2 {
-  margin: 0 0 10px;
-  font-size: 24px;
+.lp-preview-title {
+  margin: 0;
+  font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.025em;
   color: #f3f5f8;
 }
 
-.lp-preview-copy p {
-  margin: 0;
-  font-size: 14.5px;
-  line-height: 1.55;
-  color: #96a1b3;
-}
-
 .lp-preview-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 12px;
 }
 
 .lp-metric-tile {
-  padding: 14px 16px;
+  padding: 16px 18px;
   border-radius: 14px;
   background: #151922;
   border: 1px solid rgba(255, 255, 255, 0.07);
@@ -368,12 +376,12 @@
 }
 
 .lp-metric-label {
-  font-size: 12.5px;
+  font-size: 13px;
   color: #96a1b3;
 }
 
 .lp-metric-value {
-  font-size: 14.5px;
+  font-size: 15px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
@@ -386,16 +394,16 @@
   color: #38bdf8;
 }
 
-/* Sections & Bento Grid */
+/* Sections & Full-Width Bento Grid */
 .lp-section {
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  gap: 24px;
 }
 
 .lp-section-head h2 {
   margin: 0;
-  font-size: clamp(28px, 3.6vw, 40px);
+  font-size: clamp(28px, 3.2vw, 40px);
   font-weight: 700;
   letter-spacing: -0.03em;
   color: #f3f5f8;
@@ -404,13 +412,11 @@
 .lp-bento {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  gap: 18px;
 }
 
 .lp-bento-card {
-  position: relative;
-  overflow: hidden;
-  padding: 26px;
+  padding: 28px;
   border-radius: 22px;
   background: #0f1218;
   border: 1px solid rgba(255, 255, 255, 0.08);
@@ -436,8 +442,9 @@
   font-weight: 600;
   padding: 4px 10px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
+  background: #151922;
   color: #cbd5e1;
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .lp-bento-card h3 {
@@ -459,11 +466,11 @@
 .lp-steps {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  gap: 18px;
 }
 
 .lp-step-card {
-  padding: 24px;
+  padding: 26px;
   border-radius: 20px;
   background: #0f1218;
   border: 1px solid rgba(255, 255, 255, 0.08);
@@ -488,16 +495,14 @@
 
 .lp-step-card p {
   margin: 0;
-  font-size: 14px;
+  font-size: 14.5px;
   line-height: 1.55;
   color: #96a1b3;
 }
 
 /* Final CTA Banner */
 .lp-cta-banner {
-  position: relative;
-  overflow: hidden;
-  padding: 48px 28px;
+  padding: 52px 28px;
   border-radius: 24px;
   background: #0f1218;
   border: 1px solid rgba(255, 255, 255, 0.12);
@@ -511,21 +516,22 @@
 
 .lp-cta-banner h2 {
   margin: 0;
-  font-size: clamp(26px, 3.6vw, 38px);
+  font-size: clamp(26px, 3.4vw, 38px);
   font-weight: 700;
   letter-spacing: -0.03em;
 }
 
-/* Footer */
+/* Full-Width Footer */
 .lp-footer {
   position: relative;
   z-index: 1;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
-  padding: 28px 20px 44px;
+  padding: 28px clamp(16px, 3vw, 48px) 44px;
 }
 
 .lp-footer-inner {
-  max-width: 1120px;
+  width: 100%;
+  max-width: 1560px;
   margin: 0 auto;
   display: flex;
   align-items: center;
@@ -560,12 +566,17 @@
   color: #f3f5f8;
 }
 
+@media (max-width: 1040px) {
+  .lp-hero-split {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 860px) {
   .lp-nav-links {
     display: none;
   }
 
-  .lp-preview-body,
   .lp-bento,
   .lp-steps {
     grid-template-columns: 1fr;

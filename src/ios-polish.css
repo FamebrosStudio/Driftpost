@@ -7,23 +7,23 @@
 
 :root,
 [data-theme="dark"] {
-  /* Mineral Obsidian Neutrals (no pure #000000 glare) */
-  --mg-bg: #090b0f;
-  --mg-surface: #11141a;
-  --mg-surface-2: #171b23;
-  --mg-input: #0d1016;
-  --mg-glass: rgba(17, 20, 26, 0.72);
+  /* Exact Landing Page Palette Locked System-Wide */
+  --mg-bg: #07090d;
+  --mg-surface: #0f1218;
+  --mg-surface-2: #151922;
+  --mg-input: #0b0e14;
+  --mg-glass: rgba(15, 18, 24, 0.78);
   --mg-glass-border: rgba(255, 255, 255, 0.12);
   --mg-specular: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   --mg-border: rgba(255, 255, 255, 0.08);
   --mg-border-strong: rgba(255, 255, 255, 0.16);
   --mg-ink: #f3f5f8;
   --mg-muted: #96a1b3;
-  --mg-faint: #647084;
+  --mg-faint: #7d899c;
 
-  /* Crisp Optical Primary & Functional Accents (zero purple) */
+  /* Crisp Optical Primary & Functional Accents (exact landing palette) */
   --mg-primary-bg: #f3f5f8;
-  --mg-primary-ink: #090b0f;
+  --mg-primary-ink: #07090d;
   --mg-accent: #38bdf8;
   --mg-accent-soft: rgba(56, 189, 248, 0.14);
   --mg-ok: #22c55e;
@@ -1049,4 +1049,33 @@ body::before {
 #root {
   position: relative;
   z-index: 1;
+}
+
+
+/* Lock exact landing palette & full-width smart framing across EVERY page */
+#root .ws,
+#root .connect,
+#root .hist,
+#root .auth-wrap,
+#root .recovery-page {
+  background-color: var(--mg-bg) !important;
+  color: var(--mg-ink) !important;
+}
+
+#root .auth-card,
+#root .recovery-postcard {
+  background: var(--mg-surface) !important;
+  border: 1px solid var(--mg-border-strong) !important;
+  border-radius: var(--radius-outer) !important;
+}
+
+#root .ws-main,
+#root .auto-page,
+#root .hist-in,
+#root .team-video-main {
+  width: 100% !important;
+  max-width: 1560px !important;
+  margin-inline: auto !important;
+  padding-inline: clamp(16px, 3vw, 48px) !important;
+  box-sizing: border-box !important;
 }
