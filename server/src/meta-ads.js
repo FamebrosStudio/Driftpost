@@ -15,6 +15,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { buildChatBody, providerNotConfiguredMessage, resolveProvider } from './ai-provider.js';
 import { transcribeVideo } from './video-analysis.js';
+import { requireSelectedMetaAdAccount } from './meta-ad-account-selection.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -1472,98 +1473,40 @@ export async function publishWithFundingCascade({
     };
   }
 
-  // Discover all Profile + Business Portfolio Ad Accounts live
+  // Respect the account the user explicitly chose. A funding error must never
+  // silently publish the campaign through a different personal/business account.
   const { adAccounts } = await fetchMetaAdAssets(userToken);
-  const activeAccounts = adAccounts.filter((a) => a.account_status === 1);
-
-  const profileAccounts = activeAccounts.filter((a) => a.scope === 'profile');
-  const portfolioAccounts = activeAccounts.filter((a) => a.scope === 'portfolio');
-
-  const selectedId = String(row.ad_account_id || '').startsWith('act_')
-    ? String(row.ad_account_id)
-    : row.ad_account_id
-      ? `act_${row.ad_account_id}`
-      : '';
-
-  // Build strict cascade order:
-  // 1. Funded Profile accounts (selected first if it's a funded Profile account)
-  // 2. Funded Portfolio accounts (selected first if it's a funded Portfolio account)
-  // 3. Remaining active Profile accounts -> Remaining active Portfolio accounts
-  const sortWithSelectedFirst = (list) => [
-    ...list.filter((a) => a.id === selectedId),
-    ...list.filter((a) => a.id !== selectedId),
-  ];
-
-  const orderedCandidates = [
-    ...sortWithSelectedFirst(profileAccounts.filter((a) => a.has_funding)),
-    ...sortWithSelectedFirst(portfolioAccounts.filter((a) => a.has_funding)),
-    ...sortWithSelectedFirst(profileAccounts.filter((a) => !a.has_funding)),
-    ...sortWithSelectedFirst(portfolioAccounts.filter((a) => !a.has_funding)),
-  ];
-
-  // If discovery returned nothing, still try the row's stored ad_account_id
-  if (!orderedCandidates.length && selectedId) {
-    orderedCandidates.push({
-      id: selectedId,
-      name: row.ad_account_name || selectedId,
-      currency: row.currency || 'INR',
-      scope: 'profile',
-      business_name: '',
-      has_funding: false,
+  const selected = requireSelectedMetaAdAccount(adAccounts, row.ad_account_id);
+  const attemptRow = {
+    ...row,
+    ad_account_id: selected.id,
+    ad_account_name: selected.name || row.ad_account_name,
+    currency: selected.currency || row.currency || 'INR',
+  };
+  try {
+    const published = await publishEngagementAdToMeta({
+      row: attemptRow,
+      userToken,
+      mediaBuffer,
+      thumbnailBuffer,
     });
-  }
-
-  if (!orderedCandidates.length) {
-    throw new Error('No active Meta Ad Accounts found under your Profile or Business Portfolios.');
-  }
-
-  const fundingFailures = [];
-
-  for (const candidate of orderedCandidates) {
-    const attemptRow = {
-      ...row,
-      ad_account_id: candidate.id,
-      ad_account_name: candidate.name || row.ad_account_name,
-      currency: candidate.currency || row.currency || 'INR',
+    return {
+      ...published,
+      ad_account_id: selected.id,
+      ad_account_name: selected.business_name
+        ? `${selected.name} (${selected.business_name})`
+        : selected.name,
+      currency: selected.currency || row.currency || 'INR',
+      funding_scope: selected.scope,
     };
-
-    try {
-      const published = await publishEngagementAdToMeta({
-        row: attemptRow,
-        userToken,
-        mediaBuffer,
-        thumbnailBuffer,
-      });
-      return {
-        ...published,
-        ad_account_id: candidate.id,
-        ad_account_name: candidate.business_name
-          ? `${candidate.name} (${candidate.business_name})`
-          : candidate.name,
-        currency: candidate.currency || row.currency || 'INR',
-        funding_scope: candidate.scope,
-      };
-    } catch (err) {
-      if (isMetaFundingError(err)) {
-        fundingFailures.push({
-          id: candidate.id,
-          name: candidate.name,
-          scope: candidate.scope,
-          reason: err.message,
-        });
-        // Automatically shift to the next Profile / Business Portfolio account
-        continue;
-      }
-      // Non-funding error (e.g. creative/targeting) — surface immediately
-      throw err;
+  } catch (err) {
+    if (isMetaFundingError(err)) {
+      throw new Error(
+        `Meta could not fund the selected account "${selected.name}". Add or update its payment method in Ads Manager, or choose another account yourself. Driftpost did not switch accounts.`
+      );
     }
+    throw err;
   }
-
-  const profileChecked = fundingFailures.filter((f) => f.scope === 'profile').length;
-  const portfolioChecked = fundingFailures.filter((f) => f.scope === 'portfolio').length;
-  throw new Error(
-    `No funded Meta Ad Account found across your Profile (${profileChecked} checked) or Business Portfolios (${portfolioChecked} checked). Add funds or a payment method to your Profile or Business Portfolio Ad Account and retry.`
-  );
 }
 
 export async function pauseMetaAdCampaign({ metaCampaignId, userToken }) {

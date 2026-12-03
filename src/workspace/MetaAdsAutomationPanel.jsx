@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, apiRequestUrl } from '../lib.js';
+import MetaAdsLocationMap from './MetaAdsLocationMap.jsx';
 import './meta-ads.css';
 
 function toLocalDateTimeInput(date) {
@@ -64,7 +65,11 @@ function destLabel(dest, obj) {
 
 export default function MetaAdsAutomationPanel({ session }) {
   const token = session?.access_token || '';
+  const accountSelectionKey = `driftpost-meta-ads-account:${session?.user?.id || 'default'}`;
   const fileInputRef = useRef(null);
+  const accountSelectionTouchedRef = useRef(false);
+  const preparingRef = useRef(false);
+  const publishingRef = useRef(false);
 
   const [loading, setLoading] = useState(true);
   const [connected, setConnected] = useState(false);
@@ -82,11 +87,14 @@ export default function MetaAdsAutomationPanel({ session }) {
   const [existingAdsets, setExistingAdsets] = useState([]);
   const [loadingAdsets, setLoadingAdsets] = useState(false);
   const [selectedAdsetId, setSelectedAdsetId] = useState('');
-  const [adAccountId, setAdAccountId] = useState('');
+  const [adAccountId, setAdAccountId] = useState(() => {
+    try { return localStorage.getItem(accountSelectionKey) || ''; } catch { return ''; }
+  });
   const [pageId, setPageId] = useState('');
   const [conversationPlatform, setConversationPlatform] = useState('whatsapp');
   const [whatsappNumber, setWhatsappNumber] = useState('');
-  const [location, setLocation] = useState('');
+  const [locations, setLocations] = useState([]);
+  const [selectedLocationId, setSelectedLocationId] = useState('');
   const [dailyBudget, setDailyBudget] = useState('500');
   const [{ start: startTime, end: endTime }, setSchedule] = useState(defaultSchedule);
   const [adNote, setAdNote] = useState('');
@@ -167,7 +175,13 @@ export default function MetaAdsAutomationPanel({ session }) {
       if (data.asset_error && !preserveError) setError(data.asset_error);
 
       setAdAccountId((prev) => {
-        if (prev && accs.some((a) => a.id === prev)) return prev;
+        let stored = '';
+        try { stored = localStorage.getItem(accountSelectionKey) || ''; } catch {}
+        const preferred = prev || stored;
+        if (preferred && accs.some((a) => a.id === preferred)) return preferred;
+        // Do not silently jump to another account after a deliberate selection
+        // becomes unavailable; let the user choose from the refreshed list.
+        if (accountSelectionTouchedRef.current) return '';
         const fundedProfile = accs.find((a) => a.has_funding && a.scope === 'profile');
         const fundedPortfolio = accs.find((a) => a.has_funding && a.scope === 'portfolio');
         const activeAcc = fundedProfile || fundedPortfolio || accs.find((a) => a.account_status === 1) || accs[0];
@@ -187,11 +201,25 @@ export default function MetaAdsAutomationPanel({ session }) {
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [token, hydrateReview]);
+  }, [token, hydrateReview, accountSelectionKey]);
 
   useEffect(() => {
     void loadStatus();
   }, [loadStatus]);
+
+  useEffect(() => {
+    if (!adAccountId || !adAccounts.some((account) => account.id === adAccountId)) return;
+    try { localStorage.setItem(accountSelectionKey, adAccountId); } catch {}
+  }, [accountSelectionKey, adAccountId, adAccounts]);
+
+  const selectAdAccount = (nextId) => {
+    accountSelectionTouchedRef.current = true;
+    setAdAccountId(nextId);
+    try {
+      if (nextId) localStorage.setItem(accountSelectionKey, nextId);
+      else localStorage.removeItem(accountSelectionKey);
+    } catch {}
+  };
 
   useEffect(() => {
     if (createMode !== 'existing_adset' || !adAccountId || !token) return undefined;
@@ -268,7 +296,7 @@ export default function MetaAdsAutomationPanel({ session }) {
 
   const handlePrepare = async (e) => {
     e.preventDefault();
-    if (preparing) return;
+    if (preparingRef.current) return;
     setError('');
     setNotice('');
 
@@ -280,6 +308,7 @@ export default function MetaAdsAutomationPanel({ session }) {
 
     // Fast path: Add new Ad directly inside an existing Meta AdSet (inherits everything!)
     if (targetParentAdset) {
+      preparingRef.current = true;
       setPreparing(true);
       setPrepareStage('Analyzing new creative for existing AdSet…');
       try {
@@ -304,6 +333,7 @@ export default function MetaAdsAutomationPanel({ session }) {
       } catch (err) {
         setError(err.message || 'Could not prepare new Ad for AdSet.');
       } finally {
+        preparingRef.current = false;
         setPreparing(false);
         setPrepareStage('');
       }
@@ -318,6 +348,7 @@ export default function MetaAdsAutomationPanel({ session }) {
       const resolvedPage = pages.find((p) => p.id === resolvedPageId) || selectedPage;
       if (!resolvedPageId) return setError('Select a Facebook Page for this AdSet.');
 
+      preparingRef.current = true;
       setPreparing(true);
       setPrepareStage('Analyzing new media for your selected Meta AdSet…');
       try {
@@ -354,6 +385,7 @@ export default function MetaAdsAutomationPanel({ session }) {
       } catch (err) {
         setError(err.message || 'Could not prepare new Ad in selected AdSet.');
       } finally {
+        preparingRef.current = false;
         setPreparing(false);
         setPrepareStage('');
       }
@@ -365,7 +397,8 @@ export default function MetaAdsAutomationPanel({ session }) {
     if (objective !== 'OUTCOME_AWARENESS' && conversationPlatform === 'instagram' && !selectedPage?.instagram_actor_id) {
       return setError('Selected Page has no linked Instagram account. Choose a Page with Instagram linked or pick WhatsApp.');
     }
-    if (!location.trim()) return setError('Enter a target location (city, state, or country).');
+    if (!locations.length) return setError('Add at least one audience location on the map.');
+    if (locations.length > 20) return setError('Select no more than 20 audience locations.');
     const numericBudget = Number(dailyBudget);
     if (!numericBudget || numericBudget <= 0) return setError('Enter a valid daily budget.');
     if (selectedAdAccount?.min_daily_budget && numericBudget < selectedAdAccount.min_daily_budget) {
@@ -382,6 +415,7 @@ export default function MetaAdsAutomationPanel({ session }) {
       return setError('End time must be at least 1 hour after start time.');
     }
 
+    preparingRef.current = true;
     setPreparing(true);
     setPrepareStage('Analyzing media & searching Meta Ad Library…');
     try {
@@ -400,7 +434,14 @@ export default function MetaAdsAutomationPanel({ session }) {
       form.append('page_name', selectedPage?.name || '');
       form.append('instagram_actor_id', selectedPage?.instagram_actor_id || '');
       form.append('whatsapp_number', whatsappNumber.trim());
-      form.append('location', location.trim());
+      form.append('locations', JSON.stringify(locations.map(({ label, lat, lng, radius_km, country_code }) => ({
+        label: String(label || '').slice(0, 180),
+        lat: Number(lat),
+        lng: Number(lng),
+        radius_km: Number(radius_km),
+        country_code: String(country_code || '').toUpperCase(),
+      }))));
+      form.append('location', locations.map((item) => item.label).join('; ').slice(0, 1600));
       form.append('budget_amount', String(dailyBudget));
       form.append('start_time', new Date(startTime).toISOString());
       form.append('end_time', new Date(endTime).toISOString());
@@ -422,13 +463,15 @@ export default function MetaAdsAutomationPanel({ session }) {
     } catch (err) {
       setError(err.message || 'Could not prepare ad.');
     } finally {
+      preparingRef.current = false;
       setPreparing(false);
       setPrepareStage('');
     }
   };
 
   const handleApproveAndPublish = async () => {
-    if (!reviewCampaign || publishingId) return;
+    if (!reviewCampaign || publishingRef.current) return;
+    publishingRef.current = true;
     setPublishingId(reviewCampaign.id);
     setError('');
     setNotice('');
@@ -465,6 +508,7 @@ export default function MetaAdsAutomationPanel({ session }) {
       setError(err.message || 'Meta rejected the ad launch. Fix the issue and retry.');
       void loadStatus({ silent: true, preserveError: true });
     } finally {
+      publishingRef.current = false;
       setPublishingId('');
     }
   };
@@ -598,7 +642,7 @@ export default function MetaAdsAutomationPanel({ session }) {
 
               {adAccounts.length > 0 && !reviewCampaign.parent_campaign_row_id && !reviewCampaign.media_analysis?.use_existing_adset ? (
                 <div className="ma-field">
-                  <label>Publish To Ad Account (Auto-checks Profile funds first, then Business Portfolios)</label>
+                  <label>Publish to selected Ad Account · Driftpost will not switch accounts automatically</label>
                   <select value={editAdAccountId} onChange={(e) => setEditAdAccountId(e.target.value)}>
                     {adAccounts.map((acc) => (
                       <option key={acc.id} value={acc.id}>
@@ -618,11 +662,20 @@ export default function MetaAdsAutomationPanel({ session }) {
                   </div>
                   <div className="ma-audience-row">
                     <div className="ma-field">
-                      <label>Location</label>
+                      <label>Audience locations · {reviewCampaign.location_resolved?.locations?.length || 1}</label>
                       <div className="ma-readonly-chip">
                         <MapPin size={13} />
                         <span>{reviewCampaign.location_resolved?.display_name || reviewCampaign.location_query}</span>
                       </div>
+                      {Array.isArray(reviewCampaign.location_resolved?.locations) ? (
+                        <div className="ma-review-locations">
+                          {reviewCampaign.location_resolved.locations.map((item, index) => (
+                            <span key={`${item.lat}-${item.lng}`}>
+                              <b>{index + 1}</b>{item.label} · {item.radius_km} km radius
+                            </span>
+                          ))}
+                        </div>
+                      ) : null}
                     </div>
                     <div className="ma-field">
                       <label>Age</label>
@@ -863,7 +916,7 @@ export default function MetaAdsAutomationPanel({ session }) {
                 <p className="ma-section-sub">
                   {targetParentAdset || createMode === 'existing_adset'
                     ? 'Select 1 existing Meta AdSet and only change the media — budget, audience & schedule stay untouched.'
-                    : 'Choose goal, add media or existing video link, set location, budget & dates. AI handles targeting, Ad Library copy, and setup.'}
+                    : 'Choose a goal, add media, and place one or more radius pins on the map. AI handles copy and the remaining setup.'}
                 </p>
               </div>
               {targetParentAdset ? (
@@ -924,7 +977,7 @@ export default function MetaAdsAutomationPanel({ session }) {
               <div className="ma-grid-2">
                 <div className="ma-field">
                   <label>Ad Account</label>
-                  <select value={adAccountId} onChange={(e) => setAdAccountId(e.target.value)} required>
+                  <select value={adAccountId} onChange={(e) => selectAdAccount(e.target.value)} required>
                     {adAccounts.length === 0 ? <option value="">No Ad Accounts found</option> : null}
                     {adAccounts.map((acc) => (
                       <option key={acc.id} value={acc.id}>
@@ -1144,18 +1197,18 @@ export default function MetaAdsAutomationPanel({ session }) {
 
             {!targetParentAdset && createMode === 'new' ? (
               <>
-                {/* Location + Daily Budget */}
+                {/* Multi-location map + per-pin radius */}
+                <div className="ma-field">
+                  <MetaAdsLocationMap
+                    locations={locations}
+                    onChange={setLocations}
+                    selectedId={selectedLocationId}
+                    onSelect={setSelectedLocationId}
+                  />
+                </div>
+
+                {/* Daily budget */}
                 <div className="ma-grid-2">
-                  <div className="ma-field">
-                    <label>Target Location</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Mumbai, India"
-                      value={location}
-                      onChange={(e) => setLocation(e.target.value)}
-                      required
-                    />
-                  </div>
                   <div className="ma-field">
                     <label>
                       Daily Budget ({selectedAdAccount?.currency || 'INR'}
