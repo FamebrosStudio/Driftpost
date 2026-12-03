@@ -159,11 +159,17 @@ function ToggleSwitch({ checked, onChange, label, description }) {
 export default function AutomationsPage({ session, onNavigate, onSignOut }) {
   const [platform, setPlatform] = useState(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get('connected') === 'meta-ads' || params.has('meta_ads_error')) return 'meta-ads';
+    if (params.get('connected') === 'meta-ads' || params.has('meta_ads_error') || params.get('tab') === 'meta-ads') return 'meta-ads';
     return params.get('connected') === 'google-business' || params.has('google_business_error')
       ? 'google-business'
       : 'instagram';
   });
+
+  useEffect(() => {
+    const openMetaAds = () => setPlatform('meta-ads');
+    window.addEventListener('driftpost:open-meta-ads', openMetaAds);
+    return () => window.removeEventListener('driftpost:open-meta-ads', openMetaAds);
+  }, []);
   const platformName =
     platform === 'facebook'
       ? 'Facebook'

@@ -38,7 +38,7 @@ const navigateTool = {
     parameters: {
       type: 'object',
       properties: {
-        page: { type: 'string', enum: ['home', 'create', 'calendar', 'analytics', 'automations', 'history', 'accounts', 'settings', 'team-video', 'feed-it'] },
+        page: { type: 'string', enum: ['home', 'create', 'calendar', 'analytics', 'automations', 'meta-ads', 'history', 'accounts', 'settings', 'team-video', 'feed-it'] },
       },
       required: ['page'],
       additionalProperties: false,
@@ -56,6 +56,12 @@ function normalizeHistory(history) {
     .slice(-10)
     .filter((item) => ['user', 'assistant'].includes(item?.role) && typeof item.content === 'string')
     .map((item) => ({ role: item.role, content: item.content.slice(0, 3000) }));
+}
+
+function detectExplicitMetaAdsNavigation(message) {
+  const normalized = String(message || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  return /\b(meta ads?|facebook ads?|ads manager|ad campaign manager)\b/.test(normalized)
+    && /\b(go|open|show|take me|navigate|switch|on|to|into|visit)\b/.test(normalized);
 }
 
 function summarizeAction(name, args) {
@@ -197,6 +203,12 @@ export async function runAssistantTurn({
 }) {
   const userMessage = String(message || '').trim().slice(0, 3000);
   if (!userMessage) throw new Error('Type a request for the assistant.');
+  if (detectExplicitMetaAdsNavigation(userMessage)) {
+    onEvent({ type: 'tool_start', tool: 'driftpost_open_workspace_page' });
+    onEvent({ type: 'navigate', page: 'meta-ads' });
+    onEvent({ type: 'tool_result', tool: 'driftpost_open_workspace_page', summary: 'Opened Meta Ads management' });
+    return { type: 'final', message: 'Opened Meta Ads management in Automations.' };
+  }
   const provider = resolveProvider();
   if (!provider.hasKey) throw new Error(`AI is not configured yet (${provider.apiKeyEnv} missing).`);
 
@@ -274,7 +286,7 @@ export async function runAssistantTurn({
       onEvent({ type: 'tool_start', tool: name });
 
       if (name === 'driftpost_open_workspace_page') {
-        const pages = new Set(['home', 'create', 'calendar', 'analytics', 'automations', 'history', 'accounts', 'settings', 'team-video', 'feed-it']);
+        const pages = new Set(['home', 'create', 'calendar', 'analytics', 'automations', 'meta-ads', 'history', 'accounts', 'settings', 'team-video', 'feed-it']);
         if (!pages.has(String(args.page || ''))) {
           messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify({ error: 'That workspace page is not available.' }) });
           continue;
