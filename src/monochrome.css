@@ -1,6 +1,6 @@
 /* ==========================================================================
-   DRIFTPOST — SHADCN ULTRA-MINIMAL PURE MONOCHROME SYSTEM
-   100% Achromatic. Zero hue. Zero glow. Every smallest to biggest element.
+   DRIFTPOST — MONOCHROME FOUNDATION WITH RESTRAINED COLOR ACCENTS
+   Neutral surfaces lead; brand color is reserved for interactive emphasis.
    ========================================================================== */
 
 :root,
@@ -18,7 +18,7 @@ body,
 #root .team-video-page,
 #root .approval-page,
 #root .cg {
-  /* Core Shadcn Monochrome Tokens */
+  /* Neutral foundation + restrained indigo/cyan accents */
   --mono-bg: #000000;
   --mono-surface: #09090b;
   --mono-surface-2: #111113;
@@ -28,16 +28,19 @@ body,
   --mono-ink: #fafafa;
   --mono-ink-2: #a1a1aa;
   --mono-ink-3: #71717a;
-  --mono-primary-bg: #fafafa;
-  --mono-primary-ink: #09090b;
-  --mono-ring: rgba(255, 255, 255, 0.45);
+  --mono-primary-bg: #5b72f2;
+  --mono-primary-ink: #ffffff;
+  --mono-accent-soft: rgba(91, 114, 242, 0.14);
+  --mono-accent-border: rgba(112, 134, 255, 0.42);
+  --mono-accent-cool: #40cdbb;
+  --mono-ring: rgba(112, 134, 255, 0.78);
   --mono-radius-sm: 6px;
   --mono-radius-md: 8px;
   --mono-radius-lg: 12px;
   --mono-radius-xl: 14px;
   --mono-ease: cubic-bezier(0.16, 1, 0.3, 1);
 
-  /* Override ALL legacy design tokens to 100% monochrome */
+  /* Route legacy surfaces through the neutral base and brand accents */
   --bg: var(--mono-bg) !important;
   --panel: var(--mono-surface) !important;
   --panel2: var(--mono-surface-2) !important;
@@ -52,10 +55,10 @@ body,
   --go-ink: var(--mono-primary-ink) !important;
   --acc: var(--mono-primary-bg) !important;
   --acc-ink: var(--mono-primary-ink) !important;
-  --acc-soft: rgba(255, 255, 255, 0.08) !important;
-  --danger: #e4e4e7 !important;
-  --ok: #fafafa !important;
-  --warn: #d4d4d8 !important;
+  --acc-soft: var(--mono-accent-soft) !important;
+  --danger: #f07178 !important;
+  --ok: #40c99a !important;
+  --warn: #f1b85b !important;
 
   /* Override Frosted Mineral Glass & DP tokens */
   --mg-bg: var(--mono-bg) !important;
@@ -68,9 +71,9 @@ body,
   --mg-faint: var(--mono-ink-3) !important;
   --mg-primary-bg: var(--mono-primary-bg) !important;
   --mg-primary-ink: var(--mono-primary-ink) !important;
-  --mg-accent: var(--mono-ink) !important;
-  --mg-ok: var(--mono-ink) !important;
-  --mg-danger: var(--mono-ink) !important;
+  --mg-accent: var(--mono-primary-bg) !important;
+  --mg-ok: #40c99a !important;
+  --mg-danger: #f07178 !important;
 
   --dp-bg: var(--mono-bg) !important;
   --dp-surface: var(--mono-surface) !important;
@@ -79,7 +82,7 @@ body,
   --dp-ink: var(--mono-ink) !important;
   --dp-muted: var(--mono-ink-2) !important;
   --dp-faint: var(--mono-ink-3) !important;
-  --dp-accent: var(--mono-ink) !important;
+  --dp-accent: var(--mono-primary-bg) !important;
 }
 
 html[data-theme="light"],
@@ -100,11 +103,14 @@ html[data-theme="light"] #root .hist-shell {
   --mono-ink: #09090b;
   --mono-ink-2: #52525b;
   --mono-ink-3: #71717a;
-  --mono-primary-bg: #09090b;
-  --mono-primary-ink: #fafafa;
-  --mono-ring: rgba(9, 9, 11, 0.35);
-  --hover: rgba(9, 9, 11, 0.04) !important;
-  --acc-soft: rgba(9, 9, 11, 0.06) !important;
+  --mono-primary-bg: #4f63df;
+  --mono-primary-ink: #ffffff;
+  --mono-accent-soft: rgba(79, 99, 223, 0.1);
+  --mono-accent-border: rgba(79, 99, 223, 0.3);
+  --mono-accent-cool: #168f83;
+  --mono-ring: rgba(79, 99, 223, 0.58);
+  --hover: rgba(79, 99, 223, 0.06) !important;
+  --acc-soft: var(--mono-accent-soft) !important;
 }
 
 /* Base Canvas & Typography */
@@ -124,8 +130,8 @@ html[data-theme="light"] body {
 }
 
 ::selection {
-  background: var(--mono-ink);
-  color: var(--mono-bg);
+  background: var(--mono-primary-bg);
+  color: var(--mono-primary-ink);
 }
 
 /* Crisp Minimal Scrollbars */
@@ -171,7 +177,7 @@ html[data-theme="light"] body {
   border-radius: var(--mono-radius-lg) !important;
 }
 
-/* Global Focus Ring — Pure Monochrome */
+   /* Global Focus Ring — restrained brand accent */
 :focus-visible {
   outline: 1.5px solid var(--mono-ring) !important;
   outline-offset: 2px !important;
@@ -201,10 +207,10 @@ html[data-theme="light"] body {
 #root input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):focus,
 #root select:focus,
 #root textarea:focus {
-  border-color: var(--mono-ink) !important;
+  border-color: var(--mono-primary-bg) !important;
   background: var(--mono-surface) !important;
   outline: none !important;
-  box-shadow: 0 0 0 1px var(--mono-ink) !important;
+  box-shadow: 0 0 0 1px var(--mono-primary-bg) !important;
 }
 
 #root input::placeholder,
@@ -214,7 +220,7 @@ html[data-theme="light"] body {
 
 #root input[type="checkbox"],
 #root input[type="radio"] {
-  accent-color: var(--mono-ink) !important;
+  accent-color: var(--mono-primary-bg) !important;
 }
 
 /* Strip ALL legacy sheen / skew / glow pseudo-elements & shadows from EVERY button */
@@ -421,15 +427,19 @@ html[data-theme="light"] body {
 }
 
 #root .ws-sidebar .ws-nav-item.is-active {
-  background: var(--mono-surface-3) !important;
+  background: var(--mono-accent-soft) !important;
   color: var(--mono-ink) !important;
-  border-color: var(--mono-border) !important;
+  border-color: var(--mono-accent-border) !important;
   font-weight: 600 !important;
 }
 
 #root .ws-sidebar .ws-nav-item svg,
 #root .ws-sidebar .ws-nav-item.is-active svg {
   color: currentColor !important;
+}
+
+#root .ws-sidebar .ws-nav-item.is-active svg {
+  color: var(--mono-primary-bg) !important;
 }
 
 /* Segmented Controls & Tabs (Shadcn Tabs style) */
@@ -467,7 +477,7 @@ html[data-theme="light"] body {
   font-weight: 600 !important;
 }
 
-/* Switches — Pure Monochrome */
+/* Switches — neutral off state, brand-color on state */
 #root .auto-switch,
 #root .s2-switch {
   background: var(--mono-surface-3) !important;
@@ -539,8 +549,8 @@ html body #root .assistant-launcher {
   border: 1px solid var(--mono-border-strong) !important;
   border-radius: 50% !important;
   color: #fafafa !important;
-  background: #18181b !important;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, .48), inset 0 1px 0 rgba(255, 255, 255, .08) !important;
+  background: linear-gradient(145deg, #6f6bfa, #4777ed 58%, #30a6bd) !important;
+  box-shadow: 0 8px 24px rgba(35, 57, 130, .38), inset 0 1px 0 rgba(255, 255, 255, .22) !important;
 }
 
 html body #root .assistant-launcher > svg {
@@ -555,7 +565,7 @@ html body #root .assistant-launcher > svg {
 html body #root .assistant-launcher:hover,
 html body #root .assistant-launcher:active {
   color: #fafafa !important;
-  background: #27272a !important;
+  background: linear-gradient(145deg, #817cff, #588aff 58%, #40b8cf) !important;
   transform: none !important;
 }
 
@@ -582,6 +592,13 @@ html body #root .assistant-message-avatar {
   color: var(--mono-ink) !important;
   background: var(--mono-surface-2) !important;
   box-shadow: none !important;
+}
+
+html body #root .assistant-brand-icon,
+html body #root .assistant-welcome-mark {
+  border-color: var(--mono-accent-border) !important;
+  color: #b9c5ff !important;
+  background: linear-gradient(145deg, rgba(111, 107, 250, .22), rgba(48, 166, 189, .1)) !important;
 }
 
 html body #root .assistant-header-brand strong,
@@ -613,11 +630,14 @@ html body #root .assistant-message--user .assistant-message-body {
 
 html body #root .assistant-trust-note,
 html body #root .assistant-trust-note svg,
-html body #root .assistant-suggestions button,
+html body #root .assistant-suggestions button {
+  color: var(--mono-ink-2) !important;
+}
+
 html body #root .assistant-suggestions button span,
 html body #root .assistant-sources a,
 html body #root .assistant-composer-foot > span svg {
-  color: var(--mono-ink-2) !important;
+  color: var(--mono-primary-bg) !important;
 }
 
 html body #root .assistant-suggestions button:hover,
@@ -652,8 +672,8 @@ html body #root .assistant-approval-card p {
 html body #root .assistant-approve,
 html body #root .assistant-approve:hover:not(:disabled),
 html body #root .assistant-composer-foot button {
-  border-color: var(--mono-border-strong) !important;
-  color: var(--mono-primary-ink) !important;
+  border-color: var(--mono-primary-bg) !important;
+  color: #ffffff !important;
   background: var(--mono-primary-bg) !important;
 }
 
@@ -663,7 +683,7 @@ html body #root .assistant-error {
   background: var(--mono-surface-2) !important;
 }
 
-/* Status Pills, Badges, Banners — 100% Monochrome */
+/* Statuses stay neutral unless color communicates state. */
 #root .auto-status-pill,
 #root .auto-status-pill.is-ready,
 #root .ma-goal-pill,
@@ -688,6 +708,27 @@ html body #root .assistant-error {
   box-shadow: none !important;
 }
 
+#root .auto-status-pill.is-ready,
+#root .ma-status-tag.is-published,
+#root .ma-status-tag.is-ok {
+  color: #55d6a5 !important;
+  border-color: rgba(64, 201, 154, .34) !important;
+  background: rgba(64, 201, 154, .1) !important;
+}
+
+#root .ma-status-tag.is-pending_approval {
+  color: #f1bd68 !important;
+  border-color: rgba(241, 184, 91, .35) !important;
+  background: rgba(241, 184, 91, .1) !important;
+}
+
+#root .ma-status-tag.is-failed,
+#root .auto-banner.is-error {
+  color: #ff858b !important;
+  border-color: rgba(240, 113, 120, .34) !important;
+  background: rgba(240, 113, 120, .1) !important;
+}
+
 #root .auto-banner,
 #root .auto-banner.is-success,
 #root .auto-banner.is-error {
@@ -697,6 +738,15 @@ html body #root .assistant-error {
   border-left: 3px solid var(--mono-ink) !important;
   border-radius: var(--mono-radius-md) !important;
   box-shadow: none !important;
+}
+
+#root .auto-banner.is-success {
+  color: #55d6a5 !important;
+  border-left-color: #40c99a !important;
+}
+
+#root .auto-banner.is-error {
+  border-left-color: #f07178 !important;
 }
 
 #root .ma-history-err {
@@ -735,10 +785,10 @@ html body #root .assistant-error {
 }
 
 #root .ma-dropzone:hover {
-  border-color: var(--mono-ink) !important;
+  border-color: var(--mono-primary-bg) !important;
 }
 
-/* Charts, Progress Bars, Metric Values — Pure Monochrome */
+/* Charts and progress stay quiet with one branded data accent. */
 #root .ws-chart-track i,
 #root .s1-track i,
 #root .lp-metric-value.is-ok,
@@ -749,7 +799,7 @@ html body #root .assistant-error {
 
 #root .ws-chart-track i,
 #root .s1-track i {
-  background: var(--mono-ink) !important;
+  background: linear-gradient(90deg, var(--mono-primary-bg), var(--mono-accent-cool)) !important;
 }
 
 /* Auth Page — Ultra-Minimal Shadcn Monochrome */
