@@ -493,12 +493,13 @@ html[data-theme="light"] body {
   cursor: pointer;
 }
 
-#root .auto-switch-thumb {
+#root .auto-switch .auto-switch-thumb {
   box-sizing: border-box;
   top: 2px;
   left: 2px;
   width: 24px;
   height: 24px;
+  border-radius: 50% !important;
   pointer-events: none;
   transition: transform 180ms cubic-bezier(.2, .8, .2, 1);
 }

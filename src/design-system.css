@@ -189,6 +189,8 @@ input, textarea, select { accent-color: var(--dp-accent); }
 #root .ws-sidebar .ws-nav-label { padding: 0 12px; margin: 0 0 8px; color: var(--dp-faint) !important; font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
 #root .ws-sidebar .ws-nav-label--secondary { margin-top: 26px; }
 #root .ws-sidebar .ws-nav-list { display: flex; flex-direction: column; gap: 18px; }
+#root .ws-sidebar .ws-nav-list { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+#root .ws-sidebar .ws-sidebar-foot { flex: 0 0 auto; }
 #root .ws-sidebar .ws-nav-group { display: grid; gap: 4px; }
 #root .ws-sidebar .ws-nav-group .ws-nav-label { margin: 0 0 4px; }
 #root .ws-sidebar .ws-nav-item {
