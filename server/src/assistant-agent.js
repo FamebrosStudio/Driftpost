@@ -103,6 +103,26 @@ function serializeToolResult(result) {
   });
 }
 
+function summarizeMetaAssets(result) {
+  const accounts = Array.isArray(result?.ad_accounts) ? result.ad_accounts : [];
+  const pages = Array.isArray(result?.pages) ? result.pages : [];
+  const label = (item) => {
+    const name = String(item?.name || 'Unnamed');
+    const id = String(item?.id || 'ID unavailable');
+    return `${name} (${id})`;
+  };
+  const accountSummary = accounts.length
+    ? `${accounts.length} ad account${accounts.length === 1 ? '' : 's'}: ${accounts.slice(0, 5).map(label).join(', ')}`
+    : '0 ad accounts returned';
+  const pageSummary = pages.length
+    ? `${pages.length} Facebook Page${pages.length === 1 ? '' : 's'}: ${pages.slice(0, 5).map(label).join(', ')}`
+    : '0 Facebook Pages returned';
+  const lookupStatus = result?.asset_error
+    ? `Lookup incomplete: ${String(result.asset_error).slice(0, 220)}`
+    : 'lookups completed';
+  return `${accountSummary}; ${pageSummary}; ${lookupStatus}`;
+}
+
 function normalizeHistory(history) {
   return (Array.isArray(history) ? history : [])
     .slice(-10)
@@ -285,6 +305,8 @@ export async function runAssistantTurn({
         'Be a practical, proactive operator: understand the goal, use the fewest reliable tool calls to complete it, then report the concrete outcome.',
         'For independent read-only questions, call the relevant tools together instead of making one tool call and one model round-trip at a time.',
         'Use available tools to inspect or perform supported tasks; never claim a task succeeded unless its tool result confirms success.',
+        'Treat tool results as the sole authority for workspace facts. Never invent account IDs, Page names, connected status, or lookup outcomes. An empty list means “none returned”; if the result has asset_error or another lookup error, say the lookup is incomplete and do not claim an asset is absent.',
+        'When reporting Meta assets, use the exact names and IDs in driftpost_get_meta_ad_assets. Do not conclude that a Page is missing just because its name does not exactly match the brand name; list returned Pages and ask the user to choose only if multiple plausible Pages exist.',
         'For multi-step requests, gather missing workspace facts with read tools first, then perform supported actions. Don’t ask the user to repeat information already present in this turn or recent conversation.',
         'Ask one concise clarification only when an essential choice is genuinely ambiguous or missing. Otherwise make a reasonable, low-risk choice and state it.',
         'If a request is unsupported, blocked by permissions, or missing required media, say exactly what is unavailable and offer the closest workable next step. Do not make generic promises or end with “let me know” by default.',
@@ -369,6 +391,8 @@ export async function runAssistantTurn({
             tool: name,
             summary: name === 'driftpost_search_web'
               ? `Found ${result.sources.length} cited source${result.sources.length === 1 ? '' : 's'}`
+              : name === 'driftpost_get_meta_ad_assets'
+                ? summarizeMetaAssets(result)
               : name === 'driftpost_open_workspace_page'
                 ? `Opened ${args.page === 'home' ? 'overview dashboard' : String(args.page).replaceAll('-', ' ')}`
                 : `Completed ${name.replace(/^driftpost_/, '').replaceAll('_', ' ')}`,
@@ -462,6 +486,8 @@ export async function runAssistantTurn({
           tool: name,
           summary: name === 'driftpost_search_web'
             ? `Found ${result.sources.length} cited source${result.sources.length === 1 ? '' : 's'}`
+            : name === 'driftpost_get_meta_ad_assets'
+              ? summarizeMetaAssets(result)
             : `Completed ${name.replace(/^driftpost_/, '').replaceAll('_', ' ')}`,
           ...(name === 'driftpost_search_web' ? { sources: result.sources } : {}),
         });

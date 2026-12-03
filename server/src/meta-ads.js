@@ -149,11 +149,20 @@ export async function fetchMetaAdAssets(userToken) {
   const businessesUrl = `${ADS_GRAPH}/me/businesses?fields=${encodeURIComponent(`id,name,owned_ad_accounts.limit(50){${AD_ACCOUNT_FIELDS}},client_ad_accounts.limit(50){${AD_ACCOUNT_FIELDS}}`)}&limit=25&access_token=${encodeURIComponent(userToken)}`;
   const pagesUrl = `${ADS_GRAPH}/me/accounts?fields=id,name,instagram_business_account{id,username},whatsapp_number&limit=50&access_token=${encodeURIComponent(userToken)}`;
 
-  const [adAccountsRes, businessesRes, pagesRes] = await Promise.all([
-    graphFetchJson(adAccountsUrl, {}, 20000).catch(() => ({ data: [] })),
-    graphFetchJson(businessesUrl, {}, 20000).catch(() => ({ data: [] })),
-    graphFetchJson(pagesUrl, {}, 20000).catch(() => ({ data: [] })),
+  const [adAccountsResult, businessesResult, pagesResult] = await Promise.allSettled([
+    graphFetchJson(adAccountsUrl, {}, 20000),
+    graphFetchJson(businessesUrl, {}, 20000),
+    graphFetchJson(pagesUrl, {}, 20000),
   ]);
+  const assetErrors = [];
+  const settledData = (result, label) => {
+    if (result.status === 'fulfilled') return result.value;
+    assetErrors.push(`${label}: ${String(result.reason?.message || 'Meta lookup failed.').slice(0, 240)}`);
+    return { data: [] };
+  };
+  const adAccountsRes = settledData(adAccountsResult, 'Ad account lookup');
+  const businessesRes = settledData(businessesResult, 'Business portfolio lookup');
+  const pagesRes = settledData(pagesResult, 'Facebook Page lookup');
 
   const byId = new Map();
 
@@ -196,7 +205,7 @@ export async function fetchMetaAdAssets(userToken) {
     whatsapp_number: String(page.whatsapp_number || ''),
   }));
 
-  return { adAccounts, pages };
+  return { adAccounts, pages, assetErrors };
 }
 
 export async function fetchMetaAdsets({ adAccountId, userToken }) {

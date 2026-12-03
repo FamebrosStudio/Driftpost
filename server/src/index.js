@@ -1817,6 +1817,7 @@ app.get('/api/automations/meta-ads', requireUser, connectionsLimit, burstLimit, 
           const assets = await fetchMetaAdAssets(tokens.access_token);
           adAccounts = assets.adAccounts;
           pages = assets.pages;
+          if (assets.assetErrors?.length) assetError = assets.assetErrors.join('; ');
         }
       } catch (e) {
         assetError = e?.message || 'Could not load Meta Ad Accounts. Reconnect Meta Ads.';
