@@ -297,18 +297,56 @@ async function instagramPostUrl(mediaId, pageToken) {
   }
 }
 
+function isTransientInstagramError(err, httpStatus = 0, metaErr = null) {
+  if (httpStatus >= 500 || httpStatus === 429 || httpStatus === 408) return true;
+  const code = Number(metaErr?.code || 0);
+  const subcode = Number(metaErr?.error_subcode || 0);
+  if ([1, 2, 4, 17, 32, 9007].includes(code) || [2207001, 2207027, 2207051].includes(subcode)) return true;
+  if (metaErr?.is_transient === true) return true;
+  const msg = String(err?.message || metaErr?.message || '').toLowerCase();
+  const name = String(err?.name || '').toLowerCase();
+  return (
+    name === 'timeouterror'
+    || name === 'aborterror'
+    || /timeout|timed out|aborted|fetch failed|econnreset|etimedout|socket hang up|network|media id is not available|temporarily unavailable/i.test(msg)
+  );
+}
+
 async function waitForInstagramContainer({ id, pageToken, onStage, label = 'video' }) {
   const started = Date.now();
-  const deadline = 10 * 60 * 1000;
-  let delay = /photo|carousel/i.test(label) ? 900 : 1200;
+  const isPhoto = /photo|carousel/i.test(label);
+  const deadline = isPhoto ? 5 * 60 * 1000 : 15 * 60 * 1000;
+  let delay = isPhoto ? 900 : 1200;
+  let consecutivePollFailures = 0;
   while (Date.now() - started < deadline) {
     await new Promise((resolve) => setTimeout(resolve, delay));
-    const response = await fetch(`${GRAPH}/${id}?fields=status_code&access_token=${encodeURIComponent(pageToken)}`, {
-      signal: AbortSignal.timeout(15000),
-    });
-    const status = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(status.error?.message || `Could not check Instagram ${label} processing`);
-    if (status.status_code === 'FINISHED') return;
+    let response;
+    let status = {};
+    try {
+      response = await fetch(`${GRAPH}/${id}?fields=status_code&access_token=${encodeURIComponent(pageToken)}`, {
+        signal: AbortSignal.timeout(45_000),
+      });
+      status = await response.json().catch(() => ({}));
+    } catch (err) {
+      consecutivePollFailures += 1;
+      if (isTransientInstagramError(err) && consecutivePollFailures < 8) {
+        const seconds = Math.round((Date.now() - started) / 1000);
+        if (onStage) onStage(`Instagram: waiting on ${label} status… ${seconds}s`);
+        delay = Math.min(8000, Math.round(delay * 1.35));
+        continue;
+      }
+      throw err;
+    }
+    if (!response.ok) {
+      if (isTransientInstagramError(null, response.status, status.error) && consecutivePollFailures < 8) {
+        consecutivePollFailures += 1;
+        delay = Math.min(8000, Math.round(delay * 1.35));
+        continue;
+      }
+      throw new Error(status.error?.message || `Could not check Instagram ${label} processing`);
+    }
+    consecutivePollFailures = 0;
+    if (status.status_code === 'FINISHED' || status.status_code === 'PUBLISHED') return;
     if (status.status_code === 'ERROR') {
       const detail = status.error_message || status.error?.message || status.message || status.error_user_msg;
       throw new Error(detail
@@ -321,7 +359,7 @@ async function waitForInstagramContainer({ id, pageToken, onStage, label = 'vide
     // Poll fast initially for quick clips/photos, then back off gently up to 6s.
     delay = Math.min(6000, Math.round(delay * 1.35));
   }
-  throw new Error(`Instagram is still processing this ${label} after 10 minutes. Check the Instagram account before retrying.`);
+  throw new Error(`Instagram is still processing this ${label} after ${Math.round(deadline / 60000)} minutes. Check the Instagram account before retrying.`);
 }
 
 export function buildInstagramUserTags(handles = []) {
@@ -346,12 +384,77 @@ function appendMissingMentionsToCaption(caption = '', handles = []) {
 }
 
 async function postInstagramContainer(igUserId, params) {
-  const cRes = await fetch(`${GRAPH}/${igUserId}/media`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(params), signal: AbortSignal.timeout(30000),
-  });
-  const container = await cRes.json().catch(() => ({}));
-  if (cRes.ok && container?.id) return { ok: true, container };
-  return { ok: false, error: container?.error?.message || 'Instagram container failed' };
+  const isVideo = Boolean(params?.video_url) || params?.media_type === 'REELS';
+  const timeoutMs = isVideo ? 3 * 60 * 1000 : 90 * 1000;
+  let lastError = 'Instagram container failed';
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      const cRes = await fetch(`${GRAPH}/${igUserId}/media`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      const container = await cRes.json().catch(() => ({}));
+      if (cRes.ok && container?.id) return { ok: true, container };
+      lastError = container?.error?.message || 'Instagram container failed';
+      if (attempt < 3 && isTransientInstagramError(null, cRes.status, container?.error)) {
+        await new Promise((r) => setTimeout(r, attempt * 2500));
+        continue;
+      }
+      return { ok: false, error: lastError };
+    } catch (err) {
+      lastError = err?.message || 'Instagram container request failed';
+      if (attempt < 3 && isTransientInstagramError(err)) {
+        await new Promise((r) => setTimeout(r, attempt * 2500));
+        continue;
+      }
+      return { ok: false, error: lastError };
+    }
+  }
+  return { ok: false, error: lastError };
+}
+
+async function publishInstagramContainer({ igUserId, creationId, pageToken, label = 'Instagram publish' }) {
+  let lastErr = `${label} failed`;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      const pRes = await fetch(`${GRAPH}/${igUserId}/media_publish`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(2 * 60 * 1000),
+        body: JSON.stringify({ creation_id: creationId, access_token: pageToken }),
+      });
+      const published = await pRes.json().catch(() => ({}));
+      if (pRes.ok && published?.id) return published;
+      lastErr = published?.error?.message || `${label} failed`;
+      if (attempt < 3 && isTransientInstagramError(null, pRes.status, published?.error)) {
+        await new Promise((r) => setTimeout(r, attempt * 3000));
+        continue;
+      }
+      throw new Error(lastErr);
+    } catch (err) {
+      lastErr = err?.message || `${label} failed`;
+      if (attempt < 3 && isTransientInstagramError(err)) {
+        // Check if Meta already published the container right as our request timed out.
+        try {
+          const checkRes = await fetch(`${GRAPH}/${creationId}?fields=status_code&access_token=${encodeURIComponent(pageToken)}`, {
+            signal: AbortSignal.timeout(20_000),
+          });
+          const check = await checkRes.json().catch(() => ({}));
+          if (check?.status_code === 'PUBLISHED') {
+            return { id: creationId };
+          }
+        } catch {
+          // Ignore status check error and retry media_publish.
+        }
+        await new Promise((r) => setTimeout(r, attempt * 3000));
+        continue;
+      }
+      throw new Error(lastErr);
+    }
+  }
+  throw new Error(lastErr);
 }
 
 async function resolveAcceptedHandles(igUserId, baseParams, fieldName, candidates, valueBuilder) {
@@ -517,12 +620,12 @@ export async function publishInstagram({ igUserId, pageToken, caption, alt, coll
   // ready to publish. Publishing immediately can fail with "Media ID is not
   // available" for photos as well as Reels, so wait for every container.
   await waitForInstagramContainer({ id: container.id, pageToken, onStage, label: isVideo ? 'video' : 'photo' });
-  const pRes = await fetch(`${GRAPH}/${igUserId}/media_publish`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(30000),
-    body: JSON.stringify({ creation_id: container.id, access_token: pageToken }),
+  const published = await publishInstagramContainer({
+    igUserId,
+    creationId: container.id,
+    pageToken,
+    label: 'Instagram publish',
   });
-  const published = await pRes.json();
-  if (!pRes.ok) throw new Error(published.error?.message || 'Instagram publish failed');
   return {
     id: published.id,
     url: await instagramPostUrl(published.id, pageToken),
@@ -538,24 +641,20 @@ export async function publishInstagram({ igUserId, pageToken, caption, alt, coll
 // when video, then media_publish. Stories need no caption hashtags.
 export async function publishInstagramStory({ igUserId, pageToken, mediaUrl, isVideo, onStage }) {
   if (!mediaUrl) throw new Error('Attach a photo or video to post a story.');
-  const cRes = await fetch(`${GRAPH}/${igUserId}/media`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    signal: AbortSignal.timeout(30000),
-    body: JSON.stringify({
-      media_type: 'STORIES',
-      ...(isVideo ? { video_url: mediaUrl } : { image_url: mediaUrl }),
-      access_token: pageToken,
-    }),
+  const created = await postInstagramContainer(igUserId, {
+    media_type: 'STORIES',
+    ...(isVideo ? { video_url: mediaUrl } : { image_url: mediaUrl }),
+    access_token: pageToken,
   });
-  const container = await cRes.json();
-  if (!cRes.ok) throw new Error(container.error?.message || 'Instagram story container failed');
+  if (!created.ok) throw new Error(created.error || 'Instagram story container failed');
+  const { container } = created;
   await waitForInstagramContainer({ id: container.id, pageToken, onStage, label: isVideo ? 'story video' : 'story photo' });
-  const pRes = await fetch(`${GRAPH}/${igUserId}/media_publish`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(30000),
-    body: JSON.stringify({ creation_id: container.id, access_token: pageToken }),
+  const published = await publishInstagramContainer({
+    igUserId,
+    creationId: container.id,
+    pageToken,
+    label: 'Instagram story publish',
   });
-  const published = await pRes.json();
-  if (!pRes.ok) throw new Error(published.error?.message || 'Instagram story publish failed');
   return { id: published.id, url: await instagramPostUrl(published.id, pageToken) };
 }
 
@@ -606,12 +705,12 @@ export async function publishInstagramCarousel({ igUserId, pageToken, caption, c
     { allowUserTags: false, selfUsername },
   );
   await waitForInstagramContainer({ id: parent.id, pageToken, label: 'carousel' });
-  const pub = await fetch(`${GRAPH}/${igUserId}/media_publish`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(30000),
-    body: JSON.stringify({ creation_id: parent.id, access_token: pageToken }),
+  const published = await publishInstagramContainer({
+    igUserId,
+    creationId: parent.id,
+    pageToken,
+    label: 'Instagram carousel publish',
   });
-  const published = await pub.json();
-  if (!pub.ok) throw new Error(published.error?.message || 'Instagram carousel publish failed');
   return {
     id: published.id,
     url: await instagramPostUrl(published.id, pageToken),
