@@ -25,6 +25,7 @@ import { consentState, forgetUser, hasPersonalisationConsent, recordConsent, POL
 import { setVideoThumbnail, uploadVideoResumable, validAccessToken } from './youtube-upload.js';
 import { deleteFacebookPost, discoverInstagramAccount, exchangeMetaCode, facebookAuthorizationUrl, getMetaPages, longLivedToken, metaAuthorizationUrl, metaBusinessLoginUrl, metaConnectionErrorMessage, publishFacebook, publishInstagram, subscribeInstagramWebhooks, sendInstagramPrivateReply, subscribeFacebookWebhooks } from './meta.js';
 import { ALLOWED_OBJECTIVES, analyzeAdMedia, analyzeExistingMetaPost, CONVERSATION_PLATFORMS, DEFAULT_PLACEMENTS, extractVideoThumbnailBuffer, fetchMetaAdAssets, fetchMetaAdsets, fetchMetaMe, generateEngagementAdCopy, listPageRecentMedia, metaAdsAuthorizationUrl, pauseMetaAdCampaign, publishWithFundingCascade, resolveExistingMetaVideoLink, resolveMetaGeoLocation, resolveMetaInterests, searchMetaAdLibrary } from './meta-ads.js';
+import { normalizeMetaAdLocations, toMetaCustomGeoLocations } from './meta-ad-locations.js';
 import { createPkcePair, exchangeXCode, getXUser, xAuthorizationUrl } from './x.js';
 import { createXPost, deleteXPost, uploadXMedia, validXAccessToken } from './x-publish.js';
 import { assessVideoBrandMatch, chooseVideoCoverFrame, generateCaptions, inferLikelyVideoBrands } from './ai.js';
@@ -1886,21 +1887,53 @@ app.post('/api/automations/meta-ads/prepare', requireUser, strictBurstLimit, upl
     }
 
     const adAccountId = String(req.body?.ad_account_id || '').trim();
-    const adAccountName = String(req.body?.ad_account_name || '').trim();
-    const currency = String(req.body?.currency || 'INR').trim().toUpperCase().slice(0, 8);
     const pageId = String(req.body?.page_id || '').trim();
-    const pageName = String(req.body?.page_name || '').trim();
-    const instagramActorId = String(req.body?.instagram_actor_id || '').trim();
     const whatsappNumber = String(req.body?.whatsapp_number || '').trim();
 
     if (!adAccountId) return res.status(400).json({ error: 'Select a Meta Ad Account.' });
     if (!pageId) return res.status(400).json({ error: 'Select a Facebook Page for the ad identity.' });
+    const verifiedAssets = await fetchMetaAdAssets(userToken);
+    const verifiedAdAccount = verifiedAssets.adAccounts.find((account) => account.id === adAccountId);
+    if (!verifiedAdAccount) {
+      return res.status(403).json({ error: 'That Ad Account is not available to the connected Meta account. Refresh the account list and choose an accessible account.' });
+    }
+    const verifiedPage = verifiedAssets.pages.find((page) => page.id === pageId);
+    if (!verifiedPage) {
+      return res.status(403).json({ error: 'That Facebook Page is not available to the connected Meta account. Refresh the Page list and choose an accessible Page.' });
+    }
+    const adAccountName = verifiedAdAccount.name;
+    const currency = String(verifiedAdAccount.currency || 'INR').trim().toUpperCase().slice(0, 8);
+    const pageName = verifiedPage.name;
+    const instagramActorId = verifiedPage.instagram_actor_id;
     if (conversationPlatform === 'instagram' && !instagramActorId) {
       return res.status(400).json({ error: 'The selected Facebook Page does not have a linked Instagram Business account. Pick a Page linked to Instagram or switch destination to WhatsApp.' });
     }
 
-    const locationQuery = String(req.body?.location || '').trim();
-    if (!locationQuery) return res.status(400).json({ error: 'Enter a target location (city, state, or country).' });
+    const suppliedLocationQuery = String(req.body?.location || '').trim();
+    if (!suppliedLocationQuery && req.body?.locations == null) {
+      return res.status(400).json({ error: 'Enter a target location (city, state, or country).' });
+    }
+    let requestedLocations = [];
+    try {
+      requestedLocations = normalizeMetaAdLocations(req.body?.locations);
+    } catch (error) {
+      return res.status(400).json({ error: error.message || 'Audience locations are invalid.' });
+    }
+    if (req.body?.locations != null && !requestedLocations.length) {
+      return res.status(400).json({ error: 'Add at least one audience location on the map.' });
+    }
+    const locationQuery = suppliedLocationQuery || requestedLocations.map((item) => item.label).join('; ').slice(0, 1600);
+    const locationSearchQuery = requestedLocations[0]?.label || locationQuery;
+    const applyRequestedLocations = (resolved) => {
+      if (!requestedLocations.length) return resolved;
+      return {
+        ...resolved,
+        display_name: requestedLocations.map((item) => `${item.label} · ${item.radius_km} km`).join(' / '),
+        country_code: requestedLocations.find((item) => item.country_code)?.country_code || resolved.country_code,
+        locations: requestedLocations,
+        geo_locations: toMetaCustomGeoLocations(requestedLocations),
+      };
+    };
 
     const budgetType = 'daily';
     const budgetAmount = Number.parseFloat(String(req.body?.budget_amount || ''));
@@ -1937,9 +1970,9 @@ app.post('/api/automations/meta-ads/prepare', requireUser, strictBurstLimit, upl
           instagramActorId,
           userToken,
         }),
-        resolveMetaGeoLocation(locationQuery, userToken),
-      ]);
-      locationResolved = geo;
+          resolveMetaGeoLocation(locationSearchQuery, userToken),
+        ]);
+      locationResolved = applyRequestedLocations(geo);
       finalMediaType = resolvedPost.media_type === 'image' ? 'image' : 'video';
       storagePath = `external:${resolvedPost.kind}:${resolvedPost.id}`;
       finalFilename = resolvedPost.permalink.slice(0, 180);
@@ -1976,8 +2009,9 @@ app.post('/api/automations/meta-ads/prepare', requireUser, strictBurstLimit, upl
           pageName,
           userBrief,
         }),
-        resolveMetaGeoLocation(locationQuery, userToken),
+        resolveMetaGeoLocation(locationSearchQuery, userToken),
       ]);
+      locationResolved = applyRequestedLocations(locationResolved);
     }
 
     // 3. Search Meta Ad Library + resolve real Meta Interest IDs in parallel
@@ -2013,6 +2047,7 @@ app.post('/api/automations/meta-ads/prepare', requireUser, strictBurstLimit, upl
       optimization_goal: objective === 'OUTCOME_AWARENESS' ? 'REACH' : (objective === 'OUTCOME_LEADS' && conversationPlatform === 'lead_form') ? 'LEAD_GENERATION' : 'CONVERSATIONS',
       budget_level: 'adset',
       lead_form_question: copy.lead_form_question || '',
+      locations: requestedLocations,
       rationale: copy.targeting_rationale,
     };
 
@@ -2103,9 +2138,18 @@ app.post('/api/automations/meta-ads/:id/approve', requireUser, strictBurstLimit,
     if (!userToken) return res.status(400).json({ error: 'Meta Ads token missing. Reconnect Meta Ads.' });
 
     // Apply user's final approval edits cleanly
-    const nextAdAccountId = String(req.body?.ad_account_id ?? existing.ad_account_id ?? '').trim();
-    const nextAdAccountName = String(req.body?.ad_account_name ?? existing.ad_account_name ?? '').trim();
-    const nextCurrency = String(req.body?.currency ?? existing.currency ?? 'INR').trim().toUpperCase().slice(0, 8);
+    const requestedAdAccountId = String(req.body?.ad_account_id ?? existing.ad_account_id ?? '').trim();
+    const approvedAssets = await fetchMetaAdAssets(userToken);
+    const verifiedAdAccount = approvedAssets.adAccounts.find((account) => account.id === requestedAdAccountId);
+    if (!verifiedAdAccount) {
+      return res.status(403).json({ error: 'The selected Ad Account is not accessible through this Meta connection. Choose one of the available accounts and retry.' });
+    }
+    if (existing.page_id && !approvedAssets.pages.some((page) => page.id === existing.page_id)) {
+      return res.status(403).json({ error: 'The Facebook Page saved on this draft is no longer available to the connected Meta account. Reconnect Meta and prepare the ad again.' });
+    }
+    const nextAdAccountId = verifiedAdAccount.id;
+    const nextAdAccountName = verifiedAdAccount.name;
+    const nextCurrency = String(verifiedAdAccount.currency || existing.currency || 'INR').trim().toUpperCase().slice(0, 8);
     const nextPrimaryText = String(req.body?.primary_text ?? existing.primary_text ?? '').trim().slice(0, 600);
     const nextHeadline = String(req.body?.headline ?? existing.headline ?? '').trim().slice(0, 80);
     const nextPrefilled = String(req.body?.prefilled_message ?? existing.prefilled_message ?? '').trim().slice(0, 300);
