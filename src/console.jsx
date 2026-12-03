@@ -23,6 +23,7 @@ const TeamVideoPage = lazy(() => import('./workspace/TeamVideoPage.jsx'));
 const TeamVideoReviewPage = lazy(() => import('./workspace/TeamVideoReviewPage.jsx'));
 const FeedItPage = lazy(() => import('./workspace/FeedItPage.jsx'));
 const HistoryPage = lazy(() => import('./history/HistoryPage.jsx'));
+const AssistantDock = lazy(() => import('./workspace/AssistantDock.jsx'));
 const loadPage = (element, label = 'Loading workspace…') => (
   <Suspense fallback={<PageLoading label={label} />}>{element}</Suspense>
 );
@@ -173,7 +174,7 @@ export default function Console({ session, onSwitchAccount, onSignOut }) {
     go('1');
   };
   const openHistory = () => navigate('history');
-  const withBackgroundNotice = (page) => <>{page}<BackgroundPublishNotice notice={backgroundPublishNotice} onDismiss={() => setBackgroundPublishNotice(null)} /></>;
+  const withBackgroundNotice = (page) => <>{page}<BackgroundPublishNotice notice={backgroundPublishNotice} onDismiss={() => setBackgroundPublishNotice(null)} /><Suspense fallback={null}><AssistantDock session={session} currentView={view} onNavigate={navigate} /></Suspense></>;
   if (view === 'team-video' && isAiAccount(session.user?.email)) return withBackgroundNotice(loadPage(<TeamVideoPage session={session} onNavigate={navigate} onSignOut={onSignOut} onOpenReview={() => { setView('create'); go('3'); }} />));
   if (view === 'team-video-review' && isAiAccount(session.user?.email)) return withBackgroundNotice(loadPage(<TeamVideoReviewPage session={session} onNavigate={navigate} onSignOut={onSignOut} onOpenStageThree={() => { setView('create'); go('3'); }} />));
   if (view === 'feed-it' && isAiAccount(session.user?.email)) return withBackgroundNotice(loadPage(<FeedItPage session={session} onNavigate={navigate} onSignOut={onSignOut} />));

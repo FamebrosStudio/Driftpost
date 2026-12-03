@@ -533,9 +533,9 @@ export async function api(path, token, options = {}) {
         headers: {
           ...(options.headers || {}),
           Authorization: `Bearer ${t}`,
-          ...(path.startsWith('/api/ai/') && readAiGrantForAccessToken(t)
-            ? { [AI_ACCESS_HEADER]: readAiGrantForAccessToken(t) }
-            : {}),
+           ...((path.startsWith('/api/ai/') || path.startsWith('/api/assistant/')) && readAiGrantForAccessToken(t)
+             ? { [AI_ACCESS_HEADER]: readAiGrantForAccessToken(t) }
+             : {}),
           ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
         },
       });

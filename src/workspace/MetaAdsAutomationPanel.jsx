@@ -9,10 +9,12 @@ import {
   MapPin,
   Megaphone,
   MessageCircle,
+  Pencil,
   PauseCircle,
   Play,
   Plus,
   RefreshCw,
+  Save,
   ShieldCheck,
   Sparkles,
   Target,
@@ -111,6 +113,8 @@ export default function MetaAdsAutomationPanel({ session }) {
   const [reviewCampaign, setReviewCampaign] = useState(null);
   const [publishingId, setPublishingId] = useState('');
   const [pausingId, setPausingId] = useState('');
+  const [editingPublishedId, setEditingPublishedId] = useState('');
+  const [liveEditForm, setLiveEditForm] = useState(null);
 
   // Editable approval fields
   const [editAdAccountId, setEditAdAccountId] = useState('');
@@ -537,6 +541,49 @@ export default function MetaAdsAutomationPanel({ session }) {
       }
     } catch (err) {
       setError(err.message || 'Could not pause campaign.');
+    } finally {
+      setPausingId('');
+    }
+  };
+
+  const beginLiveEdit = (campaign) => {
+    const date = new Date(campaign.end_time);
+    setEditingPublishedId(campaign.id);
+    setLiveEditForm({
+      daily_budget: String(campaign.budget_amount || ''),
+      end_time: Number.isNaN(date.getTime()) ? '' : toLocalDateTimeInput(date),
+      age_min: String(campaign.targeting?.age_min || 21),
+      age_max: String(campaign.targeting?.age_max || 55),
+      genders: campaign.targeting?.genders || 'all',
+      status: campaign.status === 'paused' ? 'paused' : 'active',
+    });
+    setError('');
+  };
+
+  const saveLiveEdit = async (event, campaign) => {
+    event.preventDefault();
+    if (!liveEditForm || editingPublishedId !== campaign.id) return;
+    setPausingId(campaign.id);
+    setError('');
+    try {
+      const data = await api(`/api/automations/meta-ads/${encodeURIComponent(campaign.id)}`, token, {
+        method: 'PATCH',
+        body: {
+          daily_budget: Number(liveEditForm.daily_budget),
+          end_time: new Date(liveEditForm.end_time).toISOString(),
+          age_min: Number(liveEditForm.age_min),
+          age_max: Number(liveEditForm.age_max),
+          genders: liveEditForm.genders,
+          status: liveEditForm.status,
+        },
+      });
+      if (!data.campaign) throw new Error('Meta did not return the updated campaign.');
+      setCampaigns((current) => current.map((item) => item.id === campaign.id ? data.campaign : item));
+      setEditingPublishedId('');
+      setLiveEditForm(null);
+      setNotice('Published campaign updated in Meta Ads Manager.');
+    } catch (saveError) {
+      setError(saveError.message || 'Could not update this published campaign.');
     } finally {
       setPausingId('');
     }
@@ -1321,11 +1368,106 @@ export default function MetaAdsAutomationPanel({ session }) {
                           </>
                         ) : null}
                       </div>
+                      {editingPublishedId === camp.id && liveEditForm ? (
+                        <form className="ma-live-edit" onSubmit={(event) => saveLiveEdit(event, camp)}>
+                          <div className="ma-live-edit-heading">
+                            <strong>Edit live campaign</strong>
+                            <span>Changes apply to the published Meta campaign.</span>
+                          </div>
+                          <div className="ma-live-edit-grid">
+                            <label>
+                              Daily budget · {camp.currency}
+                              <input
+                                type="number"
+                                min={1}
+                                max={1000000}
+                                step="any"
+                                value={liveEditForm.daily_budget}
+                                onChange={(event) => setLiveEditForm((value) => ({ ...value, daily_budget: event.target.value }))}
+                                required
+                              />
+                            </label>
+                            <label>
+                              End date & time
+                              <input
+                                type="datetime-local"
+                                value={liveEditForm.end_time}
+                                onChange={(event) => setLiveEditForm((value) => ({ ...value, end_time: event.target.value }))}
+                                required
+                              />
+                            </label>
+                            <label>
+                              Minimum age
+                              <input
+                                type="number"
+                                min={18}
+                                max={65}
+                                value={liveEditForm.age_min}
+                                onChange={(event) => setLiveEditForm((value) => ({ ...value, age_min: event.target.value }))}
+                                required
+                              />
+                            </label>
+                            <label>
+                              Maximum age
+                              <input
+                                type="number"
+                                min={18}
+                                max={65}
+                                value={liveEditForm.age_max}
+                                onChange={(event) => setLiveEditForm((value) => ({ ...value, age_max: event.target.value }))}
+                                required
+                              />
+                            </label>
+                            <label>
+                              Gender
+                              <select
+                                value={liveEditForm.genders}
+                                onChange={(event) => setLiveEditForm((value) => ({ ...value, genders: event.target.value }))}
+                              >
+                                <option value="all">All</option>
+                                <option value="female">Female</option>
+                                <option value="male">Male</option>
+                              </select>
+                            </label>
+                            <label>
+                              Delivery status
+                              <select
+                                value={liveEditForm.status}
+                                onChange={(event) => setLiveEditForm((value) => ({ ...value, status: event.target.value }))}
+                              >
+                                <option value="active">Active</option>
+                                <option value="paused">Paused</option>
+                              </select>
+                            </label>
+                          </div>
+                          <div className="ma-live-edit-actions">
+                            <button type="submit" className="ma-btn-primary" disabled={pausingId === camp.id}>
+                              <Save size={13} />
+                              {pausingId === camp.id ? 'Saving…' : 'Save to Meta'}
+                            </button>
+                            <button type="button" className="ma-btn-ghost" onClick={() => { setEditingPublishedId(''); setLiveEditForm(null); }}>
+                              Cancel
+                            </button>
+                          </div>
+                        </form>
+                      ) : null}
                       {camp.error_message ? (
                         <div className="ma-history-err">{camp.error_message}</div>
                       ) : null}
                     </div>
                     <div className="ma-history-actions">
+                      {['published', 'paused'].includes(camp.status) && camp.meta_adset_id ? (
+                        <button
+                          type="button"
+                          className="ma-btn-ghost"
+                          onClick={() => editingPublishedId === camp.id
+                            ? (setEditingPublishedId(''), setLiveEditForm(null))
+                            : beginLiveEdit(camp)}
+                        >
+                          <Pencil size={13} />
+                          {editingPublishedId === camp.id ? 'Close editor' : 'Edit live ad'}
+                        </button>
+                      ) : null}
                       {['published', 'paused'].includes(camp.status) && camp.meta_adset_id ? (
                         <button
                           type="button"

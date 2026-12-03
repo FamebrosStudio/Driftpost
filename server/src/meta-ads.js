@@ -1070,7 +1070,7 @@ async function uploadAdVideo({ adAccountId, buffer, filename, mimeType, userToke
   return { video_id: videoId };
 }
 
-function buildTargetingSpec(row) {
+export function buildTargetingSpec(row) {
   const t = row.targeting || {};
   const geoLocations = row.location_resolved?.geo_locations || {
     countries: [row.location_resolved?.country_code || 'IN'],
@@ -1142,6 +1142,69 @@ function buildWelcomeMessagePayload(prefilledMessage, iceBreakers) {
       },
     },
   });
+}
+
+export async function updatePublishedMetaAd({ row, userToken, updates }) {
+  if (!row?.meta_campaign_id || !row?.meta_adset_id) {
+    throw new Error('This draft does not have a published campaign and AdSet that can be edited.');
+  }
+  const campaignFields = {};
+  const adsetFields = {};
+  if (updates.name !== undefined) campaignFields.name = String(updates.name).trim().slice(0, 180);
+  if (updates.daily_budget !== undefined) {
+    const amount = Number(updates.daily_budget);
+    if (!Number.isFinite(amount) || amount < 1 || amount > 1_000_000) {
+      throw new Error('Daily budget must be between 1 and 1,000,000 in the campaign currency.');
+    }
+    adsetFields.daily_budget = String(Math.round(amount * (ZERO_DECIMAL_CURRENCIES.has(String(row.currency || '').toUpperCase()) ? 1 : 100)));
+  }
+  if (updates.end_time !== undefined) {
+    const endTime = new Date(String(updates.end_time));
+    if (Number.isNaN(endTime.getTime()) || endTime.getTime() <= Date.now() + 15 * 60 * 1000) {
+      throw new Error('The new end time must be at least 15 minutes in the future.');
+    }
+    adsetFields.end_time = endTime.toISOString();
+  }
+  if (updates.targeting && typeof updates.targeting === 'object') {
+    adsetFields.targeting = JSON.stringify(buildTargetingSpec({
+      ...row,
+      targeting: { ...(row.targeting || {}), ...updates.targeting },
+    }));
+  }
+  const status = updates.status === undefined ? '' : String(updates.status).toUpperCase();
+  if (status && !['ACTIVE', 'PAUSED'].includes(status)) {
+    throw new Error('Choose active or paused for campaign status.');
+  }
+  if (status) {
+    campaignFields.status = status;
+    adsetFields.status = status;
+  }
+  if (!Object.keys(campaignFields).length && !Object.keys(adsetFields).length) {
+    throw new Error('Provide at least one supported campaign change.');
+  }
+
+  const updateNode = async (nodeId, fields) => {
+    if (!Object.keys(fields).length) return null;
+    const params = new URLSearchParams({ access_token: userToken });
+    for (const [key, value] of Object.entries(fields)) params.set(key, String(value));
+    return graphFetchJson(`${ADS_GRAPH}/${encodeURIComponent(nodeId)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: params.toString(),
+    });
+  };
+
+  const adsetResult = await updateNode(row.meta_adset_id, adsetFields);
+  const campaignResult = await updateNode(row.meta_campaign_id, campaignFields);
+  return {
+    ok: Boolean(adsetResult?.success || campaignResult?.success),
+    campaign_id: row.meta_campaign_id,
+    adset_id: row.meta_adset_id,
+    status: status || undefined,
+    end_time: adsetFields.end_time || undefined,
+    daily_budget: updates.daily_budget,
+    targeting: updates.targeting,
+  };
 }
 
 export async function publishEngagementAdToMeta({

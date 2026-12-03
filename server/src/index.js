@@ -24,7 +24,7 @@ import { learnedVoice, markLatestUsed, markUsed, recordGeneration } from './capt
 import { consentState, forgetUser, hasPersonalisationConsent, recordConsent, POLICY_VERSION, PURPOSES } from './consent.js';
 import { setVideoThumbnail, uploadVideoResumable, validAccessToken } from './youtube-upload.js';
 import { deleteFacebookPost, discoverInstagramAccount, exchangeMetaCode, facebookAuthorizationUrl, getMetaPages, longLivedToken, metaAuthorizationUrl, metaBusinessLoginUrl, metaConnectionErrorMessage, publishFacebook, publishInstagram, subscribeInstagramWebhooks, sendInstagramPrivateReply, subscribeFacebookWebhooks } from './meta.js';
-import { ALLOWED_OBJECTIVES, analyzeAdMedia, analyzeExistingMetaPost, CONVERSATION_PLATFORMS, DEFAULT_PLACEMENTS, extractVideoThumbnailBuffer, fetchMetaAdAssets, fetchMetaAdsets, fetchMetaMe, generateEngagementAdCopy, listPageRecentMedia, metaAdsAuthorizationUrl, pauseMetaAdCampaign, publishWithFundingCascade, resolveExistingMetaVideoLink, resolveMetaGeoLocation, resolveMetaInterests, searchMetaAdLibrary } from './meta-ads.js';
+import { ALLOWED_OBJECTIVES, analyzeAdMedia, analyzeExistingMetaPost, CONVERSATION_PLATFORMS, DEFAULT_PLACEMENTS, extractVideoThumbnailBuffer, fetchMetaAdAssets, fetchMetaAdsets, fetchMetaMe, generateEngagementAdCopy, listPageRecentMedia, metaAdsAuthorizationUrl, pauseMetaAdCampaign, publishWithFundingCascade, resolveExistingMetaVideoLink, resolveMetaGeoLocation, resolveMetaInterests, searchMetaAdLibrary, updatePublishedMetaAd } from './meta-ads.js';
 import { normalizeMetaAdLocations, toMetaCustomGeoLocations } from './meta-ad-locations.js';
 import { createPkcePair, exchangeXCode, getXUser, xAuthorizationUrl } from './x.js';
 import { createXPost, deleteXPost, uploadXMedia, validXAccessToken } from './x-publish.js';
@@ -43,6 +43,7 @@ import { isAllowedOrigin, normalizeHttpOrigin } from './cors-policy.js';
 import { enqueueDirectUpload, getDriveReviewFile, getDriveScanError, resolveIntakePreviewTarget, startGoogleDriveIntake, streamDriveReviewFile, triggerDriveScan } from './google-drive-intake.js';
 import { authorizeMcpDevice, createMcpDeviceAuthorization, findMcpAccessToken, pollMcpDeviceAuthorization } from './mcp-auth.js';
 import { registerMcpRoutes } from './mcp-server.js';
+import { confirmAssistantAction, runAssistantTurn } from './assistant-agent.js';
 
 const required = ['FRONTEND_URL', 'SUPABASE_URL', 'SUPABASE_SECRET_KEY', 'TOKEN_ENCRYPTION_KEY', 'STATE_SIGNING_SECRET'];
 const missing = required.filter((n) => !process.env[n]);
@@ -2329,6 +2330,90 @@ app.post('/api/automations/meta-ads/:id/pause', requireUser, strictBurstLimit, a
   }
 });
 
+app.patch('/api/automations/meta-ads/:id', requireUser, strictBurstLimit, async (req, res) => {
+  const id = String(req.params.id || '').trim();
+  try {
+    const { data: row, error: rowError } = await supabase
+      .from('meta_ad_campaigns')
+      .select('*')
+      .eq('id', id)
+      .eq('user_id', req.user.id)
+      .maybeSingle();
+    if (rowError) throw rowError;
+    if (!row || !['published', 'paused'].includes(row.status)) {
+      return res.status(404).json({ error: 'Published Meta ad not found.' });
+    }
+    const requested = req.body && typeof req.body === 'object' ? req.body : {};
+    const updates = {};
+    const dbUpdates = {};
+
+    if (requested.daily_budget !== undefined) {
+      const amount = Number(requested.daily_budget);
+      if (!Number.isFinite(amount) || amount < 1 || amount > 1_000_000) {
+        return res.status(400).json({ error: 'Daily budget must be between 1 and 1,000,000 in the campaign currency.' });
+      }
+      updates.daily_budget = amount;
+      dbUpdates.budget_amount = amount;
+    }
+    if (requested.end_time !== undefined) {
+      const endTime = new Date(String(requested.end_time));
+      if (Number.isNaN(endTime.getTime()) || endTime.getTime() <= Date.now() + 15 * 60 * 1000) {
+        return res.status(400).json({ error: 'The new end time must be at least 15 minutes in the future.' });
+      }
+      updates.end_time = endTime.toISOString();
+      dbUpdates.end_time = endTime.toISOString();
+    }
+    if (requested.status !== undefined) {
+      const status = String(requested.status).trim().toLowerCase();
+      if (!['active', 'paused'].includes(status)) return res.status(400).json({ error: 'Choose active or paused for campaign status.' });
+      updates.status = status;
+      dbUpdates.status = status === 'paused' ? 'paused' : 'published';
+      dbUpdates.launch_status = status.toUpperCase();
+    }
+    if (requested.name !== undefined) {
+      const name = String(requested.name || '').trim().slice(0, 180);
+      if (!name) return res.status(400).json({ error: 'Campaign name cannot be empty.' });
+      updates.name = name;
+    }
+    const targeting = {};
+    if (requested.age_min !== undefined || requested.age_max !== undefined) {
+      const ageMin = Number(requested.age_min ?? row.targeting?.age_min ?? 21);
+      const ageMax = Number(requested.age_max ?? row.targeting?.age_max ?? 55);
+      if (!Number.isInteger(ageMin) || !Number.isInteger(ageMax) || ageMin < 18 || ageMax > 65 || ageMin > ageMax) {
+        return res.status(400).json({ error: 'Choose an age range between 18 and 65, with minimum no greater than maximum.' });
+      }
+      targeting.age_min = ageMin;
+      targeting.age_max = ageMax;
+    }
+    if (requested.genders !== undefined) {
+      const genders = String(requested.genders || '').toLowerCase();
+      if (!['all', 'male', 'female'].includes(genders)) return res.status(400).json({ error: 'Choose all, male, or female for gender targeting.' });
+      targeting.genders = genders;
+    }
+    if (Object.keys(targeting).length) {
+      updates.targeting = targeting;
+      dbUpdates.targeting = { ...(row.targeting || {}), ...targeting };
+    }
+    if (!Object.keys(updates).length) return res.status(400).json({ error: 'Choose at least one campaign setting to update.' });
+
+    const conn = await getLatestMetaAdConnection(req.user.id, row.connection_id || null);
+    const userToken = conn?.encrypted_tokens ? String(decryptJson(conn.encrypted_tokens)?.access_token || '').trim() : '';
+    if (!userToken) return res.status(400).json({ error: 'Reconnect Meta Ads to edit this campaign.' });
+    const metaResult = await updatePublishedMetaAd({ row, userToken, updates });
+    const { data: updated, error: saveError } = await supabase
+      .from('meta_ad_campaigns')
+      .update({ ...dbUpdates, error_message: null })
+      .eq('id', id)
+      .eq('user_id', req.user.id)
+      .select('*')
+      .single();
+    if (saveError) throw saveError;
+    res.json({ campaign: updated, meta: metaResult });
+  } catch (error) {
+    res.status(502).json({ error: String(error?.message || 'Could not update this Meta campaign.').slice(0, 500) });
+  }
+});
+
 app.get('/api/automations/meta-ads/adsets', requireUser, burstLimit, async (req, res) => {
   try {
     const adAccountId = String(req.query?.ad_account_id || '').trim();
@@ -2997,6 +3082,52 @@ function friendlySpeechWarning(error) {
   }
   return 'Speech analysis was unavailable, but your captions were still generated from the prompt and video frames. Try again later if you want the spoken audio included.';
 }
+
+app.post('/api/assistant/turn', requireUser, requireCaptionAiAccess, async (req, res) => {
+  res.status(200);
+  res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store, no-transform');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+  const send = (event) => {
+    if (!res.writableEnded) res.write(`${JSON.stringify(event)}\n`);
+  };
+  try {
+    const authorization = String(req.get('authorization') || '');
+    const accessToken = authorization.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() || '';
+    const result = await runAssistantTurn({
+      userId: req.user.id,
+      accessToken,
+      aiGrant: String(req.get('X-Driftpost-AI-Grant') || ''),
+      port,
+      message: req.body?.message,
+      history: req.body?.history,
+      currentView: req.body?.current_view,
+      onEvent: send,
+    });
+    send(result);
+  } catch (error) {
+    send({ type: 'error', message: String(error?.message || 'Assistant could not complete that request.').slice(0, 400) });
+  } finally {
+    res.end();
+  }
+});
+
+app.post('/api/assistant/confirm', requireUser, requireCaptionAiAccess, async (req, res) => {
+  try {
+    const authorization = String(req.get('authorization') || '');
+    const accessToken = authorization.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() || '';
+    const result = await confirmAssistantAction({
+      actionId: req.body?.action_id,
+      userId: req.user.id,
+      accessToken,
+      port,
+    });
+    res.json({ ok: true, ...result });
+  } catch (error) {
+    res.status(400).json({ error: String(error?.message || 'Could not confirm that action.').slice(0, 400) });
+  }
+});
 
 app.post('/api/ai/captions', requireUser, requireCaptionAiAccess, (req, res, next) => {
   if (req.is('multipart/form-data')) return aiImageUpload.fields([

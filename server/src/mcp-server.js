@@ -121,7 +121,7 @@ async function downloadSafeMedia(urlString, fallbackName = '') {
   return { blob, filename, contentType };
 }
 
-const MCP_TOOLS = [
+export const MCP_TOOLS = [
   {
     name: 'driftpost_list_accounts',
     description:
@@ -266,6 +266,123 @@ const MCP_TOOLS = [
     },
   },
   {
+    name: 'driftpost_get_analytics',
+    description: 'Read account-level analytics or recent published content metrics for selected connected accounts.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        mode: { type: 'string', enum: ['accounts', 'content'] },
+        account_ids: { type: 'array', items: { type: 'string' }, maxItems: 20 },
+      },
+      required: ['mode'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'driftpost_list_account_groups',
+    description: 'List the user’s saved account groups used for organizing and targeting social posts.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'driftpost_save_account_groups',
+    description: 'Create or update the complete set of saved account groups. This replaces groups omitted from the provided list.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        groups: {
+          type: 'array',
+          maxItems: 40,
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string', maxLength: 80 },
+              name: { type: 'string', minLength: 1, maxLength: 120 },
+              accountIds: { type: 'array', items: { type: 'string' }, maxItems: 100 },
+              platforms: { type: 'array', items: { type: 'string', enum: ['instagram', 'facebook', 'youtube', 'x'] } },
+            },
+            required: ['id', 'name', 'accountIds', 'platforms'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['groups'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'driftpost_configure_automation',
+    description: 'Create or update a connected Instagram/Facebook comment or DM automation, or Google Business review automation. Enabling it may reply to customers automatically.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        platform: { type: 'string', enum: ['instagram', 'facebook', 'google-business'] },
+        target_id: { type: 'string', description: 'Connected account ID or Google Business location ID.' },
+        enabled: { type: 'boolean' },
+        rules: { type: 'object', additionalProperties: true },
+      },
+      required: ['platform', 'target_id', 'enabled', 'rules'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'driftpost_list_business_reviews',
+    description: 'Read recent Google Business reviews for a configured location.',
+    inputSchema: {
+      type: 'object',
+      properties: { location_id: { type: 'string' } },
+      required: ['location_id'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'driftpost_reply_business_review',
+    description: 'Reply publicly to a Google Business review. Requires explicit user confirmation.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        location_id: { type: 'string' },
+        review_id: { type: 'string' },
+        comment: { type: 'string', minLength: 1, maxLength: 4000 },
+      },
+      required: ['location_id', 'review_id', 'comment'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'driftpost_move_scheduled_post',
+    description: 'Move an existing scheduled post to a new future time.',
+    inputSchema: {
+      type: 'object',
+      properties: { post_id: { type: 'string' }, scheduled_at: { type: 'string' } },
+      required: ['post_id', 'scheduled_at'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'driftpost_disconnect_account',
+    description: 'Disconnect a social account from the user’s Driftpost workspace. Requires explicit confirmation.',
+    inputSchema: {
+      type: 'object',
+      properties: { account_id: { type: 'string' } },
+      required: ['account_id'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'driftpost_delete_published_post',
+    description: 'Permanently delete one published Facebook, YouTube, or X post. Instagram does not support deletion through its official API. Requires explicit confirmation.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        platform: { type: 'string', enum: ['facebook', 'youtube', 'x'] },
+        post_id: { type: 'string' },
+        account_id: { type: 'string' },
+      },
+      required: ['platform', 'post_id', 'account_id'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'driftpost_publish_post',
     description:
       'Publish a video, image, carousel, or text post immediately to one or more connected Driftpost accounts using captions and titles you generate.',
@@ -405,6 +522,107 @@ const MCP_TOOLS = [
     },
   },
   {
+    name: 'driftpost_generate_caption',
+    description: 'Generate brand-aware social captions with Driftpost’s configured AI provider. This creates copy only; it does not publish.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        summary: { type: 'string', minLength: 8, maxLength: 3000 },
+        brand: { type: 'string', maxLength: 160 },
+        goal: { type: 'string', maxLength: 400 },
+        tone: { type: 'string', maxLength: 120 },
+        only: { type: 'string', enum: ['instagram', 'facebook', 'youtube', 'x'] },
+        trends: { type: 'boolean' },
+      },
+      required: ['summary'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'driftpost_get_meta_ad_assets',
+    description: 'List the connected Meta Ads accounts and Facebook Pages that can be used to prepare an ad.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'driftpost_list_meta_ads',
+    description: 'List the signed-in user’s recent Meta Ads drafts and published campaigns with status, account, budget, and campaign IDs.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        status: { type: 'string', enum: ['all', 'published', 'paused', 'pending_approval', 'failed'] },
+        limit: { type: 'integer', minimum: 1, maximum: 30 },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'driftpost_prepare_meta_ad',
+    description: 'Analyze an existing public Instagram/Facebook post or Reel and prepare a Meta ad draft for review. Preparation does not publish or spend money.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        existing_media_url: { type: 'string', minLength: 8, maxLength: 2000 },
+        objective: { type: 'string', enum: ['OUTCOME_ENGAGEMENT', 'OUTCOME_AWARENESS', 'OUTCOME_LEADS'] },
+        conversation_platform: { type: 'string', enum: ['whatsapp', 'instagram', 'none', 'lead_form'] },
+        ad_account_id: { type: 'string' },
+        page_id: { type: 'string' },
+        whatsapp_number: { type: 'string', maxLength: 40 },
+        locations: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 10,
+          items: {
+            type: 'object',
+            properties: {
+              label: { type: 'string', minLength: 1, maxLength: 180 },
+              lat: { type: 'number', minimum: -90, maximum: 90 },
+              lng: { type: 'number', minimum: -180, maximum: 180 },
+              radius_km: { type: 'number', minimum: 1, maximum: 80 },
+              country_code: { type: 'string', maxLength: 2 },
+            },
+            required: ['label', 'lat', 'lng', 'radius_km'],
+            additionalProperties: false,
+          },
+        },
+        budget_amount: { type: 'number', minimum: 1, maximum: 1000000 },
+        start_time: { type: 'string' },
+        end_time: { type: 'string' },
+        ad_note: { type: 'string', maxLength: 800 },
+      },
+      required: ['existing_media_url', 'objective', 'conversation_platform', 'ad_account_id', 'page_id', 'locations', 'budget_amount', 'start_time', 'end_time'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'driftpost_approve_meta_ad',
+    description: 'Launch a reviewed Meta Ad draft. This publishes the campaign and may spend the configured budget, so it always requires explicit user confirmation.',
+    inputSchema: {
+      type: 'object',
+      properties: { campaign_id: { type: 'string' } },
+      required: ['campaign_id'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'driftpost_edit_published_ad',
+    description: 'Propose a change to a published Meta campaign. Supported fields: campaign name, daily budget, end time, and active/paused status. This action always waits for the user to confirm.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        campaign_id: { type: 'string', description: 'The Driftpost campaign row ID returned by driftpost_list_meta_ads.' },
+        name: { type: 'string', maxLength: 180 },
+        daily_budget: { type: 'number', minimum: 1, maximum: 1000000 },
+        end_time: { type: 'string', description: 'ISO-8601 campaign end time.' },
+        status: { type: 'string', enum: ['active', 'paused'] },
+        age_min: { type: 'integer', minimum: 18, maximum: 65 },
+        age_max: { type: 'integer', minimum: 18, maximum: 65 },
+        genders: { type: 'string', enum: ['all', 'male', 'female'] },
+      },
+      required: ['campaign_id'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'driftpost_list_permissions',
     description: 'Inspect the granted scopes and available capabilities of the current Driftpost MCP connection.',
     inputSchema: {
@@ -463,7 +681,7 @@ async function fetchFormattedAccounts(port, token) {
   return raw.map(formatAccount);
 }
 
-async function executeMcpTool(name, args, auth, port) {
+export async function executeMcpTool(name, args, auth, port) {
   const safeArgs = args && typeof args === 'object' ? args : {};
 
   if (name === 'driftpost_list_permissions') {
@@ -522,6 +740,25 @@ async function executeMcpTool(name, args, auth, port) {
     };
   }
 
+  if (name === 'driftpost_generate_caption') {
+    const summary = String(safeArgs.summary || '').trim().slice(0, 3000);
+    if (summary.length < 8) throw new Error('Add at least a short description of the post before generating a caption.');
+    const headers = { 'Content-Type': 'application/json' };
+    if (auth.aiGrant) headers['X-Driftpost-AI-Grant'] = auth.aiGrant;
+    return await internalApi(port, '/api/ai/captions', auth.token, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        summary,
+        brand: String(safeArgs.brand || '').slice(0, 160),
+        goal: String(safeArgs.goal || '').slice(0, 400),
+        tone: String(safeArgs.tone || '').slice(0, 120),
+        only: String(safeArgs.only || ''),
+        trends: safeArgs.trends === true,
+      }),
+    });
+  }
+
   if (name === 'driftpost_list_automations') {
     const platform = String(safeArgs.platform || 'instagram');
     const path =
@@ -552,6 +789,99 @@ async function executeMcpTool(name, args, auth, port) {
       enabled_count: items.filter((i) => i.enabled).length,
       items,
     };
+  }
+
+  if (name === 'driftpost_get_analytics') {
+    if (safeArgs.mode === 'accounts') return await internalApi(port, '/api/analytics/accounts', auth.token);
+    const accountIds = Array.isArray(safeArgs.account_ids)
+      ? [...new Set(safeArgs.account_ids.map((id) => String(id || '').trim()).filter(Boolean))].slice(0, 20)
+      : [];
+    if (!accountIds.length) throw new Error('Select at least one connected account for content analytics.');
+    return await internalApi(port, '/api/analytics/content', auth.token, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ connectionIds: accountIds }),
+    });
+  }
+
+  if (name === 'driftpost_list_account_groups') {
+    return await internalApi(port, '/api/groups', auth.token);
+  }
+
+  if (name === 'driftpost_save_account_groups') {
+    return await internalApi(port, '/api/groups', auth.token, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ groups: Array.isArray(safeArgs.groups) ? safeArgs.groups : [] }),
+    });
+  }
+
+  if (name === 'driftpost_configure_automation') {
+    const platform = String(safeArgs.platform || '');
+    const targetId = encodeURIComponent(String(safeArgs.target_id || '').trim());
+    if (!targetId) throw new Error('target_id is required.');
+    const rules = safeArgs.rules && typeof safeArgs.rules === 'object' ? safeArgs.rules : {};
+    if (platform === 'google-business') {
+      return await internalApi(port, `/api/automations/google-business/${targetId}`, auth.token, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...rules, enabled: safeArgs.enabled === true }),
+      });
+    }
+    if (!['instagram', 'facebook'].includes(platform)) throw new Error('Unsupported automation platform.');
+    return await internalApi(port, `/api/automations/${platform}/${targetId}`, auth.token, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...rules, enabled: safeArgs.enabled === true }),
+    });
+  }
+
+  if (name === 'driftpost_list_business_reviews') {
+    const id = encodeURIComponent(String(safeArgs.location_id || '').trim());
+    if (!id) throw new Error('location_id is required.');
+    return await internalApi(port, `/api/automations/google-business/${id}/reviews`, auth.token);
+  }
+
+  if (name === 'driftpost_reply_business_review') {
+    const locationId = encodeURIComponent(String(safeArgs.location_id || '').trim());
+    const reviewId = encodeURIComponent(String(safeArgs.review_id || '').trim());
+    const comment = String(safeArgs.comment || '').trim();
+    if (!locationId || !reviewId || !comment) throw new Error('location_id, review_id and comment are required.');
+    return await internalApi(port, `/api/automations/google-business/${locationId}/reviews/${reviewId}/reply`, auth.token, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ comment }),
+    });
+  }
+
+  if (name === 'driftpost_move_scheduled_post') {
+    const postId = encodeURIComponent(String(safeArgs.post_id || '').trim());
+    if (!postId) throw new Error('post_id is required.');
+    return await internalApi(port, `/api/schedules/${postId}`, auth.token, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scheduled_at: String(safeArgs.scheduled_at || '') }),
+    });
+  }
+
+  if (name === 'driftpost_disconnect_account') {
+    const accountId = encodeURIComponent(String(safeArgs.account_id || '').trim());
+    if (!accountId) throw new Error('account_id is required.');
+    return await internalApi(port, `/api/connections/${accountId}`, auth.token, { method: 'DELETE' });
+  }
+
+  if (name === 'driftpost_delete_published_post') {
+    const post = {
+      platform: String(safeArgs.platform || ''),
+      postId: String(safeArgs.post_id || ''),
+      connectionId: String(safeArgs.account_id || ''),
+    };
+    if (!post.postId || !post.connectionId) throw new Error('post_id and account_id are required.');
+    return await internalApi(port, '/api/posts', auth.token, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ posts: [post] }),
+    });
   }
 
   if (
@@ -616,6 +946,90 @@ async function executeMcpTool(name, args, auth, port) {
     const jobId = String(safeArgs.job_id || '').trim();
     if (!jobId) throw new Error('job_id is required.');
     return await internalApi(port, `/api/jobs/${encodeURIComponent(jobId)}`, auth.token);
+  }
+
+  if (name === 'driftpost_list_meta_ads') {
+    const data = await internalApi(port, '/api/automations/meta-ads', auth.token);
+    const requestedStatus = String(safeArgs.status || 'all');
+    const campaigns = (Array.isArray(data.campaigns) ? data.campaigns : [])
+      .filter((item) => requestedStatus === 'all' || item.status === requestedStatus)
+      .slice(0, Math.max(1, Math.min(30, Number(safeArgs.limit) || 20)))
+      .map((item) => ({
+        id: item.id,
+        name: item.name || item.primary_text?.slice(0, 80) || 'Meta campaign',
+        status: item.status,
+        ad_account_name: item.ad_account_name,
+        objective: item.objective,
+        currency: item.currency,
+        daily_budget: item.budget_amount,
+        start_time: item.start_time,
+        end_time: item.end_time,
+        meta_campaign_id: item.meta_campaign_id,
+        meta_adset_id: item.meta_adset_id,
+        primary_text: item.primary_text,
+        headline: item.headline,
+      }));
+    return { total: campaigns.length, campaigns };
+  }
+
+  if (name === 'driftpost_get_meta_ad_assets') {
+    const data = await internalApi(port, '/api/automations/meta-ads', auth.token);
+    return {
+      connected: Boolean(data.connected),
+      connections: data.connections || [],
+      ad_accounts: data.ad_accounts || [],
+      pages: data.pages || [],
+      asset_error: data.asset_error || null,
+    };
+  }
+
+  if (name === 'driftpost_prepare_meta_ad') {
+    const form = new FormData();
+    form.append('existing_video_url', String(safeArgs.existing_media_url || '').trim());
+    form.append('objective', String(safeArgs.objective || ''));
+    form.append('conversation_platform', String(safeArgs.conversation_platform || ''));
+    form.append('ad_account_id', String(safeArgs.ad_account_id || ''));
+    form.append('page_id', String(safeArgs.page_id || ''));
+    form.append('whatsapp_number', String(safeArgs.whatsapp_number || ''));
+    form.append('locations', JSON.stringify(Array.isArray(safeArgs.locations) ? safeArgs.locations : []));
+    form.append('location', (Array.isArray(safeArgs.locations) ? safeArgs.locations : []).map((item) => item.label).join('; ').slice(0, 1600));
+    form.append('budget_amount', String(safeArgs.budget_amount || ''));
+    form.append('start_time', String(safeArgs.start_time || ''));
+    form.append('end_time', String(safeArgs.end_time || ''));
+    if (safeArgs.ad_note) form.append('ad_note', String(safeArgs.ad_note).slice(0, 800));
+    return await internalApi(port, '/api/automations/meta-ads/prepare', auth.token, {
+      method: 'POST',
+      body: form,
+    });
+  }
+
+  if (name === 'driftpost_approve_meta_ad') {
+    const id = encodeURIComponent(String(safeArgs.campaign_id || '').trim());
+    if (!id) throw new Error('campaign_id is required.');
+    return await internalApi(port, `/api/automations/meta-ads/${id}/approve`, auth.token, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+  }
+
+  if (name === 'driftpost_edit_published_ad') {
+    const campaignId = String(safeArgs.campaign_id || '').trim();
+    if (!campaignId) throw new Error('campaign_id is required.');
+    const updates = {};
+    if (safeArgs.name !== undefined) updates.name = String(safeArgs.name || '').trim().slice(0, 180);
+    if (safeArgs.daily_budget !== undefined) updates.daily_budget = Number(safeArgs.daily_budget);
+    if (safeArgs.end_time !== undefined) updates.end_time = String(safeArgs.end_time || '').trim();
+    if (safeArgs.status !== undefined) updates.status = String(safeArgs.status || '').toUpperCase();
+    if (safeArgs.age_min !== undefined) updates.age_min = Number(safeArgs.age_min);
+    if (safeArgs.age_max !== undefined) updates.age_max = Number(safeArgs.age_max);
+    if (safeArgs.genders !== undefined) updates.genders = String(safeArgs.genders || '').toLowerCase();
+    if (!Object.keys(updates).length) throw new Error('Provide at least one supported campaign change.');
+    return await internalApi(port, `/api/automations/meta-ads/${encodeURIComponent(campaignId)}`, auth.token, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updates),
+    });
   }
 
   if (name === 'driftpost_publish_post' || name === 'driftpost_schedule_post') {
