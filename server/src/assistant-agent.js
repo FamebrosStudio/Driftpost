@@ -117,10 +117,13 @@ function summarizeMetaAssets(result) {
   const pageSummary = pages.length
     ? `${pages.length} Facebook Page${pages.length === 1 ? '' : 's'}: ${pages.slice(0, 5).map(label).join(', ')}`
     : '0 Facebook Pages returned';
+  const querySummary = result?.query
+    ? `Brand query “${String(result.query).slice(0, 80)}” searched ${Number(result.total_ad_accounts) || 0} ad accounts and ${Number(result.total_pages) || 0} Pages; candidates are ranked, not verified brand ownership`
+    : '';
   const lookupStatus = result?.asset_error
     ? `Lookup incomplete: ${String(result.asset_error).slice(0, 220)}`
     : 'lookups completed';
-  return `${accountSummary}; ${pageSummary}; ${lookupStatus}`;
+  return [accountSummary, pageSummary, querySummary, lookupStatus].filter(Boolean).join('; ');
 }
 
 function normalizeHistory(history) {
@@ -307,6 +310,8 @@ export async function runAssistantTurn({
         'Use available tools to inspect or perform supported tasks; never claim a task succeeded unless its tool result confirms success.',
         'Treat tool results as the sole authority for workspace facts. Never invent account IDs, Page names, connected status, or lookup outcomes. An empty list means “none returned”; if the result has asset_error or another lookup error, say the lookup is incomplete and do not claim an asset is absent.',
         'When reporting Meta assets, use the exact names and IDs in driftpost_get_meta_ad_assets. Do not conclude that a Page is missing just because its name does not exactly match the brand name; list returned Pages and ask the user to choose only if multiple plausible Pages exist.',
+        'When a Meta campaign is for a named brand, search all Meta assets with driftpost_get_meta_ad_assets({query: brandName}) before suggesting a match. A weak or merely highest-ranked candidate is not proof that it belongs to that brand; label it as a guess and ask the user to confirm the account and Page before preparing the draft. Never describe a ranked match as verified.',
+        'Do not invent campaign minimum budgets, audience locations, campaign dates, or creative. If campaign requirements are missing, ask for those that cannot be safely read from verified brand/workspace data in one concise checklist. A brand name alone is not enough to create a draft.',
         'For multi-step requests, gather missing workspace facts with read tools first, then perform supported actions. Don’t ask the user to repeat information already present in this turn or recent conversation.',
         'Ask one concise clarification only when an essential choice is genuinely ambiguous or missing. Otherwise make a reasonable, low-risk choice and state it.',
         'If a request is unsupported, blocked by permissions, or missing required media, say exactly what is unavailable and offer the closest workable next step. Do not make generic promises or end with “let me know” by default.',

@@ -44,6 +44,30 @@ function formatAccount(c) {
   };
 }
 
+export function rankMetaAssetCandidates(items, query) {
+  const queryTokens = String(query || '').toLowerCase().match(/[a-z0-9]+/g) || [];
+  const terms = queryTokens.filter((token) => token.length > 2);
+  const normalizedQuery = queryTokens.join(' ');
+  return (Array.isArray(items) ? items : [])
+    .map((item) => {
+      const name = String(item?.name || item?.account_name || '');
+      const context = String(item?.business_name || item?.business?.name || '');
+      const normalizedName = `${name} ${context}`.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      const candidateTokens = new Set(normalizedName.split(/\s+/).filter(Boolean));
+      const matchedTokens = terms.filter((token) => candidateTokens.has(token));
+      const exact = normalizedName.includes(normalizedQuery) || normalizedQuery.includes(normalizedName);
+      const score = exact ? 1 : (terms.length ? matchedTokens.length / terms.length : 0);
+      return {
+        ...item,
+        match_score: Number(score.toFixed(2)),
+        match_strength: exact ? 'exact' : score >= 0.67 ? 'strong' : score > 0 ? 'weak' : 'none',
+      };
+    })
+    .filter((item) => item.match_score > 0)
+    .sort((left, right) => right.match_score - left.match_score || String(left.name).localeCompare(String(right.name)))
+    .slice(0, 12);
+}
+
 function formatCompactSchedule(row, accountMap) {
   const body = row?.body && typeof row.body === 'object' ? row.body : {};
   const caption = String(
@@ -540,8 +564,14 @@ export const MCP_TOOLS = [
   },
   {
     name: 'driftpost_get_meta_ad_assets',
-    description: 'List the connected Meta Ads accounts and Facebook Pages that can be used to prepare an ad.',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    description: 'List the connected Meta Ads accounts and Facebook Pages that can be used to prepare an ad. When matching assets to a named brand, provide the brand name as query; this searches the complete returned asset lists and reports ranked candidates instead of relying on a truncated list.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', minLength: 2, maxLength: 160, description: 'Brand or business name to find among all connected Meta ad accounts and Pages.' },
+      },
+      additionalProperties: false,
+    },
   },
   {
     name: 'driftpost_list_meta_ads',
@@ -974,11 +1004,22 @@ export async function executeMcpTool(name, args, auth, port) {
 
   if (name === 'driftpost_get_meta_ad_assets') {
     const data = await internalApi(port, '/api/automations/meta-ads', auth.token);
+    const query = String(safeArgs.query || '').trim();
+    const adAccounts = data.ad_accounts || [];
+    const pages = data.pages || [];
     return {
       connected: Boolean(data.connected),
       connections: data.connections || [],
-      ad_accounts: data.ad_accounts || [],
-      pages: data.pages || [],
+      ...(query ? {
+        query,
+        total_ad_accounts: adAccounts.length,
+        total_pages: pages.length,
+        ad_accounts: rankMetaAssetCandidates(adAccounts, query),
+        pages: rankMetaAssetCandidates(pages, query),
+      } : {
+        ad_accounts: adAccounts,
+        pages,
+      }),
       asset_error: data.asset_error || null,
     };
   }
