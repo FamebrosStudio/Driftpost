@@ -16,7 +16,26 @@ const APPROVAL_TOOLS = new Set([
 ]);
 const MAX_TOOL_STEPS = 8;
 const PENDING_TTL_MS = 10 * 60 * 1000;
+const MAX_TOOL_RESULT_CHARS = 12_000;
 const pendingActions = new Map();
+const PARALLEL_SAFE_TOOLS = new Set([
+  'driftpost_list_accounts',
+  'driftpost_search_accounts',
+  'driftpost_get_brand_profile',
+  'driftpost_list_scheduled_posts',
+  'driftpost_get_post_history',
+  'driftpost_get_failed_posts',
+  'driftpost_list_automations',
+  'driftpost_get_publish_status',
+  'driftpost_generate_caption',
+  'driftpost_get_meta_ad_assets',
+  'driftpost_list_meta_ads',
+  'driftpost_get_analytics',
+  'driftpost_list_account_groups',
+  'driftpost_list_business_reviews',
+  'driftpost_list_permissions',
+  'driftpost_search_web',
+]);
 
 const webSearchTool = {
   type: 'function',
@@ -50,6 +69,38 @@ const navigateTool = {
 function safeJsonObject(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   return value;
+}
+
+function compactToolValue(value, { stringLimit, arrayLimit, objectLimit }, depth = 0) {
+  if (typeof value === 'string') {
+    return value.length > stringLimit ? `${value.slice(0, stringLimit)}…[trimmed]` : value;
+  }
+  if (Array.isArray(value)) {
+    return value.slice(0, arrayLimit).map((item) => compactToolValue(item, { stringLimit, arrayLimit, objectLimit }, depth + 1));
+  }
+  if (!value || typeof value !== 'object') return value;
+  if (depth >= 4) return { truncated: true };
+  return Object.fromEntries(
+    Object.entries(value)
+      .slice(0, objectLimit)
+      .map(([key, item]) => [key, compactToolValue(item, { stringLimit, arrayLimit, objectLimit }, depth + 1)]),
+  );
+}
+
+function serializeToolResult(result) {
+  for (const limits of [
+    { stringLimit: 1400, arrayLimit: 30, objectLimit: 30 },
+    { stringLimit: 600, arrayLimit: 12, objectLimit: 18 },
+    { stringLimit: 240, arrayLimit: 4, objectLimit: 10 },
+  ]) {
+    const content = JSON.stringify(compactToolValue(result, limits));
+    if (content.length <= MAX_TOOL_RESULT_CHARS) return content;
+  }
+  return JSON.stringify({
+    truncated: true,
+    message: 'The tool returned more data than can fit in one assistant turn. Use narrower filters or ask for a specific account/item.',
+    fields: result && typeof result === 'object' && !Array.isArray(result) ? Object.keys(result).slice(0, 30) : [],
+  });
 }
 
 function normalizeHistory(history) {
@@ -204,7 +255,9 @@ export async function runAssistantTurn({
     onEvent({ type: 'navigate', page: requestedPage });
     const pageLabel = requestedPage === 'meta-ads'
       ? 'Meta Ads management'
-      : requestedPage.replaceAll('-', ' ');
+      : requestedPage === 'home'
+        ? 'Overview dashboard'
+        : requestedPage.replaceAll('-', ' ');
     onEvent({ type: 'tool_result', tool: 'driftpost_open_workspace_page', summary: `Opened ${pageLabel}` });
     return {
       type: 'final',
@@ -222,11 +275,12 @@ export async function runAssistantTurn({
       content: [
         'You are Driftpost Assistant, a capable operator for the signed-in user’s Driftpost workspace.',
         'Be a practical, proactive operator: understand the goal, use the fewest reliable tool calls to complete it, then report the concrete outcome.',
+        'For independent read-only questions, call the relevant tools together instead of making one tool call and one model round-trip at a time.',
         'Use available tools to inspect or perform supported tasks; never claim a task succeeded unless its tool result confirms success.',
         'For multi-step requests, gather missing workspace facts with read tools first, then perform supported actions. Don’t ask the user to repeat information already present in this turn or recent conversation.',
         'Ask one concise clarification only when an essential choice is genuinely ambiguous or missing. Otherwise make a reasonable, low-risk choice and state it.',
         'If a request is unsupported, blocked by permissions, or missing required media, say exactly what is unavailable and offer the closest workable next step. Do not make generic promises or end with “let me know” by default.',
-        'When the user explicitly asks to open, go to, or switch to a Driftpost page, navigate to that exact page. Meta Ads is a tab inside Automations, not Analytics.',
+        'When the user explicitly asks to open, go to, or switch to a Driftpost page, navigate to that exact page. “Overview” means the home/dashboard page, not Analytics. Meta Ads is a tab inside Automations, not Analytics.',
         'When the user asks for an action, do not merely navigate to a related page or describe how to do it if an available tool can perform it.',
         `The user is currently viewing: ${String(currentView || 'workspace').slice(0, 80)}.`,
         'You may operate only on the authenticated user’s Driftpost accounts and data. Never request or expose access tokens, passwords, or secrets.',
@@ -265,6 +319,66 @@ export async function runAssistantTurn({
       return { type: 'final', message: content.trim() || 'I could not complete that request.' };
     }
     messages.push(assistantMessage);
+
+    const requestedToolNames = calls.map((call) => String(call?.function?.name || ''));
+    const canParallelize = calls.length > 1
+      && toolSteps + calls.length <= MAX_TOOL_STEPS
+      && requestedToolNames.every((name) => PARALLEL_SAFE_TOOLS.has(name));
+    if (canParallelize) {
+      const toolMessages = await Promise.all(calls.map(async (call, index) => {
+        const name = requestedToolNames[index];
+        let args;
+        try {
+          args = safeJsonObject(JSON.parse(String(call?.function?.arguments || '{}')));
+        } catch {
+          return {
+            role: 'tool',
+            tool_call_id: call.id,
+            content: JSON.stringify({ error: 'Tool arguments were invalid JSON.' }),
+          };
+        }
+        toolSteps += 1;
+        onEvent({ type: 'tool_start', tool: name });
+        try {
+          let result;
+          if (name === 'driftpost_open_workspace_page') {
+            const pages = new Set(['home', 'create', 'calendar', 'analytics', 'automations', 'meta-ads', 'history', 'accounts', 'settings', 'team-video', 'feed-it']);
+            if (!pages.has(String(args.page || ''))) throw new Error('That workspace page is not available.');
+            onEvent({ type: 'navigate', page: args.page });
+            result = { ok: true, opened: args.page };
+          } else {
+            result = name === 'driftpost_search_web'
+              ? await runWebSearch(args.query)
+              : await executeMcpTool(name, args, auth, port);
+          }
+          onEvent({
+            type: 'tool_result',
+            tool: name,
+            summary: name === 'driftpost_search_web'
+              ? `Found ${result.sources.length} cited source${result.sources.length === 1 ? '' : 's'}`
+              : name === 'driftpost_open_workspace_page'
+                ? `Opened ${args.page === 'home' ? 'overview dashboard' : String(args.page).replaceAll('-', ' ')}`
+                : `Completed ${name.replace(/^driftpost_/, '').replaceAll('_', ' ')}`,
+            ...(name === 'driftpost_search_web' ? { sources: result.sources } : {}),
+          });
+          return {
+            role: 'tool',
+            tool_call_id: call.id,
+            content: serializeToolResult(result),
+          };
+        } catch (error) {
+          const detail = String(error?.message || 'Tool failed.').slice(0, 500);
+          onEvent({ type: 'tool_error', tool: name, summary: detail });
+          return {
+            role: 'tool',
+            tool_call_id: call.id,
+            content: JSON.stringify({ error: detail }),
+          };
+        }
+      }));
+      messages.push(...toolMessages);
+      continue;
+    }
 
     for (const call of calls) {
       if (toolSteps >= MAX_TOOL_STEPS) {
@@ -341,7 +455,7 @@ export async function runAssistantTurn({
         messages.push({
           role: 'tool',
           tool_call_id: call.id,
-          content: JSON.stringify(result).slice(0, 12000),
+          content: serializeToolResult(result),
         });
       } catch (error) {
         const detail = String(error?.message || 'Tool failed.').slice(0, 500);

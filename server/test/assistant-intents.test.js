@@ -19,6 +19,13 @@ test('short contextual section changes are understood', () => {
   assert.equal(detectWorkspaceNavigation('on Meta Ads'), 'meta-ads');
 });
 
+test('overview requests, including common spelling mistakes, open the home dashboard', () => {
+  assert.equal(detectWorkspaceNavigation('open overview'), 'home');
+  assert.equal(detectWorkspaceNavigation('open owerview'), 'home');
+  assert.equal(detectWorkspaceNavigation('open owervew'), 'home');
+  assert.equal(detectWorkspaceNavigation('take me to the dashboard'), 'home');
+});
+
 test('explicit workspace navigation phrases map to the right destination', () => {
   assert.equal(detectWorkspaceNavigation('go to automations'), 'automations');
   assert.equal(detectWorkspaceNavigation('open my posting calendar'), 'calendar');
