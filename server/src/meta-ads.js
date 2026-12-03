@@ -208,31 +208,85 @@ export async function fetchMetaAdAssets(userToken) {
   return { adAccounts, pages, assetErrors };
 }
 
+async function fetchAllMetaPages(firstUrl, label) {
+  let nextUrl = firstUrl;
+  const rows = [];
+  const seenUrls = new Set();
+  while (nextUrl) {
+    if (seenUrls.has(nextUrl)) throw new Error(`Meta returned a repeated ${label} page; refusing to show an incomplete list.`);
+    seenUrls.add(nextUrl);
+    const data = await graphFetchJson(nextUrl, {}, 20000);
+    rows.push(...(Array.isArray(data.data) ? data.data : []));
+    const rawNext = String(data.paging?.next || '');
+    if (!rawNext) {
+      nextUrl = '';
+      continue;
+    }
+    let parsedNext;
+    try { parsedNext = new URL(rawNext); } catch {
+      throw new Error(`Meta returned an invalid ${label} pagination link.`);
+    }
+    if (parsedNext.protocol !== 'https:' || parsedNext.hostname !== 'graph.facebook.com') {
+      throw new Error(`Meta returned an unsafe ${label} pagination link.`);
+    }
+    if (seenUrls.size >= 100) {
+      throw new Error(`Meta returned more than 10,000 ${label}. Narrow the selected account before continuing.`);
+    }
+    nextUrl = parsedNext.toString();
+  }
+  return rows;
+}
+
+function normalizeMetaAdset(s) {
+  return {
+    id: String(s.id),
+    name: String(s.name || `AdSet ${s.id}`),
+    status: String(s.effective_status || s.status || 'ACTIVE').toUpperCase(),
+    campaign_id: String(s.campaign_id || s.campaign?.id || ''),
+    campaign_name: String(s.campaign?.name || ''),
+    objective: String(s.campaign?.objective || 'OUTCOME_ENGAGEMENT').toUpperCase(),
+    campaign_status: String(s.campaign?.effective_status || ''),
+    destination_type: String(s.destination_type || '').toUpperCase(),
+    optimization_goal: String(s.optimization_goal || '').toUpperCase(),
+    page_id: String(s.promoted_object?.page_id || ''),
+    whatsapp_number: String(s.promoted_object?.whatsapp_phone_number || ''),
+    daily_budget: s.daily_budget ? Number(s.daily_budget) : null,
+    start_time: s.start_time || null,
+    end_time: s.end_time || null,
+  };
+}
+
+export async function fetchMetaCampaigns({ adAccountId, userToken }) {
+  const actId = String(adAccountId || '').startsWith('act_')
+    ? String(adAccountId)
+    : `act_${adAccountId}`;
+  if (!actId || actId === 'act_' || !userToken) return [];
+  const fields = 'id,name,status,effective_status,objective,start_time,stop_time';
+  const url = `${ADS_GRAPH}/${encodeURIComponent(actId)}/campaigns?fields=${encodeURIComponent(fields)}&limit=100&access_token=${encodeURIComponent(userToken)}`;
+  const rows = await fetchAllMetaPages(url, 'campaigns');
+  return rows
+    .filter((campaign) => campaign?.id)
+    .map((campaign) => ({
+      id: String(campaign.id),
+      name: String(campaign.name || `Campaign ${campaign.id}`),
+      status: String(campaign.effective_status || campaign.status || 'UNKNOWN').toUpperCase(),
+      objective: String(campaign.objective || 'OUTCOME_ENGAGEMENT').toUpperCase(),
+      start_time: campaign.start_time || null,
+      end_time: campaign.stop_time || null,
+    }));
+}
+
 export async function fetchMetaAdsets({ adAccountId, userToken }) {
   const actId = String(adAccountId || '').startsWith('act_')
     ? String(adAccountId)
     : `act_${adAccountId}`;
   if (!actId || actId === 'act_' || !userToken) return [];
-  const fields = 'id,name,status,effective_status,campaign_id,campaign{id,name,objective},destination_type,optimization_goal,daily_budget,lifetime_budget,promoted_object,start_time,end_time';
-  const url = `${ADS_GRAPH}/${encodeURIComponent(actId)}/adsets?fields=${encodeURIComponent(fields)}&limit=50&access_token=${encodeURIComponent(userToken)}`;
-  const data = await graphFetchJson(url, {}, 20000);
-  return (data.data || [])
+  const fields = 'id,name,status,effective_status,campaign_id,campaign{id,name,objective,effective_status},destination_type,optimization_goal,daily_budget,lifetime_budget,promoted_object,start_time,end_time';
+  const url = `${ADS_GRAPH}/${encodeURIComponent(actId)}/adsets?fields=${encodeURIComponent(fields)}&limit=100&access_token=${encodeURIComponent(userToken)}`;
+  const rows = await fetchAllMetaPages(url, 'AdSets');
+  return rows
     .filter((s) => s?.id && !['DELETED', 'ARCHIVED'].includes(String(s.effective_status || s.status || '').toUpperCase()))
-    .map((s) => ({
-      id: String(s.id),
-      name: String(s.name || `AdSet ${s.id}`),
-      status: String(s.effective_status || s.status || 'ACTIVE').toUpperCase(),
-      campaign_id: String(s.campaign_id || s.campaign?.id || ''),
-      campaign_name: String(s.campaign?.name || ''),
-      objective: String(s.campaign?.objective || 'OUTCOME_ENGAGEMENT').toUpperCase(),
-      destination_type: String(s.destination_type || '').toUpperCase(),
-      optimization_goal: String(s.optimization_goal || '').toUpperCase(),
-      page_id: String(s.promoted_object?.page_id || ''),
-      whatsapp_number: String(s.promoted_object?.whatsapp_phone_number || ''),
-      daily_budget: s.daily_budget ? Number(s.daily_budget) : null,
-      start_time: s.start_time || null,
-      end_time: s.end_time || null,
-    }));
+    .map(normalizeMetaAdset);
 }
 
 // --- Existing Instagram / Facebook Video & Reel Resolution (Zero Download) ---

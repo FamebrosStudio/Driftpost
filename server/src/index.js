@@ -24,7 +24,7 @@ import { learnedVoice, markLatestUsed, markUsed, recordGeneration } from './capt
 import { consentState, forgetUser, hasPersonalisationConsent, recordConsent, POLICY_VERSION, PURPOSES } from './consent.js';
 import { setVideoThumbnail, uploadVideoResumable, validAccessToken } from './youtube-upload.js';
 import { deleteFacebookPost, discoverInstagramAccount, exchangeMetaCode, facebookAuthorizationUrl, getMetaPages, longLivedToken, metaAuthorizationUrl, metaBusinessLoginUrl, metaConnectionErrorMessage, publishFacebook, publishInstagram, subscribeInstagramWebhooks, sendInstagramPrivateReply, subscribeFacebookWebhooks } from './meta.js';
-import { ALLOWED_OBJECTIVES, analyzeAdMedia, analyzeExistingMetaPost, CONVERSATION_PLATFORMS, DEFAULT_PLACEMENTS, extractVideoThumbnailBuffer, fetchMetaAdAssets, fetchMetaAdsets, fetchMetaMe, generateEngagementAdCopy, listPageRecentMedia, metaAdsAuthorizationUrl, pauseMetaAdCampaign, publishWithFundingCascade, resolveExistingMetaVideoLink, resolveMetaGeoLocation, resolveMetaInterests, searchMetaAdLibrary, updatePublishedMetaAd } from './meta-ads.js';
+import { ALLOWED_OBJECTIVES, analyzeAdMedia, analyzeExistingMetaPost, CONVERSATION_PLATFORMS, DEFAULT_PLACEMENTS, extractVideoThumbnailBuffer, fetchMetaAdAssets, fetchMetaAdsets, fetchMetaCampaigns, fetchMetaMe, generateEngagementAdCopy, listPageRecentMedia, metaAdsAuthorizationUrl, pauseMetaAdCampaign, publishWithFundingCascade, resolveExistingMetaVideoLink, resolveMetaGeoLocation, resolveMetaInterests, searchMetaAdLibrary, updatePublishedMetaAd } from './meta-ads.js';
 import { normalizeMetaAdLocations, toMetaCustomGeoLocations } from './meta-ad-locations.js';
 import { createPkcePair, exchangeXCode, getXUser, xAuthorizationUrl } from './x.js';
 import { createXPost, deleteXPost, uploadXMedia, validXAccessToken } from './x-publish.js';
@@ -2412,6 +2412,20 @@ app.patch('/api/automations/meta-ads/:id', requireUser, strictBurstLimit, async 
     res.json({ campaign: updated, meta: metaResult });
   } catch (error) {
     res.status(502).json({ error: String(error?.message || 'Could not update this Meta campaign.').slice(0, 500) });
+  }
+});
+
+app.get('/api/automations/meta-ads/campaigns', requireUser, burstLimit, async (req, res) => {
+  try {
+    const adAccountId = String(req.query?.ad_account_id || '').trim();
+    if (!adAccountId) return res.status(400).json({ error: 'Select an ad account first.' });
+    const conn = await getLatestMetaAdConnection(req.user.id);
+    const userToken = conn?.encrypted_tokens ? String(decryptJson(conn.encrypted_tokens)?.access_token || '').trim() : '';
+    if (!userToken) return res.status(400).json({ error: 'Connect Meta Ads first.' });
+    const campaigns = await fetchMetaCampaigns({ adAccountId, userToken });
+    res.json({ campaigns, total: campaigns.length });
+  } catch (e) {
+    res.status(502).json({ error: e?.message || 'Could not load existing Meta campaigns.' });
   }
 });
 

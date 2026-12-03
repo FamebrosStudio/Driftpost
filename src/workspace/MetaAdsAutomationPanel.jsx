@@ -86,7 +86,9 @@ export default function MetaAdsAutomationPanel({ session }) {
   const [createMode, setCreateMode] = useState('new'); // 'new' | 'existing_adset'
   const [objective, setObjective] = useState('OUTCOME_ENGAGEMENT');
   const [targetParentAdset, setTargetParentAdset] = useState(null);
+  const [existingCampaigns, setExistingCampaigns] = useState([]);
   const [existingAdsets, setExistingAdsets] = useState([]);
+  const [selectedCampaignId, setSelectedCampaignId] = useState('');
   const [loadingAdsets, setLoadingAdsets] = useState(false);
   const [selectedAdsetId, setSelectedAdsetId] = useState('');
   const [adAccountId, setAdAccountId] = useState(() => {
@@ -138,6 +140,14 @@ export default function MetaAdsAutomationPanel({ session }) {
   const selectedPage = useMemo(
     () => pages.find((p) => p.id === pageId) || null,
     [pages, pageId]
+  );
+  const campaignAdsets = useMemo(
+    () => existingAdsets.filter((adset) => adset.campaign_id === selectedCampaignId),
+    [existingAdsets, selectedCampaignId]
+  );
+  const selectedExistingAdset = useMemo(
+    () => existingAdsets.find((adset) => adset.id === selectedAdsetId) || null,
+    [existingAdsets, selectedAdsetId]
   );
 
   const hydrateReview = useCallback((camp) => {
@@ -229,12 +239,28 @@ export default function MetaAdsAutomationPanel({ session }) {
     if (createMode !== 'existing_adset' || !adAccountId || !token) return undefined;
     let active = true;
     setLoadingAdsets(true);
-    api(`/api/automations/meta-ads/adsets?ad_account_id=${encodeURIComponent(adAccountId)}`, token)
-      .then((data) => {
+    setExistingCampaigns([]);
+    setExistingAdsets([]);
+    setSelectedCampaignId('');
+    setSelectedAdsetId('');
+    const accountQuery = `ad_account_id=${encodeURIComponent(adAccountId)}`;
+    Promise.all([
+      api(`/api/automations/meta-ads/campaigns?${accountQuery}`, token),
+      api(`/api/automations/meta-ads/adsets?${accountQuery}`, token),
+    ])
+      .then(([campaignData, adsetData]) => {
         if (!active) return;
-        const list = data.adsets || [];
-        setExistingAdsets(list);
-        setSelectedAdsetId((prev) => (prev && list.some((s) => s.id === prev) ? prev : list[0]?.id || ''));
+        const campaigns = campaignData.campaigns || [];
+        const adsets = adsetData.adsets || [];
+        setExistingCampaigns(campaigns);
+        setExistingAdsets(adsets);
+        const campaignId = campaigns.find((campaign) => adsets.some((adset) => adset.campaign_id === campaign.id))?.id
+          || campaigns[0]?.id
+          || '';
+        const firstAdset = adsets.find((adset) => adset.campaign_id === campaignId);
+        setSelectedCampaignId(campaignId);
+        setSelectedAdsetId(firstAdset?.id || '');
+        setPageId(firstAdset?.page_id || '');
       })
       .catch((e) => {
         if (active) setError(e.message || 'Could not load existing Meta AdSets.');
@@ -349,7 +375,7 @@ export default function MetaAdsAutomationPanel({ session }) {
       const chosenAdset = existingAdsets.find((s) => s.id === selectedAdsetId);
       if (!chosenAdset) return setError('Select an existing Meta AdSet first.');
       const resolvedPageId = chosenAdset.page_id || pageId;
-      const resolvedPage = pages.find((p) => p.id === resolvedPageId) || selectedPage;
+      const resolvedPage = pages.find((p) => p.id === resolvedPageId) || null;
       if (!resolvedPageId) return setError('Select a Facebook Page for this AdSet.');
 
       preparingRef.current = true;
@@ -990,7 +1016,7 @@ export default function MetaAdsAutomationPanel({ session }) {
                       className={`ma-mode-btn ${createMode === 'existing_adset' ? 'is-active' : ''}`}
                       onClick={() => setCreateMode('existing_adset')}
                     >
-                      Use Existing AdSet
+                      Use Existing Campaign / AdSet
                     </button>
                   </div>
                   {createMode === 'new' ? (
@@ -1034,24 +1060,75 @@ export default function MetaAdsAutomationPanel({ session }) {
                   </select>
                 </div>
                 {createMode === 'existing_adset' ? (
-                  <div className="ma-field">
-                    <label>Select Existing Meta AdSet {loadingAdsets ? '(Loading…)' : ''}</label>
-                    <select
-                      value={selectedAdsetId}
-                      onChange={(e) => setSelectedAdsetId(e.target.value)}
-                      disabled={loadingAdsets}
-                      required
-                    >
-                      {existingAdsets.length === 0 ? (
-                        <option value="">{loadingAdsets ? 'Loading live Meta AdSets…' : 'No existing AdSets on this Ad Account'}</option>
-                      ) : null}
-                      {existingAdsets.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name} ({objectiveLabel(s.objective)} · {s.status})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  <>
+                    <div className="ma-field">
+                      <label>Select Existing Campaign {loadingAdsets ? '(Loading…)' : ''}</label>
+                      <select
+                        value={selectedCampaignId}
+                        onChange={(e) => {
+                          const nextCampaignId = e.target.value;
+                          const nextAdset = existingAdsets.find((adset) => adset.campaign_id === nextCampaignId);
+                          setSelectedCampaignId(nextCampaignId);
+                          setSelectedAdsetId(nextAdset?.id || '');
+                          setPageId(nextAdset?.page_id || '');
+                        }}
+                        disabled={loadingAdsets || existingCampaigns.length === 0}
+                        required
+                      >
+                        {existingCampaigns.length === 0 ? (
+                          <option value="">{loadingAdsets ? 'Loading all campaigns…' : 'No campaigns found on this account'}</option>
+                        ) : null}
+                        {existingCampaigns.map((campaign) => (
+                          <option key={campaign.id} value={campaign.id}>
+                            {campaign.name}{campaign.status ? ` · ${campaign.status}` : ''} · {objectiveLabel(campaign.objective)}
+                          </option>
+                        ))}
+                      </select>
+                      <small>{existingCampaigns.length} existing campaign{existingCampaigns.length === 1 ? '' : 's'} loaded from this ad account.</small>
+                    </div>
+                    <div className="ma-field">
+                      <label>Select AdSet in Campaign</label>
+                      <select
+                        value={selectedAdsetId}
+                        onChange={(e) => {
+                          const nextAdset = existingAdsets.find((adset) => adset.id === e.target.value);
+                          setSelectedAdsetId(e.target.value);
+                          setPageId(nextAdset?.page_id || '');
+                        }}
+                        disabled={loadingAdsets || campaignAdsets.length === 0}
+                        required
+                      >
+                        {campaignAdsets.length === 0 ? (
+                          <option value="">{loadingAdsets ? 'Loading AdSets…' : 'No available AdSets in this campaign'}</option>
+                        ) : null}
+                        {campaignAdsets.map((adset) => (
+                          <option key={adset.id} value={adset.id}>
+                            {adset.name} · {adset.status}
+                          </option>
+                        ))}
+                      </select>
+                      <small>{campaignAdsets.length} AdSet{campaignAdsets.length === 1 ? '' : 's'} in the selected campaign.</small>
+                    </div>
+                    <div className="ma-field">
+                      <label>Facebook Page / IG Identity</label>
+                      {selectedExistingAdset?.page_id ? (
+                        <div className="ma-existing-box">
+                          {selectedPage?.id === selectedExistingAdset.page_id
+                            ? `${selectedPage.name} · ${selectedExistingAdset.page_id}`
+                            : `Page ID ${selectedExistingAdset.page_id} (from the selected AdSet)`}
+                        </div>
+                      ) : (
+                        <select value={pageId} onChange={(e) => setPageId(e.target.value)} required>
+                          <option value="">Select the Page for this AdSet</option>
+                          {pages.map((page) => (
+                            <option key={page.id} value={page.id}>
+                              {page.name}{page.instagram_username ? ` · ${page.instagram_username}` : ''}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  </>
                 ) : (
                   <div className="ma-field">
                     <label>Facebook Page / IG Identity</label>
