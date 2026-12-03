@@ -2298,6 +2298,81 @@ app.get('/api/automations/meta-ads/posts', requireUser, burstLimit, async (req, 
   }
 });
 
+// --- Synced Account Groups (Stage 1 + Google Drive & Team Video filename routing) ---
+app.get('/api/groups', requireUser, connectionsLimit, burstLimit, async (req, res) => {
+  try {
+    const { data, error } = await supabase
+      .from('account_groups')
+      .select('id, name, account_ids, platforms, updated_at')
+      .eq('user_id', req.user.id)
+      .order('created_at', { ascending: true });
+    if (error) return res.json({ groups: [] });
+    const groups = (data || []).map((row) => ({
+      id: String(row.id),
+      name: String(row.name || ''),
+      accountIds: Array.isArray(row.account_ids) ? row.account_ids.map(String) : [],
+      platforms: Array.isArray(row.platforms) ? row.platforms.map(String) : [],
+    }));
+    res.json({ groups });
+  } catch {
+    res.json({ groups: [] });
+  }
+});
+
+app.put('/api/groups', requireUser, strictBurstLimit, async (req, res) => {
+  try {
+    const raw = Array.isArray(req.body?.groups) ? req.body.groups : [];
+    const cleaned = raw
+      .slice(0, 40)
+      .map((g) => ({
+        user_id: req.user.id,
+        id: String(g?.id || '').trim().slice(0, 80),
+        name: String(g?.name || '').trim().slice(0, 120),
+        account_ids: Array.isArray(g?.accountIds)
+          ? [...new Set(g.accountIds.map((x) => String(x || '').trim()).filter(Boolean))].slice(0, 100)
+          : [],
+        platforms: Array.isArray(g?.platforms)
+          ? [...new Set(g.platforms.map((x) => String(x || '').trim().toLowerCase()).filter((p) => ['instagram', 'facebook', 'youtube', 'x'].includes(p)))]
+          : [],
+        updated_at: new Date().toISOString(),
+      }))
+      .filter((g) => g.id && g.name);
+
+    if (cleaned.length) {
+      const { error: upErr } = await supabase
+        .from('account_groups')
+        .upsert(cleaned, { onConflict: 'user_id,id' });
+      if (upErr) return res.status(500).json({ error: 'Could not save account groups.' });
+    }
+
+    const keepIds = new Set(cleaned.map((g) => g.id));
+    const { data: existing } = await supabase
+      .from('account_groups')
+      .select('id')
+      .eq('user_id', req.user.id);
+    const staleIds = (existing || []).map((r) => String(r.id)).filter((id) => !keepIds.has(id));
+    if (staleIds.length) {
+      await supabase
+        .from('account_groups')
+        .delete()
+        .eq('user_id', req.user.id)
+        .in('id', staleIds);
+    }
+
+    res.json({
+      ok: true,
+      groups: cleaned.map((g) => ({
+        id: g.id,
+        name: g.name,
+        accountIds: g.account_ids,
+        platforms: g.platforms,
+      })),
+    });
+  } catch (e) {
+    res.status(500).json({ error: e?.message || 'Could not sync account groups.' });
+  }
+});
+
 // Read account-level metrics from the official platform APIs using the
 // already-connected account token. A platform may reject metrics if the
 // account type or granted scopes do not allow them; keep that error local to

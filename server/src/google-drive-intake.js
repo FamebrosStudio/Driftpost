@@ -248,11 +248,48 @@ async function listDriveFiles(accessToken, folderId, connectedAt) {
   return files;
 }
 
+const normGroupName = (value) => String(value || '')
+  .normalize('NFKD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase()
+  .replace(/[^a-z0-9]+/g, ' ')
+  .trim();
+
+function matchUserAccountGroup(requestedName, userGroups, ownedConnections, requestedPlatforms = []) {
+  const queryNorm = normGroupName(requestedName);
+  const queryCompact = queryNorm.replace(/\s+/g, '');
+  if (!queryNorm || !Array.isArray(userGroups) || !userGroups.length) return null;
+
+  const hit = userGroups.find((g) => {
+    const gNorm = normGroupName(g?.name);
+    if (!gNorm) return false;
+    return gNorm === queryNorm || gNorm.replace(/\s+/g, '') === queryCompact;
+  });
+  if (!hit) return null;
+
+  const connById = new Map((ownedConnections || []).map((c) => [String(c.id), c]));
+  const groupAccountIds = Array.isArray(hit.account_ids) ? hit.account_ids.map(String) : [];
+  const groupPlatforms = Array.isArray(hit.platforms) ? hit.platforms.map((p) => String(p).toLowerCase()).filter(Boolean) : [];
+  const allowedPlatforms = Array.isArray(requestedPlatforms) && requestedPlatforms.length
+    ? requestedPlatforms
+    : groupPlatforms;
+
+  const destinations = groupAccountIds
+    .map((id) => connById.get(id))
+    .filter((conn) => conn && (!allowedPlatforms.length || allowedPlatforms.includes(conn.platform)));
+
+  return { group: hit, destinations };
+}
+
 export async function enqueueFiles(supabase, connection, files) {
   const { data: ownedConnections, error: connectionsError } = await supabase.from('platform_connections')
     .select('id, user_id, platform, platform_account_id, account_name, encrypted_tokens')
     .eq('user_id', connection.user_id);
   if (connectionsError) throw new Error('Could not read the connected publishing accounts.');
+  const { data: savedGroups } = await supabase.from('account_groups')
+    .select('id, name, account_ids, platforms')
+    .eq('user_id', connection.user_id);
+  const userGroups = Array.isArray(savedGroups) ? savedGroups : [];
   const { data: priorJobs } = await supabase.from(TABLE).select('drive_file_id, result').eq('owner_user_id', connection.user_id).order('created_at', { ascending: false }).limit(2000);
   const seenIds = new Set((priorJobs || []).flatMap((job) => [job.drive_file_id, ...(Array.isArray(job.result?.source_drive_files) ? job.result.source_drive_files.map((file) => file.id) : [])]));
   const imageFiles = files.filter(isIntakeImageFile).map((file) => ({ ...file, mimeType: normalizeIntakeImageMime(file) }));
@@ -269,6 +306,8 @@ export async function enqueueFiles(supabase, connection, files) {
   for (const file of imageFiles) {
     const parsed = parseDestination(file.name);
     const targetKey = parsed.accountNames.map((name) => {
+      const groupHit = matchUserAccountGroup(name, userGroups, ownedConnections || [], parsed.platforms);
+      if (groupHit?.group?.id) return `group:${groupHit.group.id}`;
       const hit = resolveDriveBrand(name);
       return hit.brand?.id || name.toLowerCase().trim();
     }).sort().join('|');
@@ -322,6 +361,20 @@ export async function enqueueFiles(supabase, connection, files) {
     if (!accountNames.length) targetErrors.push('Add at least one brand or account name before the file extension.');
     if (accountNames.length > 10) targetErrors.push('Use up to 10 comma-separated account names per upload.');
     for (const requestedName of requestedNames) {
+      const groupHit = matchUserAccountGroup(requestedName, userGroups, ownedConnections || [], parsed.platforms);
+      if (groupHit) {
+        let destinations = [...groupHit.destinations];
+        if (batch.kind === 'image') destinations = destinations.filter((item) => ['instagram', 'facebook', 'x'].includes(item.platform));
+        if (!destinations.length) {
+          targetErrors.push(`Group "${groupHit.group.name}" has no connected accounts${batch.kind === 'image' ? ' on Instagram, Facebook, or X' : ''}.`);
+          continue;
+        }
+        const key = `group:${groupHit.group.id}`;
+        const target = targetsByKey.get(key) || { brand: null, groupName: groupHit.group.name, destinations: [] };
+        target.destinations.push(...destinations);
+        targetsByKey.set(key, target);
+        continue;
+      }
       const brandHit = resolveDriveBrand(requestedName);
       const directMatch = matchDriveAccounts(requestedName, ownedConnections || []);
       if (brandHit.ambiguous) {
@@ -357,7 +410,7 @@ export async function enqueueFiles(supabase, connection, files) {
       targetsByKey.set(key, target);
     }
     const targetBrands = [...targetsByKey.values()].map((target) => {
-      const brandName = target.brand?.name || accountNames.find((name) => matchDriveAccounts(name, target.destinations).destinations.length) || parsed.accountName;
+      const brandName = target.brand?.name || target.groupName || accountNames.find((name) => matchDriveAccounts(name, target.destinations).destinations.length) || parsed.accountName;
       const instagramTags = getAssignedInstagramTags({
         brandId: target.brand?.id,
         brandName,
@@ -842,20 +895,31 @@ async function scanFolders(supabase, onlyUserId = '') {
 }
 
 export async function resolveIntakePreviewTarget(supabase, userId, { fileName = '', frames = [], transcript = '' } = {}) {
-  const { data: ownedConnections } = await supabase.from('platform_connections')
-    .select('id, user_id, platform, platform_account_id, account_name')
-    .eq('user_id', userId);
+  const [{ data: ownedConnections }, { data: savedGroups }] = await Promise.all([
+    supabase.from('platform_connections')
+      .select('id, user_id, platform, platform_account_id, account_name')
+      .eq('user_id', userId),
+    supabase.from('account_groups')
+      .select('id, name, account_ids, platforms')
+      .eq('user_id', userId),
+  ]);
   const connections = Array.isArray(ownedConnections) ? ownedConnections : [];
+  const userGroups = Array.isArray(savedGroups) ? savedGroups : [];
   const parsed = parseDestination(fileName || 'video.mp4');
   const firstAccount = parsed.accountNames[0] || parsed.accountName || '';
   let brand = null;
   let destinations = [];
 
   if (firstAccount) {
-    const hit = resolveDriveBrand(firstAccount);
-    brand = hit?.brand || null;
-    const mapped = mapBrandDestinations(brand, connections, parsed.platforms);
-    destinations = mapped.destinations || [];
+    const groupHit = matchUserAccountGroup(firstAccount, userGroups, connections, parsed.platforms);
+    if (groupHit?.destinations?.length) {
+      destinations = groupHit.destinations;
+    } else {
+      const hit = resolveDriveBrand(firstAccount);
+      brand = hit?.brand || null;
+      const mapped = mapBrandDestinations(brand, connections, parsed.platforms);
+      destinations = mapped.destinations || [];
+    }
   }
 
   if ((!brand || !destinations.length) && frames.length) {

@@ -69,6 +69,14 @@ export default function StageOnePage({ session, onNext, onNavigate, onSignOut })
     document.title = 'Stage 1 · Driftpost';
   }, []);
 
+  const syncGroupsToServer = (nextGroups) => {
+    if (!session?.access_token) return;
+    api('/api/groups', session.access_token, {
+      method: 'PUT',
+      body: JSON.stringify({ groups: nextGroups }),
+    }).catch(() => {});
+  };
+
   useEffect(() => {
     let live = true;
     setLoading(true);
@@ -77,6 +85,23 @@ export default function StageOnePage({ session, onNext, onNavigate, onSignOut })
       .then((d) => { if (live) { setConnections(d.connections || []); setConnsOk(true); } })
       .catch(() => { if (live) setConnsError('Could not load your accounts — the server may be waking up.'); })
       .finally(() => { if (live) setLoading(false); });
+    api('/api/groups', session.access_token)
+      .then((d) => {
+        if (!live || !Array.isArray(d?.groups)) return;
+        if (d.groups.length) {
+          setGroups(d.groups);
+          save('driftpost-groups', d.groups);
+        } else {
+          const local = load('driftpost-groups', []);
+          if (Array.isArray(local) && local.length) {
+            api('/api/groups', session.access_token, {
+              method: 'PUT',
+              body: JSON.stringify({ groups: local }),
+            }).catch(() => {});
+          }
+        }
+      })
+      .catch(() => {});
     return () => { live = false; };
   }, [session, reloadTick]);
 
@@ -130,6 +155,7 @@ export default function StageOnePage({ session, onNext, onNavigate, onSignOut })
     setGroups((gs) => {
       const n = gs.map((g) => (g.id === activeGroup.id ? { ...g, platforms: cur } : g));
       save('driftpost-groups', n);
+      syncGroupsToServer(n);
       return n;
     });
   };
@@ -207,13 +233,13 @@ export default function StageOnePage({ session, onNext, onNavigate, onSignOut })
     return n;
   });
   const addGroup = (group) => {
-    setGroups((gs) => { const n = [...gs.slice(-19), group]; save('driftpost-groups', n); return n; });
+    setGroups((gs) => { const n = [...gs.slice(-19), group]; save('driftpost-groups', n); syncGroupsToServer(n); return n; });
     setActiveGroupId(group.id); save('driftpost-stage1-group', group.id);
     setBuilderOpen(false);
   };
   const pickGroup = (id) => { setActiveGroupId(id); save('driftpost-stage1-group', id); };
   const removeGroup = (id) => {
-    setGroups((gs) => { const n = gs.filter((g) => g.id !== id); save('driftpost-groups', n); return n; });
+    setGroups((gs) => { const n = gs.filter((g) => g.id !== id); save('driftpost-groups', n); syncGroupsToServer(n); return n; });
     if (activeGroupId === id) { setActiveGroupId(''); save('driftpost-stage1-group', ''); }
   };
   const accountName = (id) => connById[id]?.account_name || '';
