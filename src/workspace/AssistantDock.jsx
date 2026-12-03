@@ -5,6 +5,7 @@ import { AI_ACCESS_HEADER, readAiGrantForAccessToken } from '../ai-access.js';
 import './assistant-dock.css';
 
 const TOOL_LABELS = {
+  driftpost_get_workspace_brief: 'Loading workspace context',
   driftpost_list_accounts: 'Checking connected accounts',
   driftpost_search_accounts: 'Finding the requested account',
   driftpost_get_brand_profile: 'Loading the brand profile',

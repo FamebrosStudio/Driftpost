@@ -126,6 +126,70 @@ function summarizeMetaAssets(result) {
   return [accountSummary, pageSummary, querySummary, lookupStatus].filter(Boolean).join('; ');
 }
 
+export function formatWorkspaceBrief(accountResult, groupResult) {
+  const accounts = Array.isArray(accountResult?.accounts) ? accountResult.accounts : [];
+  const groups = Array.isArray(groupResult?.groups) ? groupResult.groups : [];
+  const byId = new Map(accounts.map((account) => [String(account.id), account]));
+  return {
+    accounts: {
+      status: accountResult?.error ? 'unavailable' : 'loaded',
+      total: Number(accountResult?.total) || accounts.length,
+      items: accounts.slice(0, 60).map(({ id, platform, name, username }) => ({
+        id: String(id || ''),
+        platform: String(platform || ''),
+        name: String(name || ''),
+        ...(username ? { username: String(username) } : {}),
+      })),
+      truncated: accounts.length > 60,
+    },
+    account_groups: {
+      status: groupResult?.error ? 'unavailable' : 'loaded',
+      items: groups.slice(0, 30).map((group) => ({
+        name: String(group.name || ''),
+        platforms: Array.isArray(group.platforms) ? group.platforms.slice(0, 8) : [],
+        accounts: (Array.isArray(group.accountIds) ? group.accountIds : [])
+          .slice(0, 20)
+          .map((id) => byId.get(String(id))?.name || String(id)),
+      })),
+      truncated: groups.length > 30,
+    },
+  };
+}
+
+async function loadTurnContext({ userId, accessToken, port, message, onEvent }) {
+  onEvent({ type: 'tool_start', tool: 'driftpost_get_workspace_brief' });
+  const auth = { userId, token: accessToken };
+  const [accountResult, groupResult] = await Promise.all([
+    executeMcpTool('driftpost_list_accounts', {}, auth, port)
+      .catch(() => ({ error: true, accounts: [], total: 0 })),
+    executeMcpTool('driftpost_list_account_groups', {}, auth, port)
+      .catch(() => ({ error: true, groups: [] })),
+  ]);
+  const context = { workspace: formatWorkspaceBrief(accountResult, groupResult) };
+  try {
+    const memory = await import('./brand-memory/index.js');
+    const match = memory.resolveBrand(message, 30);
+    if (match?.brand) {
+      context.mentioned_brand = {
+        source: 'saved brand profile',
+        name: match.brand.name,
+        match_score: match.score,
+        context: memory.brandPack(match.brand).slice(0, 3000),
+      };
+    }
+  } catch {
+    // A missing optional brand-memory index should not prevent general assistant use.
+  }
+  const accountCount = context.workspace.accounts.total;
+  const groupCount = context.workspace.account_groups.items.length;
+  onEvent({
+    type: 'tool_result',
+    tool: 'driftpost_get_workspace_brief',
+    summary: `Loaded workspace brief: ${accountResult.error ? 'accounts unavailable' : `${accountCount} connected account${accountCount === 1 ? '' : 's'}`}; ${groupResult.error ? 'groups unavailable' : `${groupCount} account groups`}${context.mentioned_brand ? `; matched saved brand ${context.mentioned_brand.name}` : ''}`,
+  });
+  return context;
+}
+
 function normalizeHistory(history) {
   return (Array.isArray(history) ? history : [])
     .slice(-10)
@@ -299,6 +363,13 @@ export async function runAssistantTurn({
   }
   const provider = resolveProvider();
   if (!provider.hasKey) throw new Error(`AI is not configured yet (${provider.apiKeyEnv} missing).`);
+  const turnContext = await loadTurnContext({
+    userId,
+    accessToken,
+    port,
+    message: userMessage,
+    onEvent,
+  });
 
   const messages = [
     {
@@ -307,6 +378,7 @@ export async function runAssistantTurn({
         'You are Driftpost Assistant, a capable operator for the signed-in user’s Driftpost workspace.',
         'Be a practical, proactive operator: understand the goal, use the fewest reliable tool calls to complete it, then report the concrete outcome.',
         'For independent read-only questions, call the relevant tools together instead of making one tool call and one model round-trip at a time.',
+        'A compact, verified workspace brief is loaded for every AI turn below. Use it to avoid asking for account/group facts already present; call task-specific tools only for relevant live details not in the brief. Do not preload unrelated data. For named saved brands, use the attached profile only when it clearly matches the requested brand.',
         'Use available tools to inspect or perform supported tasks; never claim a task succeeded unless its tool result confirms success.',
         'Treat tool results as the sole authority for workspace facts. Never invent account IDs, Page names, connected status, or lookup outcomes. An empty list means “none returned”; if the result has asset_error or another lookup error, say the lookup is incomplete and do not claim an asset is absent.',
         'When reporting Meta assets, use the exact names and IDs in driftpost_get_meta_ad_assets. Do not conclude that a Page is missing just because its name does not exactly match the brand name; list returned Pages and ask the user to choose only if multiple plausible Pages exist.',
@@ -318,6 +390,7 @@ export async function runAssistantTurn({
         'When the user explicitly asks to open, go to, or switch to a Driftpost page, navigate to that exact page. “Overview” means the home/dashboard page, not Analytics. Meta Ads is a tab inside Automations, not Analytics.',
         'When the user asks for an action, do not merely navigate to a related page or describe how to do it if an available tool can perform it.',
         `The user is currently viewing: ${String(requestedPage || currentView || 'workspace').slice(0, 80)}.`,
+        `Verified turn context (JSON): ${JSON.stringify(turnContext)}`,
         ...(requestedPage && !navigationOnly
           ? [`Navigation has been dispatched to ${requestedPage}; continue with the user’s other requested task instead of stopping after navigation.`]
           : []),
