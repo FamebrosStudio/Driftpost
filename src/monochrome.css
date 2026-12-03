@@ -524,6 +524,145 @@ html[data-theme="light"] body {
   transform: translateX(22px);
 }
 
+/* Assistant dock: keep global button treatment from shifting its launcher,
+   and carry the monochrome console palette into its lazy-loaded panel. */
+html body #root .assistant-launcher {
+  box-sizing: border-box !important;
+  display: grid !important;
+  place-items: center !important;
+  width: 58px !important;
+  height: 58px !important;
+  min-width: 58px !important;
+  min-height: 58px !important;
+  padding: 0 !important;
+  line-height: 0 !important;
+  border: 1px solid var(--mono-border-strong) !important;
+  border-radius: 50% !important;
+  color: var(--mono-primary-ink) !important;
+  background: var(--mono-ink) !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .48), 0 0 0 1px var(--mono-border) !important;
+}
+
+html body #root .assistant-launcher > svg {
+  display: block !important;
+  width: 22px !important;
+  height: 22px !important;
+  flex: 0 0 auto !important;
+  margin: 0 !important;
+  transform: none !important;
+}
+
+html body #root .assistant-launcher:hover,
+html body #root .assistant-launcher:active {
+  color: var(--mono-primary-ink) !important;
+  background: var(--mono-surface-2) !important;
+  transform: none !important;
+}
+
+html body #root .assistant-launcher-pulse {
+  border-color: var(--mono-border-strong) !important;
+}
+
+html body #root .assistant-panel {
+  border-color: var(--mono-border-strong) !important;
+  color: var(--mono-ink) !important;
+  background: #09090b !important;
+  box-shadow: 0 24px 90px rgba(0, 0, 0, .65) !important;
+}
+
+html body #root .assistant-header,
+html body #root .assistant-sources a:first-child {
+  border-color: var(--mono-border) !important;
+}
+
+html body #root .assistant-brand-icon,
+html body #root .assistant-welcome-mark,
+html body #root .assistant-message-avatar {
+  border-color: var(--mono-border-strong) !important;
+  color: var(--mono-ink) !important;
+  background: var(--mono-surface-2) !important;
+  box-shadow: none !important;
+}
+
+html body #root .assistant-header-brand strong,
+html body #root .assistant-welcome h2,
+html body #root .assistant-message--user .assistant-message-body,
+html body #root .assistant-close:hover {
+  color: var(--mono-ink) !important;
+}
+
+html body #root .assistant-header-brand small,
+html body #root .assistant-close,
+html body #root .assistant-welcome > p,
+html body #root .assistant-message--assistant .assistant-message-body,
+html body #root .assistant-activity,
+html body #root .assistant-thinking,
+html body #root .assistant-composer-foot > span,
+html body #root .assistant-composer textarea::placeholder {
+  color: var(--mono-ink-2) !important;
+}
+
+html body #root .assistant-trust-note,
+html body #root .assistant-suggestions button,
+html body #root .assistant-approval-card,
+html body #root .assistant-composer,
+html body #root .assistant-message--user .assistant-message-body {
+  border-color: var(--mono-border) !important;
+  background: var(--mono-surface-2) !important;
+}
+
+html body #root .assistant-trust-note,
+html body #root .assistant-trust-note svg,
+html body #root .assistant-suggestions button,
+html body #root .assistant-suggestions button span,
+html body #root .assistant-sources a,
+html body #root .assistant-composer-foot > span svg {
+  color: var(--mono-ink-2) !important;
+}
+
+html body #root .assistant-suggestions button:hover,
+html body #root .assistant-composer:focus-within {
+  border-color: var(--mono-border-strong) !important;
+  background: var(--mono-surface-3) !important;
+  box-shadow: none !important;
+}
+
+html body #root .assistant-messages {
+  scrollbar-color: var(--mono-border-strong) transparent !important;
+}
+
+html body #root .assistant-thinking > span {
+  background: var(--mono-ink-2) !important;
+}
+
+html body #root .assistant-sources a:hover {
+  color: var(--mono-ink) !important;
+}
+
+html body #root .assistant-activity.is-working svg,
+html body #root .assistant-activity.is-done svg,
+html body #root .assistant-activity.is-error,
+html body #root .assistant-activity.is-error svg,
+html body #root .assistant-error,
+html body #root .assistant-approval-card > div:first-child,
+html body #root .assistant-approval-card p {
+  color: var(--mono-ink-2) !important;
+}
+
+html body #root .assistant-approve,
+html body #root .assistant-approve:hover:not(:disabled),
+html body #root .assistant-composer-foot button {
+  border-color: var(--mono-border-strong) !important;
+  color: var(--mono-primary-ink) !important;
+  background: var(--mono-primary-bg) !important;
+}
+
+html body #root .assistant-decline,
+html body #root .assistant-error {
+  border-color: var(--mono-border) !important;
+  background: var(--mono-surface-2) !important;
+}
+
 /* Status Pills, Badges, Banners — 100% Monochrome */
 #root .auto-status-pill,
 #root .auto-status-pill.is-ready,
