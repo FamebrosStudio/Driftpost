@@ -148,6 +148,13 @@ export default function Console({ session, onSwitchAccount, onSignOut }) {
   const navigate = (next) => {
     withTransition(() => {
       scrollAllToTop();
+      if (next === 'meta-ads') {
+        setCreateModePicker(false);
+        setView('automations');
+        try { window.history.pushState({}, '', `${routeFor('automations', stage)}?tab=meta-ads`); } catch {}
+        window.dispatchEvent(new CustomEvent('driftpost:open-meta-ads'));
+        return;
+      }
       if (next === 'create') {
         if (isAiAccount(session.user?.email)) {
           setCreateModePicker(true);
