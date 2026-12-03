@@ -34,6 +34,33 @@ const TOOL_LABELS = {
 
 const makeId = () => globalThis.crypto?.randomUUID?.() || `assistant-${Date.now()}-${Math.random()}`;
 
+function describeConfirmedAction(response) {
+  const action = response?.tool || '';
+  const result = response?.result || {};
+  if (Array.isArray(result.results)) {
+    const successes = result.results.filter((item) => item.ok === true);
+    const failures = result.results.filter((item) => item.ok === false);
+    const summary = `${successes.length} destination${successes.length === 1 ? '' : 's'} succeeded`;
+    const failureDetails = failures
+      .slice(0, 3)
+      .map((item) => `${item.account_name || item.platform || 'Destination'}: ${item.error || 'failed'}`)
+      .join('; ');
+    return failures.length ? `${summary}; ${failures.length} failed${failureDetails ? ` (${failureDetails})` : ''}.` : `${summary}.`;
+  }
+  if (action === 'driftpost_publish_post') {
+    return result.job_id ? `Publishing started. Job ID: ${result.job_id}` : 'The publish request was accepted.';
+  }
+  if (action === 'driftpost_schedule_post') return 'The post was scheduled.';
+  if (action === 'driftpost_cancel_scheduled_post') return 'The scheduled post was canceled.';
+  if (action === 'driftpost_approve_meta_ad') return 'The Meta ad launch was submitted to Meta.';
+  if (action === 'driftpost_edit_published_ad') return 'The published Meta ad was updated.';
+  if (action === 'driftpost_reply_business_review') return 'The review reply was posted.';
+  if (action === 'driftpost_disconnect_account') return 'The account was disconnected.';
+  if (action === 'driftpost_configure_automation') return 'The automation settings were saved.';
+  if (result.ok === false) return result.error || 'The action did not succeed.';
+  return 'The action completed.';
+}
+
 export default function AssistantDock({ session, currentView = 'workspace', onNavigate = () => {} }) {
   const token = session?.access_token || '';
   const [open, setOpen] = useState(false);
@@ -177,7 +204,7 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
       updateMessage(message.id, (item) => ({
         ...item,
         pendingAction: null,
-        content: `${item.content}\n\nDone. ${result.result?.job_id ? `Task ID: ${result.result.job_id}` : result.result?.ok ? 'The action completed successfully.' : 'The action was submitted successfully.'}`,
+        content: `${item.content}\n\n${describeConfirmedAction(result)}`,
       }));
     } catch (requestError) {
       setError(requestError.message || 'That action could not be confirmed.');
