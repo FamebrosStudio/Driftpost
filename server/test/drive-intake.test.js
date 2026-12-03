@@ -136,6 +136,12 @@ test('enqueueFiles queues new videos and skips already-seen drive_file_ids', asy
           },
         };
       }
+      if (table === 'account_groups') {
+        return {
+          select() { return this; },
+          async eq() { return { data: [], error: null }; },
+        };
+      }
       if (table === 'google_drive_video_jobs') {
         return {
           select() { return this; },
@@ -184,6 +190,12 @@ test('folder-based carousels queue all settled images under the brand folder nam
               error: null,
             };
           },
+        };
+      }
+      if (table === 'account_groups') {
+        return {
+          select() { return this; },
+          async eq() { return { data: [], error: null }; },
         };
       }
       if (table === 'google_drive_video_jobs') {
