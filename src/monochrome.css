@@ -474,6 +474,40 @@ html[data-theme="light"] body {
   border: 1px solid var(--mono-border-strong) !important;
 }
 
+#root .auto-switch {
+  box-sizing: border-box;
+  width: 52px;
+  height: 30px;
+  flex: 0 0 52px;
+  overflow: hidden;
+}
+
+#root .auto-switch input {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+#root .auto-switch-thumb {
+  box-sizing: border-box;
+  top: 2px;
+  left: 2px;
+  width: 24px;
+  height: 24px;
+  pointer-events: none;
+  transition: transform 180ms cubic-bezier(.2, .8, .2, 1);
+}
+
+#root .auto-switch:has(input:focus-visible) {
+  outline: 2px solid var(--mono-ink);
+  outline-offset: 3px;
+}
+
 #root .auto-switch.is-on,
 #root .s2-switch.on {
   background: var(--mono-primary-bg) !important;
@@ -486,6 +520,7 @@ html[data-theme="light"] body {
 
 #root .auto-switch.is-on .auto-switch-thumb {
   background: var(--mono-primary-ink) !important;
+  transform: translateX(22px);
 }
 
 /* Status Pills, Badges, Banners — 100% Monochrome */

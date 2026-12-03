@@ -148,6 +148,7 @@ function ToggleSwitch({ checked, onChange, label, description }) {
         <input
           type="checkbox"
           checked={checked}
+          aria-label={label}
           onChange={(e) => onChange(e.target.checked)}
         />
         <span className="auto-switch-thumb" />
