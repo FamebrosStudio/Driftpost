@@ -538,9 +538,9 @@ html body #root .assistant-launcher {
   line-height: 0 !important;
   border: 1px solid var(--mono-border-strong) !important;
   border-radius: 50% !important;
-  color: var(--mono-primary-ink) !important;
-  background: var(--mono-ink) !important;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, .48), 0 0 0 1px var(--mono-border) !important;
+  color: #fafafa !important;
+  background: #18181b !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .48), inset 0 1px 0 rgba(255, 255, 255, .08) !important;
 }
 
 html body #root .assistant-launcher > svg {
@@ -554,8 +554,8 @@ html body #root .assistant-launcher > svg {
 
 html body #root .assistant-launcher:hover,
 html body #root .assistant-launcher:active {
-  color: var(--mono-primary-ink) !important;
-  background: var(--mono-surface-2) !important;
+  color: #fafafa !important;
+  background: #27272a !important;
   transform: none !important;
 }
 
