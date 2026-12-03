@@ -198,6 +198,33 @@ export async function fetchMetaAdAssets(userToken) {
   return { adAccounts, pages };
 }
 
+export async function fetchMetaAdsets({ adAccountId, userToken }) {
+  const actId = String(adAccountId || '').startsWith('act_')
+    ? String(adAccountId)
+    : `act_${adAccountId}`;
+  if (!actId || actId === 'act_' || !userToken) return [];
+  const fields = 'id,name,status,effective_status,campaign_id,campaign{id,name,objective},destination_type,optimization_goal,daily_budget,lifetime_budget,promoted_object,start_time,end_time';
+  const url = `${ADS_GRAPH}/${encodeURIComponent(actId)}/adsets?fields=${encodeURIComponent(fields)}&limit=50&access_token=${encodeURIComponent(userToken)}`;
+  const data = await graphFetchJson(url, {}, 20000);
+  return (data.data || [])
+    .filter((s) => s?.id && !['DELETED', 'ARCHIVED'].includes(String(s.effective_status || s.status || '').toUpperCase()))
+    .map((s) => ({
+      id: String(s.id),
+      name: String(s.name || `AdSet ${s.id}`),
+      status: String(s.effective_status || s.status || 'ACTIVE').toUpperCase(),
+      campaign_id: String(s.campaign_id || s.campaign?.id || ''),
+      campaign_name: String(s.campaign?.name || ''),
+      objective: String(s.campaign?.objective || 'OUTCOME_ENGAGEMENT').toUpperCase(),
+      destination_type: String(s.destination_type || '').toUpperCase(),
+      optimization_goal: String(s.optimization_goal || '').toUpperCase(),
+      page_id: String(s.promoted_object?.page_id || ''),
+      whatsapp_number: String(s.promoted_object?.whatsapp_phone_number || ''),
+      daily_budget: s.daily_budget ? Number(s.daily_budget) : null,
+      start_time: s.start_time || null,
+      end_time: s.end_time || null,
+    }));
+}
+
 // --- Existing Instagram / Facebook Video & Reel Resolution (Zero Download) ---
 
 function extractInstagramShortcode(url) {
@@ -1134,7 +1161,7 @@ export async function publishEngagementAdToMeta({
     : 'OUTCOME_ENGAGEMENT';
   const isAwareness = objective === 'OUTCOME_AWARENESS';
   const isLeadForm = objective === 'OUTCOME_LEADS' && row.conversation_platform === 'lead_form';
-  const isAddingToExistingAdset = Boolean(row.parent_campaign_row_id && row.meta_adset_id);
+  const isAddingToExistingAdset = Boolean(row.meta_adset_id && (row.parent_campaign_row_id || row.media_analysis?.use_existing_adset));
 
   const objectiveLabel = isAwareness ? 'Awareness' : objective === 'OUTCOME_LEADS' ? 'Leads' : 'Engagement';
   const campaignName = `Driftpost ${objectiveLabel} · ${shortTitle} (${dateTag})`;
@@ -1429,7 +1456,7 @@ export async function publishWithFundingCascade({
   thumbnailBuffer = null,
 }) {
   // If adding a new Ad directly inside an existing Meta AdSet, always publish on that exact AdSet's Ad Account!
-  if (row.parent_campaign_row_id && row.meta_adset_id) {
+  if (row.meta_adset_id && (row.parent_campaign_row_id || row.media_analysis?.use_existing_adset)) {
     const published = await publishEngagementAdToMeta({
       row,
       userToken,

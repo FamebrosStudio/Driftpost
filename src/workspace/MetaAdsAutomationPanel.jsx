@@ -76,8 +76,12 @@ export default function MetaAdsAutomationPanel({ session }) {
   const [notice, setNotice] = useState('');
 
   // Minimal manual inputs
+  const [createMode, setCreateMode] = useState('new'); // 'new' | 'existing_adset'
   const [objective, setObjective] = useState('OUTCOME_ENGAGEMENT');
   const [targetParentAdset, setTargetParentAdset] = useState(null);
+  const [existingAdsets, setExistingAdsets] = useState([]);
+  const [loadingAdsets, setLoadingAdsets] = useState(false);
+  const [selectedAdsetId, setSelectedAdsetId] = useState('');
   const [adAccountId, setAdAccountId] = useState('');
   const [pageId, setPageId] = useState('');
   const [conversationPlatform, setConversationPlatform] = useState('whatsapp');
@@ -190,6 +194,26 @@ export default function MetaAdsAutomationPanel({ session }) {
   }, [loadStatus]);
 
   useEffect(() => {
+    if (createMode !== 'existing_adset' || !adAccountId || !token) return undefined;
+    let active = true;
+    setLoadingAdsets(true);
+    api(`/api/automations/meta-ads/adsets?ad_account_id=${encodeURIComponent(adAccountId)}`, token)
+      .then((data) => {
+        if (!active) return;
+        const list = data.adsets || [];
+        setExistingAdsets(list);
+        setSelectedAdsetId((prev) => (prev && list.some((s) => s.id === prev) ? prev : list[0]?.id || ''));
+      })
+      .catch((e) => {
+        if (active) setError(e.message || 'Could not load existing Meta AdSets.');
+      })
+      .finally(() => {
+        if (active) setLoadingAdsets(false);
+      });
+    return () => { active = false; };
+  }, [createMode, adAccountId, token]);
+
+  useEffect(() => {
     setWhatsappNumber(selectedPage?.whatsapp_number || '');
   }, [selectedPage?.id, selectedPage?.whatsapp_number]);
 
@@ -279,6 +303,56 @@ export default function MetaAdsAutomationPanel({ session }) {
         }
       } catch (err) {
         setError(err.message || 'Could not prepare new Ad for AdSet.');
+      } finally {
+        setPreparing(false);
+        setPrepareStage('');
+      }
+      return;
+    }
+
+    // Fast path 2: User picked ANY existing Meta AdSet from dropdown -> only change media!
+    if (createMode === 'existing_adset') {
+      const chosenAdset = existingAdsets.find((s) => s.id === selectedAdsetId);
+      if (!chosenAdset) return setError('Select an existing Meta AdSet first.');
+      const resolvedPageId = chosenAdset.page_id || pageId;
+      const resolvedPage = pages.find((p) => p.id === resolvedPageId) || selectedPage;
+      if (!resolvedPageId) return setError('Select a Facebook Page for this AdSet.');
+
+      setPreparing(true);
+      setPrepareStage('Analyzing new media for your selected Meta AdSet…');
+      try {
+        const form = new FormData();
+        if (mediaSource === 'existing') form.append('existing_video_url', existingVideoUrl.trim());
+        else form.append('media', mediaFile);
+        form.append('ad_account_id', adAccountId);
+        form.append('ad_account_name', selectedAdAccount?.name || '');
+        form.append('currency', selectedAdAccount?.currency || 'INR');
+        form.append('meta_adset_id', chosenAdset.id);
+        form.append('meta_adset_name', chosenAdset.name);
+        form.append('meta_campaign_id', chosenAdset.campaign_id || '');
+        form.append('objective', chosenAdset.objective || 'OUTCOME_ENGAGEMENT');
+        form.append('destination_type', chosenAdset.destination_type || '');
+        form.append('page_id', resolvedPageId);
+        form.append('page_name', resolvedPage?.name || '');
+        form.append('instagram_actor_id', resolvedPage?.instagram_actor_id || '');
+        form.append('whatsapp_number', chosenAdset.whatsapp_number || resolvedPage?.whatsapp_number || '');
+        if (chosenAdset.daily_budget) form.append('budget_amount', String(chosenAdset.daily_budget / 100));
+        if (adNote.trim()) form.append('ad_note', adNote.trim());
+
+        const res = await fetch(apiRequestUrl('/api/automations/meta-ads/prepare-in-adset'), {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+          body: form,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `Preparation failed (${res.status})`);
+        if (data.campaign) {
+          setCampaigns((prev) => [data.campaign, ...prev.filter((c) => c.id !== data.campaign.id)]);
+          hydrateReview(data.campaign);
+          setNotice(`New Ad prepared inside AdSet "${chosenAdset.name}". Review & approve to publish directly into it.`);
+        }
+      } catch (err) {
+        setError(err.message || 'Could not prepare new Ad in selected AdSet.');
       } finally {
         setPreparing(false);
         setPrepareStage('');
@@ -512,7 +586,7 @@ export default function MetaAdsAutomationPanel({ session }) {
                 <div className="ma-approval-badge">
                   <ShieldCheck size={16} />
                   <span>
-                    {reviewCampaign.parent_campaign_row_id
+                    {reviewCampaign.parent_campaign_row_id || reviewCampaign.media_analysis?.use_existing_adset
                       ? 'Approval Required — Adding New Ad Inside Existing AdSet'
                       : 'Approval Required Before Publishing'}
                   </span>
@@ -522,7 +596,7 @@ export default function MetaAdsAutomationPanel({ session }) {
                 </span>
               </div>
 
-              {adAccounts.length > 0 && !reviewCampaign.parent_campaign_row_id ? (
+              {adAccounts.length > 0 && !reviewCampaign.parent_campaign_row_id && !reviewCampaign.media_analysis?.use_existing_adset ? (
                 <div className="ma-field">
                   <label>Publish To Ad Account (Auto-checks Profile funds first, then Business Portfolios)</label>
                   <select value={editAdAccountId} onChange={(e) => setEditAdAccountId(e.target.value)}>
@@ -782,11 +856,13 @@ export default function MetaAdsAutomationPanel({ session }) {
                 <h2 className="ma-section-title">
                   {targetParentAdset
                     ? `Add New Ad to Existing AdSet (${targetParentAdset.headline || targetParentAdset.meta_adset_id})`
-                    : `New ${objectiveLabel(objective)} Ad`}
+                    : createMode === 'existing_adset'
+                      ? 'Create New Ad in Existing AdSet'
+                      : `New ${objectiveLabel(objective)} Ad`}
                 </h2>
                 <p className="ma-section-sub">
-                  {targetParentAdset
-                    ? 'Inherits Ad Account, Page, Audience, Budget & Schedule from the existing AdSet — just add your new media or video link.'
+                  {targetParentAdset || createMode === 'existing_adset'
+                    ? 'Select 1 existing Meta AdSet and only change the media — budget, audience & schedule stay untouched.'
                     : 'Choose goal, add media or existing video link, set location, budget & dates. AI handles targeting, Ad Library copy, and setup.'}
                 </p>
               </div>
@@ -800,26 +876,46 @@ export default function MetaAdsAutomationPanel({ session }) {
                   Cancel AdSet Mode
                 </button>
               ) : (
-                <div className="ma-launch-mode" role="tablist" aria-label="Campaign Goal">
-                  {OBJECTIVE_OPTIONS.map((opt) => (
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <div className="ma-launch-mode" role="tablist" aria-label="Creation Mode">
                     <button
-                      key={opt.id}
                       type="button"
-                      role="tab"
-                      aria-selected={objective === opt.id}
-                      className={`ma-mode-btn ${objective === opt.id ? 'is-active' : ''}`}
-                      onClick={() => {
-                        setObjective(opt.id);
-                        if (opt.id === 'OUTCOME_LEADS' && !['lead_form', 'whatsapp', 'instagram'].includes(conversationPlatform)) {
-                          setConversationPlatform('lead_form');
-                        } else if (opt.id === 'OUTCOME_ENGAGEMENT' && !['whatsapp', 'instagram'].includes(conversationPlatform)) {
-                          setConversationPlatform('whatsapp');
-                        }
-                      }}
+                      className={`ma-mode-btn ${createMode === 'new' ? 'is-active' : ''}`}
+                      onClick={() => setCreateMode('new')}
                     >
-                      {opt.label}
+                      New Campaign
                     </button>
-                  ))}
+                    <button
+                      type="button"
+                      className={`ma-mode-btn ${createMode === 'existing_adset' ? 'is-active' : ''}`}
+                      onClick={() => setCreateMode('existing_adset')}
+                    >
+                      Use Existing AdSet
+                    </button>
+                  </div>
+                  {createMode === 'new' ? (
+                    <div className="ma-launch-mode" role="tablist" aria-label="Campaign Goal">
+                      {OBJECTIVE_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={objective === opt.id}
+                          className={`ma-mode-btn ${objective === opt.id ? 'is-active' : ''}`}
+                          onClick={() => {
+                            setObjective(opt.id);
+                            if (opt.id === 'OUTCOME_LEADS' && !['lead_form', 'whatsapp', 'instagram'].includes(conversationPlatform)) {
+                              setConversationPlatform('lead_form');
+                            } else if (opt.id === 'OUTCOME_ENGAGEMENT' && !['whatsapp', 'instagram'].includes(conversationPlatform)) {
+                              setConversationPlatform('whatsapp');
+                            }
+                          }}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
               )}
             </div>
@@ -837,17 +933,38 @@ export default function MetaAdsAutomationPanel({ session }) {
                     ))}
                   </select>
                 </div>
-                <div className="ma-field">
-                  <label>Facebook Page / IG Identity</label>
-                  <select value={pageId} onChange={(e) => setPageId(e.target.value)} required>
-                    {pages.length === 0 ? <option value="">No Pages found</option> : null}
-                    {pages.map((pg) => (
-                      <option key={pg.id} value={pg.id}>
-                        {pg.name}{pg.instagram_username ? ` · ${pg.instagram_username}` : ''}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                {createMode === 'existing_adset' ? (
+                  <div className="ma-field">
+                    <label>Select Existing Meta AdSet {loadingAdsets ? '(Loading…)' : ''}</label>
+                    <select
+                      value={selectedAdsetId}
+                      onChange={(e) => setSelectedAdsetId(e.target.value)}
+                      disabled={loadingAdsets}
+                      required
+                    >
+                      {existingAdsets.length === 0 ? (
+                        <option value="">{loadingAdsets ? 'Loading live Meta AdSets…' : 'No existing AdSets on this Ad Account'}</option>
+                      ) : null}
+                      {existingAdsets.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({objectiveLabel(s.objective)} · {s.status})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div className="ma-field">
+                    <label>Facebook Page / IG Identity</label>
+                    <select value={pageId} onChange={(e) => setPageId(e.target.value)} required>
+                      {pages.length === 0 ? <option value="">No Pages found</option> : null}
+                      {pages.map((pg) => (
+                        <option key={pg.id} value={pg.id}>
+                          {pg.name}{pg.instagram_username ? ` · ${pg.instagram_username}` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
             ) : null}
 
@@ -961,7 +1078,7 @@ export default function MetaAdsAutomationPanel({ session }) {
               )}
             </div>
 
-            {!targetParentAdset && objective !== 'OUTCOME_AWARENESS' ? (
+            {!targetParentAdset && createMode === 'new' && objective !== 'OUTCOME_AWARENESS' ? (
               <div className="ma-grid-2">
                 <div className="ma-field">
                   <label>{objective === 'OUTCOME_LEADS' ? 'Lead Capture Method' : 'Message Destination (Required)'}</label>
@@ -1025,7 +1142,7 @@ export default function MetaAdsAutomationPanel({ session }) {
               </div>
             ) : null}
 
-            {!targetParentAdset ? (
+            {!targetParentAdset && createMode === 'new' ? (
               <>
                 {/* Location + Daily Budget */}
                 <div className="ma-grid-2">
@@ -1095,8 +1212,8 @@ export default function MetaAdsAutomationPanel({ session }) {
                 {preparing ? <Loader2 size={16} className="ma-spin" /> : <Sparkles size={16} />}
                 {preparing
                   ? prepareStage || 'Analyzing & Preparing…'
-                  : targetParentAdset
-                    ? 'Prepare New Ad for Existing AdSet'
+                  : targetParentAdset || createMode === 'existing_adset'
+                    ? 'Prepare New Ad in Selected AdSet'
                     : `Analyze Media & Prepare ${objectiveLabel(objective)} Ad`}
               </button>
             </div>
