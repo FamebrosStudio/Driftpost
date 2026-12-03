@@ -19,21 +19,21 @@ body,
 #root .approval-page,
 #root .cg {
   /* Neutral foundation + restrained indigo/cyan accents */
-  --mono-bg: #000000;
-  --mono-surface: #09090b;
-  --mono-surface-2: #111113;
-  --mono-surface-3: #18181b;
-  --mono-border: rgba(255, 255, 255, 0.09);
-  --mono-border-strong: rgba(255, 255, 255, 0.22);
-  --mono-ink: #fafafa;
-  --mono-ink-2: #a1a1aa;
-  --mono-ink-3: #71717a;
-  --mono-primary-bg: #5b72f2;
+  --mono-bg: #0a0c10;
+  --mono-surface: #11141a;
+  --mono-surface-2: #171b23;
+  --mono-surface-3: #202633;
+  --mono-border: rgba(226, 232, 245, 0.09);
+  --mono-border-strong: rgba(226, 232, 245, 0.17);
+  --mono-ink: #f3f5fa;
+  --mono-ink-2: #a6adbd;
+  --mono-ink-3: #788194;
+  --mono-primary-bg: #625bf1;
   --mono-primary-ink: #ffffff;
-  --mono-accent-soft: rgba(91, 114, 242, 0.14);
-  --mono-accent-border: rgba(112, 134, 255, 0.42);
-  --mono-accent-cool: #40cdbb;
-  --mono-ring: rgba(112, 134, 255, 0.78);
+  --mono-accent-soft: rgba(98, 91, 241, 0.14);
+  --mono-accent-border: rgba(125, 137, 255, 0.4);
+  --mono-accent-cool: #43cdbd;
+  --mono-ring: rgba(125, 137, 255, 0.74);
   --mono-radius-sm: 6px;
   --mono-radius-md: 8px;
   --mono-radius-lg: 12px;
@@ -94,22 +94,22 @@ html[data-theme="light"] #root .stage2,
 html[data-theme="light"] #root .stage3,
 html[data-theme="light"] #root .connect,
 html[data-theme="light"] #root .hist-shell {
-  --mono-bg: #ffffff;
-  --mono-surface: #fafafa;
-  --mono-surface-2: #f4f4f5;
-  --mono-surface-3: #e4e4e7;
-  --mono-border: rgba(9, 9, 11, 0.1);
-  --mono-border-strong: rgba(9, 9, 11, 0.25);
-  --mono-ink: #09090b;
-  --mono-ink-2: #52525b;
-  --mono-ink-3: #71717a;
-  --mono-primary-bg: #4f63df;
+  --mono-bg: #f5f6fa;
+  --mono-surface: #ffffff;
+  --mono-surface-2: #f8f9fc;
+  --mono-surface-3: #eef0f6;
+  --mono-border: rgba(26, 32, 48, 0.09);
+  --mono-border-strong: rgba(26, 32, 48, 0.16);
+  --mono-ink: #171a22;
+  --mono-ink-2: #555e70;
+  --mono-ink-3: #778094;
+  --mono-primary-bg: #5146e5;
   --mono-primary-ink: #ffffff;
-  --mono-accent-soft: rgba(79, 99, 223, 0.1);
-  --mono-accent-border: rgba(79, 99, 223, 0.3);
-  --mono-accent-cool: #168f83;
-  --mono-ring: rgba(79, 99, 223, 0.58);
-  --hover: rgba(79, 99, 223, 0.06) !important;
+  --mono-accent-soft: rgba(81, 70, 229, 0.08);
+  --mono-accent-border: rgba(81, 70, 229, 0.26);
+  --mono-accent-cool: #128b80;
+  --mono-ring: rgba(81, 70, 229, 0.56);
+  --hover: rgba(81, 70, 229, 0.05) !important;
   --acc-soft: var(--mono-accent-soft) !important;
 }
 
@@ -576,7 +576,7 @@ html body #root .assistant-launcher-pulse {
 html body #root .assistant-panel {
   border-color: var(--mono-border-strong) !important;
   color: var(--mono-ink) !important;
-  background: #09090b !important;
+  background: var(--mono-surface) !important;
   box-shadow: 0 24px 90px rgba(0, 0, 0, .65) !important;
 }
 
@@ -599,6 +599,16 @@ html body #root .assistant-welcome-mark {
   border-color: var(--mono-accent-border) !important;
   color: #b9c5ff !important;
   background: linear-gradient(145deg, rgba(111, 107, 250, .22), rgba(48, 166, 189, .1)) !important;
+}
+
+html body #root .assistant-trust-note {
+  border-color: var(--mono-accent-border) !important;
+  background: var(--mono-accent-soft) !important;
+}
+
+html body #root .assistant-trust-note svg,
+html body #root .assistant-composer-foot > span svg {
+  color: var(--mono-primary-bg) !important;
 }
 
 html body #root .assistant-header-brand strong,
@@ -642,8 +652,25 @@ html body #root .assistant-composer-foot > span svg {
 
 html body #root .assistant-suggestions button:hover,
 html body #root .assistant-composer:focus-within {
-  border-color: var(--mono-border-strong) !important;
-  background: var(--mono-surface-3) !important;
+  border-color: var(--mono-accent-border) !important;
+  background: var(--mono-accent-soft) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--mono-primary-bg) 10%, transparent) !important;
+}
+
+html body #root .assistant-composer textarea {
+  min-height: 52px !important;
+  padding: 6px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  color: var(--mono-ink) !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+html body #root .assistant-composer textarea:focus {
+  border: 0 !important;
+  outline: 0 !important;
+  background: transparent !important;
   box-shadow: none !important;
 }
 
@@ -652,7 +679,7 @@ html body #root .assistant-messages {
 }
 
 html body #root .assistant-thinking > span {
-  background: var(--mono-ink-2) !important;
+  background: var(--mono-primary-bg) !important;
 }
 
 html body #root .assistant-sources a:hover {
@@ -660,11 +687,21 @@ html body #root .assistant-sources a:hover {
 }
 
 html body #root .assistant-activity.is-working svg,
-html body #root .assistant-activity.is-done svg,
+html body #root .assistant-approval-card > div:first-child {
+  color: var(--mono-primary-bg) !important;
+}
+
+html body #root .assistant-activity.is-done,
+html body #root .assistant-activity.is-done svg {
+  color: #40c99a !important;
+}
+
 html body #root .assistant-activity.is-error,
 html body #root .assistant-activity.is-error svg,
-html body #root .assistant-error,
-html body #root .assistant-approval-card > div:first-child,
+html body #root .assistant-error {
+  color: #f07178 !important;
+}
+
 html body #root .assistant-approval-card p {
   color: var(--mono-ink-2) !important;
 }
@@ -937,30 +974,30 @@ html body #root .stage2,
 html body #root .stage3,
 html body #root .connect,
 html body #root .hist-shell {
-  background: #000000 !important;
+  background: var(--mono-bg) !important;
   background-image: none !important;
-  color: #fafafa !important;
-  --bg: #000000 !important;
-  --panel: #09090b !important;
-  --panel2: #111113 !important;
-  --line: rgba(255, 255, 255, 0.09) !important;
-  --line-hard: rgba(255, 255, 255, 0.2) !important;
-  --ink: #fafafa !important;
-  --muted: #a1a1aa !important;
-  --faint: #71717a !important;
-  --go: #fafafa !important;
-  --go-ink: #09090b !important;
-  --acc: #fafafa !important;
-  --acc-ink: #09090b !important;
-  --dp-accent: #fafafa !important;
-  --mg-accent: #fafafa !important;
+  color: var(--mono-ink) !important;
+  --bg: var(--mono-bg) !important;
+  --panel: var(--mono-surface) !important;
+  --panel2: var(--mono-surface-2) !important;
+  --line: var(--mono-border) !important;
+  --line-hard: var(--mono-border-strong) !important;
+  --ink: var(--mono-ink) !important;
+  --muted: var(--mono-ink-2) !important;
+  --faint: var(--mono-ink-3) !important;
+  --go: var(--mono-primary-bg) !important;
+  --go-ink: var(--mono-primary-ink) !important;
+  --acc: var(--mono-primary-bg) !important;
+  --acc-ink: var(--mono-primary-ink) !important;
+  --dp-accent: var(--mono-primary-bg) !important;
+  --mg-accent: var(--mono-primary-bg) !important;
 }
 
-/* Sidebar — Pure Obsidian Monochrome + Seamless Logo */
+/* Workspace rail — separated from the canvas, with a clear current location. */
 html body #root .ws .ws-sidebar,
 html body #root .ws-sidebar {
-  background: #09090b !important;
-  border-right: 1px solid rgba(255, 255, 255, 0.08) !important;
+  background: var(--mono-surface) !important;
+  border-right: 1px solid var(--mono-border) !important;
   box-shadow: none !important;
 }
 
@@ -987,9 +1024,9 @@ html body #root .ws-sidebar .ws-nav-item:hover {
 
 html body #root .ws .ws-sidebar .ws-nav-item.is-active,
 html body #root .ws-sidebar .ws-nav-item.is-active {
-  background: #18181b !important;
-  border: 1px solid rgba(255, 255, 255, 0.16) !important;
-  color: #fafafa !important;
+  background: var(--mono-accent-soft) !important;
+  border: 1px solid var(--mono-accent-border) !important;
+  color: var(--mono-ink) !important;
   box-shadow: none !important;
 }
 
@@ -1008,58 +1045,72 @@ html body #root .ws-nav-group-label {
   color: #71717a !important;
 }
 
-/* Console Cards (Welcome, Stats, Panels) */
-html body #root .ws .ws-welcome,
+/* Console surfaces — distinct, layered graphite instead of one black slab. */
+html body #root .ws .ws-welcome {
+  background:
+    radial-gradient(ellipse at 82% 8%, rgba(98, 91, 241, .18), transparent 38%),
+    linear-gradient(130deg, color-mix(in srgb, var(--mono-surface-2) 74%, var(--mono-surface)), var(--mono-surface) 68%) !important;
+}
+
 html body #root .ws .ws-stat,
 html body #root .ws .ws-panel,
-html body #root .ws .ws-metric-card,
 html body #root .ws .ws-create-mode-card {
-  background: #09090b !important;
+  background: var(--mono-surface) !important;
   background-image: none !important;
-  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+  border: 1px solid var(--mono-border) !important;
   border-radius: 14px !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .18), 0 12px 30px rgba(0, 0, 0, .12) !important;
+}
+
+html body #root .ws .ws-metric-card {
+  background: var(--mono-surface-2) !important;
+  border: 1px solid var(--mono-border) !important;
+  border-radius: 12px !important;
   box-shadow: none !important;
 }
 
-/* Primary Buttons in Console (e.g. "Connect accounts") — Pure White/Black, Zero Blue */
+/* Primary actions use the brand accent; secondary actions remain neutral. */
 html body #root .ws .ws-primary,
 html body #root .ws button.ws-primary,
 html body #root .ws-welcome .ws-primary,
 html body #root .ws-empty .ws-primary,
+html body #root .ws .ws-welcome-actions > .ws-primary,
+html body #root .ws .ws-heading-action > .ws-primary,
 html body #root .auto-btn-primary,
 html body #root .ma-btn-primary,
 html body #root .ma-btn-approve {
-  background: #fafafa !important;
-  background-image: none !important;
-  color: #09090b !important;
-  border: 1px solid #fafafa !important;
+  background: linear-gradient(135deg, #6b64f4, #514ee0) !important;
+  background-image: linear-gradient(135deg, #6b64f4, #514ee0) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(160, 157, 255, .65) !important;
   border-radius: 10px !important;
-  box-shadow: none !important;
+  box-shadow: 0 5px 16px rgba(84, 78, 220, .2), inset 0 1px 0 rgba(255, 255, 255, .16) !important;
   font-weight: 600 !important;
   padding: 0 18px !important;
   min-height: 40px !important;
 }
 
 html body #root .ws .ws-primary:hover:not(:disabled),
-html body #root .ws button.ws-primary:hover:not(:disabled) {
-  background: #e4e4e7 !important;
-  border-color: #e4e4e7 !important;
-  box-shadow: none !important;
-  transform: none !important;
+html body #root .ws button.ws-primary:hover:not(:disabled),
+html body #root .ws .ws-welcome-actions > .ws-primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, #7c76ff, #6262f1) !important;
+  border-color: rgba(188, 185, 255, .8) !important;
+  box-shadow: 0 8px 22px rgba(84, 78, 220, .3), inset 0 1px 0 rgba(255, 255, 255, .2) !important;
+  transform: translateY(-1px) !important;
 }
 
 html body #root .ws .ws-primary:active:not(:disabled),
 html body #root .ws button.ws-primary:active:not(:disabled) {
-  transform: scale(0.96) !important;
+  transform: scale(.98) !important;
 }
 
-/* Stat Card Action Buttons ("Manage accounts", "Open calendar", "View analytics") — Modern Rounded Minimal */
+/* Stat-card actions are secondary buttons, not tiny primary CTAs. */
 html body #root .ws .ws-stat > button,
 html body #root .ws .ws-stat button {
-  background: #141416 !important;
+  background: var(--mono-surface-2) !important;
   background-image: none !important;
-  color: #fafafa !important;
-  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  color: var(--mono-ink) !important;
+  border: 1px solid var(--mono-border-strong) !important;
   border-radius: 10px !important;
   box-shadow: none !important;
   min-height: 38px !important;
@@ -1071,50 +1122,47 @@ html body #root .ws .ws-stat button {
 
 html body #root .ws .ws-stat > button:hover:not(:disabled),
 html body #root .ws .ws-stat button:hover:not(:disabled) {
-  background: #1f1f23 !important;
-  border-color: rgba(255, 255, 255, 0.28) !important;
-  box-shadow: none !important;
-  transform: none !important;
+  background: var(--mono-surface-3) !important;
+  border-color: var(--mono-accent-border) !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, .16) !important;
+  transform: translateY(-1px) !important;
 }
 
 html body #root .ws .ws-stat > button:active:not(:disabled),
 html body #root .ws .ws-stat button:active:not(:disabled) {
-  transform: scale(0.96) !important;
+  transform: scale(.98) !important;
 }
 
-/* ==========================================================================
-   ULTRA-MINIMAL HOVER & STATUS DOT LOCK (Zero glow, zero bounce, pure mono)
-   ========================================================================== */
-html body #root *:hover {
-  filter: none !important;
+/* Restore restrained hover affordance and meaningful live status. */
+html body #root .ws .ws-stat,
+html body #root .ws .ws-create-mode-card {
+  transition: transform 180ms var(--mono-ease), border-color 180ms var(--mono-ease), box-shadow 180ms var(--mono-ease) !important;
 }
 
-html body #root .ws .ws-welcome:hover,
 html body #root .ws .ws-stat:hover,
-html body #root .ws .ws-panel:hover,
-html body #root .ws .ws-metric-card:hover,
-html body #root .ws .ws-create-mode-card:hover,
-html body #root .ws .ws-route-stop:hover,
-html body #root .ws .ws-route-stop:hover > svg,
-html body #root .ws .ws-stat:hover .ws-stat-icon > svg,
-html body #root .ws .ws-primary:hover,
-html body #root .ws .ws-secondary:hover {
-  box-shadow: none !important;
-  filter: none !important;
-  transform: none !important;
+html body #root .ws .ws-create-mode-card:hover {
+  border-color: var(--mono-accent-border) !important;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, .2), 0 0 0 1px var(--mono-accent-soft) !important;
+  transform: translateY(-2px) !important;
 }
 
-/* Force all live status dots & spinners to pure monochrome */
+html body #root .ws .ws-panel {
+  transition: border-color 180ms var(--mono-ease), box-shadow 180ms var(--mono-ease) !important;
+}
+
+html body #root .ws .ws-panel:hover {
+  border-color: var(--mono-border-strong) !important;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, .14) !important;
+}
+
 html body #root .ws-live-status > span,
-html body #root .ws-route-stop i,
-html body #root .ws-route-stop .dot,
 html body #root .ws-status-dot,
 html body #root .dp-dot {
-  background: #fafafa !important;
-  box-shadow: none !important;
+  background: #40c99a !important;
+  box-shadow: 0 0 0 3px rgba(64, 201, 154, .12) !important;
 }
 
-/* Fix primary button text contrast (pure black ink on pure white button) + welcome foot dot + empty state icon */
+/* Primary buttons use white text on indigo, including their icon children. */
 html body #root .ws .ws-primary,
 html body #root .ws .ws-primary *,
 html body #root .ws button.ws-primary,
@@ -1129,13 +1177,13 @@ html body #root .lp-btn-primary,
 html body #root .lp-btn-primary *,
 html body #root .card-nav__cta,
 html body #root .card-nav__cta * {
-  color: #09090b !important;
+  color: var(--mono-primary-ink) !important;
 }
 
 html body #root .ws-welcome-foot i,
 html body #root .ws .ws-welcome-foot span i {
-  background: #fafafa !important;
-  box-shadow: none !important;
+  background: var(--mono-accent-cool) !important;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--mono-accent-cool) 40%, transparent) !important;
 }
 
 html body #root .ws .ws-empty span,

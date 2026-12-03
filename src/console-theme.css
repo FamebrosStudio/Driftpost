@@ -80,40 +80,6 @@
     radial-gradient(ellipse 55% 45% at 90% 10%, rgba(255, 255, 255, 0.05), transparent 60%);
 }
 
-/* Strict sharp geometry contract: every console surface, control, badge & card has 0px corners. */
-#root .ws *,
-#root .hist-shell *,
-#root .connect *,
-#root .stage1 *,
-#root .stage2 *,
-#root .stage3 *,
-#root .team-video-page *,
-#root .approval-page *,
-#root .cg * {
-  border-radius: 0 !important;
-}
-
-#root .ws *::before,
-#root .ws *::after,
-#root .hist-shell *::before,
-#root .hist-shell *::after,
-#root .connect *::before,
-#root .connect *::after,
-#root .stage1 *::before,
-#root .stage1 *::after,
-#root .stage2 *::before,
-#root .stage2 *::after,
-#root .stage3 *::before,
-#root .stage3 *::after,
-#root .team-video-page *::before,
-#root .team-video-page *::after,
-#root .approval-page *::before,
-#root .approval-page *::after,
-#root .cg *::before,
-#root .cg *::after {
-  border-radius: 0 !important;
-}
-
 .ws {
   min-height: 100vh;
   min-width: 0;
