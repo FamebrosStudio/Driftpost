@@ -30,8 +30,8 @@ const META_ADS_SCOPES = [
   'business_management',
 ];
 
-export const CONVERSATION_PLATFORMS = ['whatsapp', 'instagram'];
-export const ALLOWED_OBJECTIVES = ['OUTCOME_ENGAGEMENT'];
+export const CONVERSATION_PLATFORMS = ['whatsapp', 'instagram', 'none', 'lead_form'];
+export const ALLOWED_OBJECTIVES = ['OUTCOME_ENGAGEMENT', 'OUTCOME_AWARENESS', 'OUTCOME_LEADS'];
 export const DEFAULT_PLACEMENTS = ['facebook', 'instagram', 'reels'];
 const ZERO_DECIMAL_CURRENCIES = new Set(['BIF', 'CLP', 'DJF', 'GNF', 'HUF', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG', 'RWF', 'TWD', 'UGX', 'VND', 'VUV', 'XAF', 'XOF', 'XPF']);
 
@@ -860,23 +860,39 @@ export async function resolveMetaInterests(keywords, userToken) {
 export async function generateEngagementAdCopy({
   mediaAnalysis,
   adLibraryInsights,
-  conversationPlatform,
+  objective = 'OUTCOME_ENGAGEMENT',
+  conversationPlatform = 'whatsapp',
   locationDisplay,
   pageName,
 }) {
+  const isAwareness = objective === 'OUTCOME_AWARENESS';
+  const isLeadForm = objective === 'OUTCOME_LEADS' && conversationPlatform === 'lead_form';
+  const isLeadsMessaging = objective === 'OUTCOME_LEADS' && !isLeadForm;
+
   const platformLabel = conversationPlatform === 'whatsapp'
     ? 'WhatsApp'
     : conversationPlatform === 'instagram'
       ? 'Instagram DM'
-      : 'Facebook Messenger';
+      : isLeadForm
+        ? 'Instant Lead Form'
+        : 'Facebook & Instagram';
 
-  const systemText = `You are an elite Meta Ads direct-response copywriter writing a Click-to-${platformLabel} Engagement ad for "${pageName || 'the business'}".
+  const objectiveBrief = isAwareness
+    ? `an OUTCOME_AWARENESS (Reach & Brand Recall) ad for "${pageName || 'the business'}". Make people remember the brand and offer clearly; keep the closing line natural (e.g. "Learn more below.") without forcing a DM.`
+    : isLeadForm
+      ? `an OUTCOME_LEADS (Instant Lead Form) ad for "${pageName || 'the business'}". Lead with a strong reason to submit the quick inquiry form (callback, quote, booking, or catalog) and end with a clear CTA like "Tap Sign Up to get details."`
+      : isLeadsMessaging
+        ? `an OUTCOME_LEADS (Click-to-${platformLabel} Lead Generation) ad for "${pageName || 'the business'}". Qualify serious buyers and end with a direct CTA to message on ${platformLabel} for pricing/booking.`
+        : `a Click-to-${platformLabel} Engagement ad for "${pageName || 'the business'}". End with a direct CTA to message on ${platformLabel}.`;
+
+  const systemText = `You are an elite Meta Ads direct-response copywriter writing ${objectiveBrief}
 Return ONE valid JSON object only, no markdown:
 {
-  "primary_text": "3 short, human, high-converting lines separated by blank lines (max 340 chars total): Line 1 = concrete scroll-stopping hook from the actual video/proof (8-14 words). Line 2 = 1 clear sentence on what ${pageName || 'we'} deliver for the buyer. Line 3 = direct CTA to message on ${platformLabel}.",
-  "headline": "sharp, specific headline for the message card (max 38 chars — concrete benefit or offer, never generic)",
-  "prefilled_message": "short, natural first-person message the customer sends when tapping the ad on ${platformLabel} (e.g. 'Hi! I saw your ad and want details for my business.')",
+  "primary_text": "3 short, human, high-converting lines separated by blank lines (max 340 chars total): Line 1 = concrete scroll-stopping hook from the actual video/proof (8-14 words). Line 2 = 1 clear sentence on what ${pageName || 'we'} deliver for the buyer. Line 3 = clear natural CTA.",
+  "headline": "sharp, specific headline for the ad card (max 38 chars — concrete benefit or offer, never generic)",
+  "prefilled_message": "short, natural first-person message the customer sends when tapping the ad (or short lead form intro if Instant Lead Form)",
   "ice_breakers": ["3 short quick-reply customer questions, max 55 chars each"],
+  "lead_form_question": "1 short qualifying question to ask in an Instant Lead Form (e.g. 'What service or product are you looking for?')",
   "targeting_rationale": "1 concise sentence explaining why this audience targeting fits the creative"
 }
 STRICT QUALITY RULES:
@@ -892,9 +908,10 @@ STRICT QUALITY RULES:
     .join('\n');
 
   const userMsg = [
+    `Campaign Objective: ${objective}`,
     `Advertiser Business Page: ${pageName || 'Connected Business'}`,
     `Target Location: ${locationDisplay}`,
-    `Conversation Platform: ${platformLabel}`,
+    `Destination: ${platformLabel}`,
     `Creative Analysis: ${JSON.stringify({
       product_or_service: mediaAnalysis.product_or_service,
       niche: mediaAnalysis.niche,
@@ -904,10 +921,10 @@ STRICT QUALITY RULES:
       language: mediaAnalysis.language,
       transcript_excerpt: String(mediaAnalysis.transcript || '').slice(0, 700),
     })}`,
-    librarySnippet ? `Active Meta Ad Library References:\n${librarySnippet}` : 'Use proven high-converting Click-to-Message engagement patterns grounded in the creative and transcript.',
+    librarySnippet ? `Active Meta Ad Library References:\n${librarySnippet}` : 'Use proven high-converting Meta ad patterns grounded in the creative and transcript.',
   ].join('\n\n');
 
-  const parsed = await callAiJson({ systemText, userMsg, maxTokens: 700, temperature: 0.65 });
+  const parsed = await callAiJson({ systemText, userMsg, maxTokens: 720, temperature: 0.65 });
 
   const primaryText = String(parsed.primary_text || '').trim().slice(0, 600);
   const headline = String(parsed.headline || '').trim().slice(0, 80);
@@ -917,16 +934,62 @@ STRICT QUALITY RULES:
     : [];
 
   return {
-    primary_text: primaryText || `Interested in ${mediaAnalysis.product_or_service}? Tap below to message us on ${platformLabel} and get details right away.`,
-    headline: headline || `Message us on ${platformLabel}`,
+    primary_text: primaryText || `Interested in ${mediaAnalysis.product_or_service}? Tap below to connect with ${pageName || 'us'} today.`,
+    headline: headline || (isAwareness ? `${pageName || 'Featured'} · Learn More` : isLeadForm ? `Get Details & Pricing` : `Message us on ${platformLabel}`),
     prefilled_message: prefilledMessage || `Hi! I saw your ad for ${mediaAnalysis.product_or_service} and would like to know more.`,
     ice_breakers: iceBreakers.length ? iceBreakers : [
       'Can you share pricing & details?',
       'Is this available right now?',
       'How can I book or order?',
     ],
+    lead_form_question: String(parsed.lead_form_question || 'What service or product are you looking for?').trim().slice(0, 140),
     targeting_rationale: String(parsed.targeting_rationale || '').trim(),
   };
+}
+
+async function createInstantLeadForm({ pageId, userToken, headline, intro, customQuestion }) {
+  // Meta requires a Page Access Token to create a LeadGen Form on /{page_id}/leadgen_forms
+  const pageData = await graphFetchJson(
+    `${ADS_GRAPH}/${encodeURIComponent(pageId)}?fields=access_token,name&access_token=${encodeURIComponent(userToken)}`,
+    {},
+    15000
+  );
+  const pageToken = String(pageData?.access_token || '').trim();
+  if (!pageToken) {
+    throw new Error('Could not fetch Page access token to create the Instant Lead Form. Make sure you are an admin of the selected Facebook Page.');
+  }
+  const privacyUrl = String(process.env.META_LEAD_PRIVACY_URL || 'https://driftpostpage.vercel.app/privacy').trim();
+  const formName = `Driftpost Lead Form · ${String(headline || 'Inquiry').slice(0, 32)} (${Date.now().toString().slice(-5)})`;
+  const questions = [
+    { type: 'FULL_NAME' },
+    { type: 'PHONE' },
+    { type: 'EMAIL' },
+  ];
+  if (customQuestion && String(customQuestion).trim()) {
+    questions.push({ type: 'CUSTOM', key: 'inquiry_detail', label: String(customQuestion).trim().slice(0, 140) });
+  }
+
+  const body = new URLSearchParams({
+    name: formName,
+    locale: 'EN_US',
+    questions: JSON.stringify(questions),
+    privacy_policy: JSON.stringify({ url: privacyUrl, link_text: 'Privacy Policy' }),
+    follow_up_action_url: privacyUrl,
+    context_card: JSON.stringify({
+      title: String(headline || 'Get Details & Pricing').slice(0, 60),
+      style: 'PARAGRAPH_STYLE',
+      content: [String(intro || 'Share your contact details and our team will reach out right away.').slice(0, 220)],
+    }),
+    access_token: pageToken,
+  });
+
+  const form = await graphFetchJson(`${ADS_GRAPH}/${encodeURIComponent(pageId)}/leadgen_forms`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body,
+  }, 20000);
+  if (!form?.id) throw new Error('Meta did not return a Lead Form ID.');
+  return String(form.id);
 }
 
 // --- Transactional 5-Step Meta Marketing API Launch (Engagement / Conversations Only) ---
@@ -1064,11 +1127,21 @@ export async function publishEngagementAdToMeta({
     : `act_${row.ad_account_id}`;
   const launchStatus = row.launch_status === 'PAUSED' ? 'PAUSED' : 'ACTIVE';
   const dateTag = new Date().toISOString().slice(0, 10);
-  const shortTitle = String(row.headline || row.media_analysis?.niche || 'Engagement').slice(0, 36);
-  const campaignName = `Driftpost Engagement · ${shortTitle} (${dateTag})`;
+  const shortTitle = String(row.headline || row.media_analysis?.niche || 'Ad').slice(0, 36);
 
-  let campaignId = null;
-  let adsetId = null;
+  const objective = ALLOWED_OBJECTIVES.includes(String(row.objective || '').toUpperCase())
+    ? String(row.objective).toUpperCase()
+    : 'OUTCOME_ENGAGEMENT';
+  const isAwareness = objective === 'OUTCOME_AWARENESS';
+  const isLeadForm = objective === 'OUTCOME_LEADS' && row.conversation_platform === 'lead_form';
+  const isAddingToExistingAdset = Boolean(row.parent_campaign_row_id && row.meta_adset_id);
+
+  const objectiveLabel = isAwareness ? 'Awareness' : objective === 'OUTCOME_LEADS' ? 'Leads' : 'Engagement';
+  const campaignName = `Driftpost ${objectiveLabel} · ${shortTitle} (${dateTag})`;
+
+  let campaignId = isAddingToExistingAdset ? String(row.meta_campaign_id || '') : null;
+  let adsetId = isAddingToExistingAdset ? String(row.meta_adset_id) : null;
+  let createdNewCampaign = false;
   let creativeId = null;
   let adId = null;
   let mediaRef = '';
@@ -1088,79 +1161,106 @@ export async function publishEngagementAdToMeta({
   };
 
   try {
-    // 1. Create Campaign (always PAUSED first so partial failure never spends budget)
-    const camp = await postForm(`${encodeURIComponent(adAccountId)}/campaigns`, {
-      name: campaignName,
-      objective: 'OUTCOME_ENGAGEMENT',
-      status: 'PAUSED',
-      special_ad_categories: [],
-      is_adset_budget_sharing_enabled: 'false',
-    });
-    campaignId = String(camp.id);
+    if (!isAddingToExistingAdset) {
+      // 1. Create Campaign (always PAUSED first so partial failure never spends budget)
+      const camp = await postForm(`${encodeURIComponent(adAccountId)}/campaigns`, {
+        name: campaignName,
+        objective,
+        status: 'PAUSED',
+        special_ad_categories: [],
+        is_adset_budget_sharing_enabled: 'false',
+      });
+      campaignId = String(camp.id);
+      createdNewCampaign = true;
 
-    // 2. Create AdSet (CONVERSATIONS optimization + chosen messaging destination)
-    const destinationType = row.conversation_platform === 'whatsapp'
-      ? 'WHATSAPP'
-      : row.conversation_platform === 'instagram'
-        ? 'INSTAGRAM_DIRECT'
-        : 'MESSENGER';
+      // 2. Create AdSet tailored to Engagement / Awareness / Leads
+      const optimizationGoal = isAwareness
+        ? 'REACH'
+        : isLeadForm
+          ? 'LEAD_GENERATION'
+          : 'CONVERSATIONS';
+      const destinationType = isAwareness
+        ? undefined
+        : isLeadForm
+          ? 'ON_AD'
+          : row.conversation_platform === 'whatsapp'
+            ? 'WHATSAPP'
+            : 'INSTAGRAM_DIRECT';
 
-    const promotedObject = { page_id: String(row.page_id) };
-    if (row.conversation_platform === 'whatsapp' && row.whatsapp_number) {
-      const cleanWa = String(row.whatsapp_number).trim().replace(/[^\d+]/g, '');
-      if (cleanWa) promotedObject.whatsapp_phone_number = cleanWa;
+      const promotedObject = { page_id: String(row.page_id) };
+      if (!isAwareness && !isLeadForm && row.conversation_platform === 'whatsapp' && row.whatsapp_number) {
+        const cleanWa = String(row.whatsapp_number).trim().replace(/[^\d+]/g, '');
+        if (cleanWa) promotedObject.whatsapp_phone_number = cleanWa;
+      }
+
+      const budgetMinor = toMinorBudget(row.budget_amount, row.currency);
+      const nowPlus5m = new Date(Date.now() + 5 * 60 * 1000);
+      const parsedStart = new Date(row.start_time);
+      const effectiveStart = Number.isNaN(parsedStart.getTime()) || parsedStart.getTime() < Date.now() + 2 * 60 * 1000
+        ? nowPlus5m
+        : parsedStart;
+      const parsedEnd = new Date(row.end_time);
+      if (Number.isNaN(parsedEnd.getTime()) || parsedEnd.getTime() <= effectiveStart.getTime() + 60 * 60 * 1000) {
+        throw new Error('End time must be at least 1 hour after the start time. Update your schedule and retry.');
+      }
+
+      const adsetFields = {
+        name: `${campaignName} - AdSet`,
+        campaign_id: campaignId,
+        optimization_goal: optimizationGoal,
+        billing_event: 'IMPRESSIONS',
+        bid_strategy: 'LOWEST_COST_WITHOUT_CAP',
+        ...(destinationType ? { destination_type: destinationType } : {}),
+        promoted_object: promotedObject,
+        targeting: buildTargetingSpec(row),
+        start_time: effectiveStart.toISOString(),
+        end_time: parsedEnd.toISOString(),
+        status: 'PAUSED',
+      };
+      if (row.budget_type === 'lifetime') {
+        adsetFields.lifetime_budget = budgetMinor;
+      } else {
+        adsetFields.daily_budget = budgetMinor;
+      }
+
+      const adset = await postForm(`${encodeURIComponent(adAccountId)}/adsets`, adsetFields);
+      adsetId = String(adset.id);
     }
-
-    const budgetMinor = toMinorBudget(row.budget_amount, row.currency);
-    const nowPlus5m = new Date(Date.now() + 5 * 60 * 1000);
-    const parsedStart = new Date(row.start_time);
-    const effectiveStart = Number.isNaN(parsedStart.getTime()) || parsedStart.getTime() < Date.now() + 2 * 60 * 1000
-      ? nowPlus5m
-      : parsedStart;
-    const parsedEnd = new Date(row.end_time);
-    if (Number.isNaN(parsedEnd.getTime()) || parsedEnd.getTime() <= effectiveStart.getTime() + 60 * 60 * 1000) {
-      throw new Error('End time must be at least 1 hour after the start time. Update your schedule and retry.');
-    }
-
-    const adsetFields = {
-      name: `${campaignName} - AdSet`,
-      campaign_id: campaignId,
-      optimization_goal: 'CONVERSATIONS',
-      billing_event: 'IMPRESSIONS',
-      bid_strategy: 'LOWEST_COST_WITHOUT_CAP',
-      destination_type: destinationType,
-      promoted_object: promotedObject,
-      targeting: buildTargetingSpec(row),
-      start_time: effectiveStart.toISOString(),
-      end_time: parsedEnd.toISOString(),
-      status: 'PAUSED',
-    };
-    if (row.budget_type === 'lifetime') {
-      adsetFields.lifetime_budget = budgetMinor;
-    } else {
-      adsetFields.daily_budget = budgetMinor;
-    }
-
-    const adset = await postForm(`${encodeURIComponent(adAccountId)}/adsets`, adsetFields);
-    adsetId = String(adset.id);
 
     // 3 & 4. Direct Existing Post/Reel/Video (ZERO download/upload) OR Uploaded Media
     const existingPost = row.media_analysis?.existing_post || null;
-    const cta = row.conversation_platform === 'whatsapp'
+    let leadGenFormId = '';
+    if (isLeadForm) {
+      leadGenFormId = await createInstantLeadForm({
+        pageId: row.page_id,
+        userToken,
+        headline: row.headline,
+        intro: row.prefilled_message,
+        customQuestion: row.targeting?.lead_form_question || '',
+      });
+    }
+
+    const cta = isAwareness
       ? {
-          type: 'WHATSAPP_MESSAGE',
-          value: { app_destination: 'WHATSAPP' },
+          type: 'LEARN_MORE',
+          value: { link: `https://fb.me/${encodeURIComponent(row.page_id)}` },
         }
-      : row.conversation_platform === 'instagram'
+      : isLeadForm
         ? {
-            type: 'INSTAGRAM_MESSAGE',
-            value: { app_destination: 'INSTAGRAM_DIRECT' },
+            type: 'SIGN_UP',
+            value: { lead_gen_form_id: leadGenFormId },
           }
-        : {
-            type: 'MESSAGE_PAGE',
-            value: { app_destination: 'MESSENGER' },
-          };
-    const welcomePayload = buildWelcomeMessagePayload(row.prefilled_message, row.ice_breakers);
+        : row.conversation_platform === 'whatsapp'
+          ? {
+              type: 'WHATSAPP_MESSAGE',
+              value: { app_destination: 'WHATSAPP' },
+            }
+          : {
+              type: 'INSTAGRAM_MESSAGE',
+              value: { app_destination: 'INSTAGRAM_DIRECT' },
+            };
+    const isMessagingAd = !isAwareness && !isLeadForm;
+    const welcomePayload = isMessagingAd ? buildWelcomeMessagePayload(row.prefilled_message, row.ice_breakers) : null;
 
     if (existingPost?.kind === 'ig_media' && existingPost.source_instagram_media_id) {
       // Meta official docs: promote existing Instagram Reel/Post directly via source_instagram_media_id
@@ -1196,7 +1296,7 @@ export async function publishEngagementAdToMeta({
           message: String(row.primary_text || '').trim(),
           title: String(row.headline || '').trim(),
           call_to_action: cta,
-          page_welcome_message: welcomePayload,
+          ...(welcomePayload ? { page_welcome_message: welcomePayload } : {}),
         },
       };
       const creative = await postForm(`${encodeURIComponent(adAccountId)}/adcreatives`, {
@@ -1252,7 +1352,7 @@ export async function publishEngagementAdToMeta({
           message: String(row.primary_text || '').trim(),
           title: String(row.headline || '').trim(),
           call_to_action: cta,
-          page_welcome_message: welcomePayload,
+          ...(welcomePayload ? { page_welcome_message: welcomePayload } : {}),
         };
       } else {
         objectStorySpec.link_data = {
@@ -1263,7 +1363,7 @@ export async function publishEngagementAdToMeta({
           message: String(row.primary_text || '').trim(),
           name: String(row.headline || '').trim(),
           call_to_action: cta,
-          page_welcome_message: welcomePayload,
+          ...(welcomePayload ? { page_welcome_message: welcomePayload } : {}),
         };
       }
 
@@ -1283,11 +1383,13 @@ export async function publishEngagementAdToMeta({
     });
     adId = String(ad.id);
 
-    // 6. Activate Ad, AdSet & Campaign only after the entire pipeline succeeded
+    // 6. Activate Ad (and new AdSet/Campaign if newly created) only after the entire pipeline succeeded
     if (launchStatus === 'ACTIVE') {
       await postForm(encodeURIComponent(adId), { status: 'ACTIVE' });
-      await postForm(encodeURIComponent(adsetId), { status: 'ACTIVE' });
-      await postForm(encodeURIComponent(campaignId), { status: 'ACTIVE' });
+      if (createdNewCampaign) {
+        await postForm(encodeURIComponent(adsetId), { status: 'ACTIVE' });
+        await postForm(encodeURIComponent(campaignId), { status: 'ACTIVE' });
+      }
     }
 
     return {
@@ -1299,8 +1401,8 @@ export async function publishEngagementAdToMeta({
       launch_status: launchStatus,
     };
   } catch (err) {
-    // Automatic rollback: clean up orphaned campaign so Ads Manager stays spotless
-    if (campaignId) {
+    // Automatic rollback: only delete if we created a brand-new campaign (never delete an existing parent campaign!)
+    if (createdNewCampaign && campaignId) {
       await fetch(`${ADS_GRAPH}/${encodeURIComponent(campaignId)}?access_token=${encodeURIComponent(userToken)}`, {
         method: 'DELETE',
         signal: AbortSignal.timeout(10000),
@@ -1326,6 +1428,23 @@ export async function publishWithFundingCascade({
   mediaBuffer,
   thumbnailBuffer = null,
 }) {
+  // If adding a new Ad directly inside an existing Meta AdSet, always publish on that exact AdSet's Ad Account!
+  if (row.parent_campaign_row_id && row.meta_adset_id) {
+    const published = await publishEngagementAdToMeta({
+      row,
+      userToken,
+      mediaBuffer,
+      thumbnailBuffer,
+    });
+    return {
+      ...published,
+      ad_account_id: row.ad_account_id,
+      ad_account_name: row.ad_account_name,
+      currency: row.currency || 'INR',
+      funding_scope: 'existing_adset',
+    };
+  }
+
   // Discover all Profile + Business Portfolio Ad Accounts live
   const { adAccounts } = await fetchMetaAdAssets(userToken);
   const activeAccounts = adAccounts.filter((a) => a.account_status === 1);

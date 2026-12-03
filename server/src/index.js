@@ -24,7 +24,7 @@ import { learnedVoice, markLatestUsed, markUsed, recordGeneration } from './capt
 import { consentState, forgetUser, hasPersonalisationConsent, recordConsent, POLICY_VERSION, PURPOSES } from './consent.js';
 import { setVideoThumbnail, uploadVideoResumable, validAccessToken } from './youtube-upload.js';
 import { deleteFacebookPost, discoverInstagramAccount, exchangeMetaCode, facebookAuthorizationUrl, getMetaPages, longLivedToken, metaAuthorizationUrl, metaBusinessLoginUrl, metaConnectionErrorMessage, publishFacebook, publishInstagram, subscribeInstagramWebhooks, sendInstagramPrivateReply, subscribeFacebookWebhooks } from './meta.js';
-import { analyzeAdMedia, analyzeExistingMetaPost, CONVERSATION_PLATFORMS, DEFAULT_PLACEMENTS, extractVideoThumbnailBuffer, fetchMetaAdAssets, fetchMetaMe, generateEngagementAdCopy, listPageRecentMedia, metaAdsAuthorizationUrl, pauseMetaAdCampaign, publishWithFundingCascade, resolveExistingMetaVideoLink, resolveMetaGeoLocation, resolveMetaInterests, searchMetaAdLibrary } from './meta-ads.js';
+import { ALLOWED_OBJECTIVES, analyzeAdMedia, analyzeExistingMetaPost, CONVERSATION_PLATFORMS, DEFAULT_PLACEMENTS, extractVideoThumbnailBuffer, fetchMetaAdAssets, fetchMetaMe, generateEngagementAdCopy, listPageRecentMedia, metaAdsAuthorizationUrl, pauseMetaAdCampaign, publishWithFundingCascade, resolveExistingMetaVideoLink, resolveMetaGeoLocation, resolveMetaInterests, searchMetaAdLibrary } from './meta-ads.js';
 import { createPkcePair, exchangeXCode, getXUser, xAuthorizationUrl } from './x.js';
 import { createXPost, deleteXPost, uploadXMedia, validXAccessToken } from './x-publish.js';
 import { assessVideoBrandMatch, chooseVideoCoverFrame, generateCaptions, inferLikelyVideoBrands } from './ai.js';
@@ -1867,13 +1867,22 @@ app.post('/api/automations/meta-ads/prepare', requireUser, strictBurstLimit, upl
     }
 
     const objective = String(req.body?.objective || 'OUTCOME_ENGAGEMENT').trim().toUpperCase();
-    if (objective !== 'OUTCOME_ENGAGEMENT') {
-      return res.status(400).json({ error: 'Only Engagement (OUTCOME_ENGAGEMENT) campaigns are enabled right now.' });
+    if (!ALLOWED_OBJECTIVES.includes(objective)) {
+      return res.status(400).json({ error: 'Select a valid campaign goal: Engagement, Awareness, or Leads.' });
     }
 
-    const conversationPlatform = String(req.body?.conversation_platform || '').trim().toLowerCase();
-    if (!CONVERSATION_PLATFORMS.includes(conversationPlatform)) {
+    let conversationPlatform = String(req.body?.conversation_platform || '').trim().toLowerCase();
+    if (objective === 'OUTCOME_AWARENESS') {
+      conversationPlatform = 'none';
+    } else if (objective === 'OUTCOME_LEADS') {
+      if (!['lead_form', 'whatsapp', 'instagram'].includes(conversationPlatform)) {
+        conversationPlatform = 'lead_form';
+      }
+    } else if (!['whatsapp', 'instagram'].includes(conversationPlatform)) {
       return res.status(400).json({ error: 'Select a conversation destination: WhatsApp or Instagram.' });
+    }
+    if (!CONVERSATION_PLATFORMS.includes(conversationPlatform)) {
+      return res.status(400).json({ error: 'Invalid destination for this campaign goal.' });
     }
 
     const adAccountId = String(req.body?.ad_account_id || '').trim();
@@ -1981,10 +1990,11 @@ app.post('/api/automations/meta-ads/prepare', requireUser, strictBurstLimit, upl
       resolveMetaInterests(mediaAnalysis.interest_keywords, userToken),
     ]);
 
-    // 4. Generate Primary Text, Headline, Pre-filled Message & Ice-Breakers
+    // 4. Generate Primary Text, Headline, Pre-filled Message / Lead Form Question
     const copy = await generateEngagementAdCopy({
       mediaAnalysis,
       adLibraryInsights,
+      objective,
       conversationPlatform,
       locationDisplay: locationResolved.display_name,
       pageName,
@@ -2000,8 +2010,9 @@ app.post('/api/automations/meta-ads/prepare', requireUser, strictBurstLimit, upl
       genders: mediaAnalysis.recommended_genders,
       interests: resolvedInterests,
       placements,
-      optimization_goal: 'CONVERSATIONS',
+      optimization_goal: objective === 'OUTCOME_AWARENESS' ? 'REACH' : (objective === 'OUTCOME_LEADS' && conversationPlatform === 'lead_form') ? 'LEAD_GENERATION' : 'CONVERSATIONS',
       budget_level: 'adset',
+      lead_form_question: copy.lead_form_question || '',
       rationale: copy.targeting_rationale,
     };
 
@@ -2018,7 +2029,7 @@ app.post('/api/automations/meta-ads/prepare', requireUser, strictBurstLimit, upl
         page_name: pageName,
         instagram_actor_id: instagramActorId || null,
         whatsapp_number: whatsappNumber || null,
-        objective: 'OUTCOME_ENGAGEMENT',
+        objective,
         conversation_platform: conversationPlatform,
         status: 'pending_approval',
         media_type: finalMediaType,
@@ -2104,7 +2115,9 @@ app.post('/api/automations/meta-ads/:id/approve', requireUser, strictBurstLimit,
       : Number(existing.budget_amount);
     if (!nextPrimaryText) return res.status(400).json({ error: 'Primary text cannot be empty.' });
     if (!nextHeadline) return res.status(400).json({ error: 'Headline cannot be empty.' });
-    if (!nextPrefilled) return res.status(400).json({ error: 'Default pre-filled message cannot be empty.' });
+    if (existing.objective !== 'OUTCOME_AWARENESS' && !nextPrefilled) {
+      return res.status(400).json({ error: existing.conversation_platform === 'lead_form' ? 'Lead form intro cannot be empty.' : 'Default pre-filled message cannot be empty.' });
+    }
     if (!Number.isFinite(nextBudget) || nextBudget <= 0) return res.status(400).json({ error: 'Budget must be a positive number.' });
 
     const existingTargeting = existing.targeting || {};
@@ -2126,6 +2139,9 @@ app.post('/api/automations/meta-ads/:id/approve', requireUser, strictBurstLimit,
       genders: nextGenders,
       interests: nextInterests,
       placements: nextPlacements.length ? nextPlacements : DEFAULT_PLACEMENTS,
+      ...(req.body?.lead_form_question !== undefined
+        ? { lead_form_question: String(req.body.lead_form_question || '').trim().slice(0, 140) }
+        : {}),
     };
 
     // Atomic idempotency lock: pending_approval/failed -> publishing
@@ -2266,6 +2282,157 @@ app.post('/api/automations/meta-ads/:id/pause', requireUser, strictBurstLimit, a
     res.json({ campaign: updated });
   } catch (e) {
     res.status(502).json({ error: e?.message || 'Could not pause campaign on Meta.' });
+  }
+});
+
+app.post('/api/automations/meta-ads/:id/add-ad', requireUser, strictBurstLimit, upload.single('media'), async (req, res) => {
+  const parentId = String(req.params.id || '').trim();
+  const tempPath = req.file?.path || null;
+  let uploadedStoragePath = null;
+  let savedRow = false;
+  try {
+    const { data: parent, error: pErr } = await supabase
+      .from('meta_ad_campaigns')
+      .select('*')
+      .eq('id', parentId)
+      .eq('user_id', req.user.id)
+      .single();
+    if (pErr || !parent || !parent.meta_adset_id) {
+      return res.status(404).json({ error: 'Parent published AdSet not found. Publish a campaign first before adding ads to its AdSet.' });
+    }
+
+    const conn = await getLatestMetaAdConnection(req.user.id, parent.connection_id || null);
+    const userToken = conn?.encrypted_tokens ? String(decryptJson(conn.encrypted_tokens)?.access_token || '').trim() : '';
+    if (!userToken) return res.status(400).json({ error: 'Reconnect Meta Ads first.' });
+
+    const existingVideoUrl = String(req.body?.existing_video_url || '').trim();
+    if (!req.file && !existingVideoUrl) {
+      return res.status(400).json({ error: 'Upload new media OR paste an existing Instagram/Facebook video link.' });
+    }
+    const mimeType = req.file ? String(req.file.mimetype || '').toLowerCase() : 'video/mp4';
+    const isVideo = existingVideoUrl ? true : mimeType.startsWith('video/');
+    const isImage = !existingVideoUrl && mimeType.startsWith('image/');
+    if (!isVideo && !isImage) {
+      return res.status(400).json({ error: 'Only image or video files are supported.' });
+    }
+
+    const userBrief = String(req.body?.ad_note || '').trim().slice(0, 800);
+    let storagePath = '';
+    let mediaAnalysis = null;
+    let finalMediaType = isVideo ? 'video' : 'image';
+    let finalFilename = String(req.file?.originalname || '').slice(0, 180);
+
+    if (existingVideoUrl) {
+      const resolvedPost = await resolveExistingMetaVideoLink({
+        url: existingVideoUrl,
+        pageId: parent.page_id,
+        instagramActorId: parent.instagram_actor_id || '',
+        userToken,
+      });
+      finalMediaType = resolvedPost.media_type === 'image' ? 'image' : 'video';
+      storagePath = `external:${resolvedPost.kind}:${resolvedPost.id}`;
+      finalFilename = resolvedPost.permalink.slice(0, 180);
+      mediaAnalysis = await analyzeExistingMetaPost({
+        resolvedPost,
+        locationQuery: parent.location_query,
+        conversationPlatform: parent.conversation_platform,
+        pageName: parent.page_name,
+        userBrief,
+      });
+    } else {
+      const ext = path.extname(req.file.originalname || '').toLowerCase() || (isVideo ? '.mp4' : '.jpg');
+      storagePath = `${req.user.id}/meta-ads/${crypto.randomUUID()}${ext}`;
+      const fileBuf = await fs.readFile(tempPath);
+      const { error: uploadErr } = await supabase.storage.from(BUCKET).upload(storagePath, fileBuf, {
+        contentType: mimeType,
+        upsert: false,
+      });
+      if (uploadErr) return res.status(502).json({ error: 'Could not store new ad media. Please retry.' });
+      uploadedStoragePath = storagePath;
+
+      mediaAnalysis = await analyzeAdMedia({
+        filePath: tempPath,
+        mediaType: isVideo ? 'video' : 'image',
+        mimeType,
+        originalName: req.file.originalname,
+        locationQuery: parent.location_query,
+        conversationPlatform: parent.conversation_platform,
+        pageName: parent.page_name,
+        userBrief,
+      });
+    }
+
+    const adLibraryInsights = await searchMetaAdLibrary({
+      searchTerms: mediaAnalysis.ad_library_search_terms,
+      countryCode: parent.location_resolved?.country_code || 'IN',
+      userToken,
+    });
+
+    const copy = await generateEngagementAdCopy({
+      mediaAnalysis,
+      adLibraryInsights,
+      objective: parent.objective,
+      conversationPlatform: parent.conversation_platform,
+      locationDisplay: parent.location_resolved?.display_name || parent.location_query,
+      pageName: parent.page_name,
+    });
+
+    const { data: saved, error: saveErr } = await supabase
+      .from('meta_ad_campaigns')
+      .insert({
+        user_id: req.user.id,
+        connection_id: parent.connection_id,
+        parent_campaign_row_id: parent.id,
+        ad_account_id: parent.ad_account_id,
+        ad_account_name: parent.ad_account_name,
+        currency: parent.currency,
+        page_id: parent.page_id,
+        page_name: parent.page_name,
+        instagram_actor_id: parent.instagram_actor_id,
+        whatsapp_number: parent.whatsapp_number,
+        objective: parent.objective,
+        conversation_platform: parent.conversation_platform,
+        status: 'pending_approval',
+        media_type: finalMediaType,
+        media_storage_path: storagePath,
+        media_filename: finalFilename,
+        media_mime: mimeType,
+        location_query: parent.location_query,
+        location_resolved: parent.location_resolved,
+        budget_type: parent.budget_type,
+        budget_amount: parent.budget_amount,
+        start_time: parent.start_time,
+        end_time: parent.end_time,
+        media_analysis: mediaAnalysis,
+        ad_library_insights: adLibraryInsights,
+        targeting: {
+          ...(parent.targeting || {}),
+          lead_form_question: copy.lead_form_question || parent.targeting?.lead_form_question || '',
+        },
+        primary_text: copy.primary_text,
+        headline: copy.headline,
+        prefilled_message: copy.prefilled_message,
+        ice_breakers: copy.ice_breakers,
+        meta_campaign_id: parent.meta_campaign_id,
+        meta_adset_id: parent.meta_adset_id,
+        launch_status: 'ACTIVE',
+      })
+      .select('*')
+      .single();
+
+    if (saveErr || !saved) {
+      if (uploadedStoragePath) await supabase.storage.from(BUCKET).remove([uploadedStoragePath]).catch(() => {});
+      return res.status(500).json({ error: saveErr?.message || 'Could not save new ad draft for this AdSet.' });
+    }
+    savedRow = true;
+    res.json({ campaign: saved });
+  } catch (e) {
+    if (uploadedStoragePath && !savedRow) {
+      await supabase.storage.from(BUCKET).remove([uploadedStoragePath]).catch(() => {});
+    }
+    res.status(400).json({ error: e?.message || 'Could not prepare new Ad for existing AdSet.' });
+  } finally {
+    if (tempPath) await fs.unlink(tempPath).catch(() => {});
   }
 });
 

@@ -11,6 +11,7 @@ import {
   MessageCircle,
   PauseCircle,
   Play,
+  Plus,
   RefreshCw,
   ShieldCheck,
   Sparkles,
@@ -42,6 +43,25 @@ const PLACEMENT_OPTIONS = [
   { id: 'reels', label: 'IG & FB Reels' },
 ];
 
+const OBJECTIVE_OPTIONS = [
+  { id: 'OUTCOME_ENGAGEMENT', label: 'Engagement', badge: 'Max Conversations' },
+  { id: 'OUTCOME_AWARENESS', label: 'Awareness', badge: 'Max Reach' },
+  { id: 'OUTCOME_LEADS', label: 'Leads', badge: 'Instant Form / Chat' },
+];
+
+function objectiveLabel(obj) {
+  if (obj === 'OUTCOME_AWARENESS') return 'Awareness';
+  if (obj === 'OUTCOME_LEADS') return 'Leads';
+  return 'Engagement';
+}
+
+function destLabel(dest, obj) {
+  if (obj === 'OUTCOME_AWARENESS' || dest === 'none') return 'Max Reach';
+  if (dest === 'lead_form') return 'Instant Lead Form';
+  if (dest === 'instagram') return 'Instagram DM';
+  return 'WhatsApp';
+}
+
 export default function MetaAdsAutomationPanel({ session }) {
   const token = session?.access_token || '';
   const fileInputRef = useRef(null);
@@ -56,6 +76,8 @@ export default function MetaAdsAutomationPanel({ session }) {
   const [notice, setNotice] = useState('');
 
   // Minimal manual inputs
+  const [objective, setObjective] = useState('OUTCOME_ENGAGEMENT');
+  const [targetParentAdset, setTargetParentAdset] = useState(null);
   const [adAccountId, setAdAccountId] = useState('');
   const [pageId, setPageId] = useState('');
   const [conversationPlatform, setConversationPlatform] = useState('whatsapp');
@@ -83,6 +105,7 @@ export default function MetaAdsAutomationPanel({ session }) {
   const [editPrimaryText, setEditPrimaryText] = useState('');
   const [editHeadline, setEditHeadline] = useState('');
   const [editPrefilled, setEditPrefilled] = useState('');
+  const [editLeadQuestion, setEditLeadQuestion] = useState('');
   const [editAgeMin, setEditAgeMin] = useState(21);
   const [editAgeMax, setEditAgeMax] = useState(55);
   const [editGender, setEditGender] = useState('all');
@@ -108,6 +131,7 @@ export default function MetaAdsAutomationPanel({ session }) {
     setEditPrimaryText(camp.primary_text || '');
     setEditHeadline(camp.headline || '');
     setEditPrefilled(camp.prefilled_message || '');
+    setEditLeadQuestion(camp.targeting?.lead_form_question || '');
     setEditAgeMin(Number(camp.targeting?.age_min) || 21);
     setEditAgeMax(Number(camp.targeting?.age_max) || 55);
     setEditGender(camp.targeting?.genders || 'all');
@@ -229,9 +253,42 @@ export default function MetaAdsAutomationPanel({ session }) {
     } else if (!mediaFile) {
       return setError('Add an image, video, or Reel first.');
     }
+
+    // Fast path: Add new Ad directly inside an existing Meta AdSet (inherits everything!)
+    if (targetParentAdset) {
+      setPreparing(true);
+      setPrepareStage('Analyzing new creative for existing AdSet…');
+      try {
+        const form = new FormData();
+        if (mediaSource === 'existing') form.append('existing_video_url', existingVideoUrl.trim());
+        else form.append('media', mediaFile);
+        if (adNote.trim()) form.append('ad_note', adNote.trim());
+
+        const res = await fetch(apiRequestUrl(`/api/automations/meta-ads/${encodeURIComponent(targetParentAdset.id)}/add-ad`), {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+          body: form,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `Preparation failed (${res.status})`);
+        if (data.campaign) {
+          setCampaigns((prev) => [data.campaign, ...prev.filter((c) => c.id !== data.campaign.id)]);
+          hydrateReview(data.campaign);
+          setTargetParentAdset(null);
+          setNotice('New Ad prepared for your existing AdSet. Review and click Approve to add it directly inside Meta.');
+        }
+      } catch (err) {
+        setError(err.message || 'Could not prepare new Ad for AdSet.');
+      } finally {
+        setPreparing(false);
+        setPrepareStage('');
+      }
+      return;
+    }
+
     if (!adAccountId) return setError('Select a Meta Ad Account.');
     if (!pageId) return setError('Select a Facebook Page.');
-    if (conversationPlatform === 'instagram' && !selectedPage?.instagram_actor_id) {
+    if (objective !== 'OUTCOME_AWARENESS' && conversationPlatform === 'instagram' && !selectedPage?.instagram_actor_id) {
       return setError('Selected Page has no linked Instagram account. Choose a Page with Instagram linked or pick WhatsApp.');
     }
     if (!location.trim()) return setError('Enter a target location (city, state, or country).');
@@ -260,8 +317,8 @@ export default function MetaAdsAutomationPanel({ session }) {
       } else {
         form.append('media', mediaFile);
       }
-      form.append('objective', 'OUTCOME_ENGAGEMENT');
-      form.append('conversation_platform', conversationPlatform);
+      form.append('objective', objective);
+      form.append('conversation_platform', objective === 'OUTCOME_AWARENESS' ? 'none' : conversationPlatform);
       form.append('ad_account_id', adAccountId);
       form.append('ad_account_name', selectedAdAccount?.name || '');
       form.append('currency', selectedAdAccount?.currency || 'INR');
@@ -312,6 +369,7 @@ export default function MetaAdsAutomationPanel({ session }) {
           primary_text: editPrimaryText,
           headline: editHeadline,
           prefilled_message: editPrefilled,
+          lead_form_question: editLeadQuestion,
           age_min: Number(editAgeMin),
           age_max: Number(editAgeMax),
           genders: editGender,
@@ -453,14 +511,18 @@ export default function MetaAdsAutomationPanel({ session }) {
               <div className="ma-approval-head">
                 <div className="ma-approval-badge">
                   <ShieldCheck size={16} />
-                  <span>Approval Required Before Publishing</span>
+                  <span>
+                    {reviewCampaign.parent_campaign_row_id
+                      ? 'Approval Required — Adding New Ad Inside Existing AdSet'
+                      : 'Approval Required Before Publishing'}
+                  </span>
                 </div>
                 <span className="ma-goal-pill">
-                  Engagement · Max Conversations · Ad Set Daily Budget ({reviewCampaign.currency} {reviewCampaign.budget_amount}/day)
+                  {objectiveLabel(reviewCampaign.objective)} · {destLabel(reviewCampaign.conversation_platform, reviewCampaign.objective)} · {reviewCampaign.currency} {reviewCampaign.budget_amount}/day
                 </span>
               </div>
 
-              {adAccounts.length > 0 ? (
+              {adAccounts.length > 0 && !reviewCampaign.parent_campaign_row_id ? (
                 <div className="ma-field">
                   <label>Publish To Ad Account (Auto-checks Profile funds first, then Business Portfolios)</label>
                   <select value={editAdAccountId} onChange={(e) => setEditAdAccountId(e.target.value)}>
@@ -571,7 +633,7 @@ export default function MetaAdsAutomationPanel({ session }) {
 
                   {/* Placements */}
                   <div className="ma-field ma-mt">
-                    <label>Ad Placements (Destination: {reviewCampaign.conversation_platform === 'whatsapp' ? 'WhatsApp' : 'Instagram DM'})</label>
+                    <label>Ad Placements ({destLabel(reviewCampaign.conversation_platform, reviewCampaign.objective)})</label>
                     <div className="ma-chips">
                       {PLACEMENT_OPTIONS.map((opt) => {
                         const disabled = reviewCampaign.conversation_platform === 'instagram' && opt.id === 'facebook';
@@ -618,16 +680,31 @@ export default function MetaAdsAutomationPanel({ session }) {
                     />
                   </div>
 
-                  <div className="ma-field ma-mt">
-                    <label>
-                      Default Pre-filled Message ({reviewCampaign.conversation_platform === 'whatsapp' ? 'WhatsApp' : 'Instagram DM'})
-                    </label>
-                    <input
-                      type="text"
-                      value={editPrefilled}
-                      onChange={(e) => setEditPrefilled(e.target.value)}
-                    />
-                  </div>
+                  {reviewCampaign.objective !== 'OUTCOME_AWARENESS' ? (
+                    <div className="ma-field ma-mt">
+                      <label>
+                        {reviewCampaign.conversation_platform === 'lead_form'
+                          ? 'Instant Lead Form Intro'
+                          : `Default Pre-filled Message (${reviewCampaign.conversation_platform === 'whatsapp' ? 'WhatsApp' : 'Instagram DM'})`}
+                      </label>
+                      <input
+                        type="text"
+                        value={editPrefilled}
+                        onChange={(e) => setEditPrefilled(e.target.value)}
+                      />
+                    </div>
+                  ) : null}
+
+                  {reviewCampaign.objective === 'OUTCOME_LEADS' && reviewCampaign.conversation_platform === 'lead_form' ? (
+                    <div className="ma-field ma-mt">
+                      <label>Instant Lead Form Custom Question (Name, Phone & Email auto-included)</label>
+                      <input
+                        type="text"
+                        value={editLeadQuestion}
+                        onChange={(e) => setEditLeadQuestion(e.target.value)}
+                      />
+                    </div>
+                  ) : null}
                 </div>
               </div>
 
@@ -702,43 +779,77 @@ export default function MetaAdsAutomationPanel({ session }) {
           <form className="ma-card ma-form-card" onSubmit={handlePrepare}>
             <div className="ma-form-top">
               <div>
-                <h2 className="ma-section-title">New Engagement Ad</h2>
+                <h2 className="ma-section-title">
+                  {targetParentAdset
+                    ? `Add New Ad to Existing AdSet (${targetParentAdset.headline || targetParentAdset.meta_adset_id})`
+                    : `New ${objectiveLabel(objective)} Ad`}
+                </h2>
                 <p className="ma-section-sub">
-                  Upload media, pick destination, location, budget & dates. AI handles targeting, Ad Library copy, and pre-filled message.
+                  {targetParentAdset
+                    ? 'Inherits Ad Account, Page, Audience, Budget & Schedule from the existing AdSet — just add your new media or video link.'
+                    : 'Choose goal, add media or existing video link, set location, budget & dates. AI handles targeting, Ad Library copy, and setup.'}
                 </p>
               </div>
-              <div className="ma-locked-badges">
-                <span className="ma-goal-pill">Goal: Engagement</span>
-                <span className="ma-goal-pill">Max Conversations</span>
-                <span className="ma-goal-pill">Ad Set Daily Budget</span>
-              </div>
+              {targetParentAdset ? (
+                <button
+                  type="button"
+                  className="ma-btn-ghost"
+                  onClick={() => setTargetParentAdset(null)}
+                >
+                  <X size={14} />
+                  Cancel AdSet Mode
+                </button>
+              ) : (
+                <div className="ma-launch-mode" role="tablist" aria-label="Campaign Goal">
+                  {OBJECTIVE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={objective === opt.id}
+                      className={`ma-mode-btn ${objective === opt.id ? 'is-active' : ''}`}
+                      onClick={() => {
+                        setObjective(opt.id);
+                        if (opt.id === 'OUTCOME_LEADS' && !['lead_form', 'whatsapp', 'instagram'].includes(conversationPlatform)) {
+                          setConversationPlatform('lead_form');
+                        } else if (opt.id === 'OUTCOME_ENGAGEMENT' && !['whatsapp', 'instagram'].includes(conversationPlatform)) {
+                          setConversationPlatform('whatsapp');
+                        }
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
-            {/* Ad Account + Page Row */}
-            <div className="ma-grid-2">
-              <div className="ma-field">
-                <label>Ad Account</label>
-                <select value={adAccountId} onChange={(e) => setAdAccountId(e.target.value)} required>
-                  {adAccounts.length === 0 ? <option value="">No Ad Accounts found</option> : null}
-                  {adAccounts.map((acc) => (
-                    <option key={acc.id} value={acc.id}>
-                      [{acc.scope === 'portfolio' ? `Portfolio: ${acc.business_name || 'Business'}` : 'Profile'}] {acc.name} · {acc.currency} · {acc.funding_label}
-                    </option>
-                  ))}
-                </select>
+            {!targetParentAdset ? (
+              <div className="ma-grid-2">
+                <div className="ma-field">
+                  <label>Ad Account</label>
+                  <select value={adAccountId} onChange={(e) => setAdAccountId(e.target.value)} required>
+                    {adAccounts.length === 0 ? <option value="">No Ad Accounts found</option> : null}
+                    {adAccounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        [{acc.scope === 'portfolio' ? `Portfolio: ${acc.business_name || 'Business'}` : 'Profile'}] {acc.name} · {acc.currency} · {acc.funding_label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="ma-field">
+                  <label>Facebook Page / IG Identity</label>
+                  <select value={pageId} onChange={(e) => setPageId(e.target.value)} required>
+                    {pages.length === 0 ? <option value="">No Pages found</option> : null}
+                    {pages.map((pg) => (
+                      <option key={pg.id} value={pg.id}>
+                        {pg.name}{pg.instagram_username ? ` · ${pg.instagram_username}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
-              <div className="ma-field">
-                <label>Facebook Page / IG Identity</label>
-                <select value={pageId} onChange={(e) => setPageId(e.target.value)} required>
-                  {pages.length === 0 ? <option value="">No Pages found</option> : null}
-                  {pages.map((pg) => (
-                    <option key={pg.id} value={pg.id}>
-                      {pg.name}{pg.instagram_username ? ` · ${pg.instagram_username}` : ''}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
+            ) : null}
 
             {/* Media Source: Upload OR Existing Video/Reel Link (Zero Download) */}
             <div className="ma-field">
@@ -850,100 +961,123 @@ export default function MetaAdsAutomationPanel({ session }) {
               )}
             </div>
 
-            {/* Message Destination (WhatsApp or Instagram ONLY) */}
-            <div className="ma-grid-2">
-              <div className="ma-field">
-                <label>Message Destination (Required)</label>
-                <div className="ma-dest-row">
-                  <button
-                    type="button"
-                    className={`ma-dest-btn ${conversationPlatform === 'whatsapp' ? 'is-active' : ''}`}
-                    onClick={() => setConversationPlatform('whatsapp')}
-                  >
-                    <MessageCircle size={15} />
-                    <span>WhatsApp</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`ma-dest-btn ${conversationPlatform === 'instagram' ? 'is-active' : ''}`}
-                    onClick={() => setConversationPlatform('instagram')}
-                  >
-                    <Instagram size={15} />
-                    <span>Instagram DM</span>
-                  </button>
-                </div>
-              </div>
-
-              {conversationPlatform === 'whatsapp' ? (
+            {!targetParentAdset && objective !== 'OUTCOME_AWARENESS' ? (
+              <div className="ma-grid-2">
                 <div className="ma-field">
-                  <label>WhatsApp Business Number (Optional)</label>
-                  <input
-                    type="text"
-                    placeholder="+91 9876543210 (uses Page default if blank)"
-                    value={whatsappNumber}
-                    onChange={(e) => setWhatsappNumber(e.target.value)}
-                  />
-                </div>
-              ) : (
-                <div className="ma-field">
-                  <label>Linked Instagram Account</label>
-                  <div className="ma-readonly-chip">
-                    <Instagram size={14} />
-                    <span>{selectedPage?.instagram_username || 'No Instagram linked to selected Page'}</span>
+                  <label>{objective === 'OUTCOME_LEADS' ? 'Lead Capture Method' : 'Message Destination (Required)'}</label>
+                  <div className="ma-dest-row">
+                    {objective === 'OUTCOME_LEADS' ? (
+                      <button
+                        type="button"
+                        className={`ma-dest-btn ${conversationPlatform === 'lead_form' ? 'is-active' : ''}`}
+                        onClick={() => setConversationPlatform('lead_form')}
+                      >
+                        <Target size={15} />
+                        <span>Instant Form</span>
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className={`ma-dest-btn ${conversationPlatform === 'whatsapp' ? 'is-active' : ''}`}
+                      onClick={() => setConversationPlatform('whatsapp')}
+                    >
+                      <MessageCircle size={15} />
+                      <span>WhatsApp</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`ma-dest-btn ${conversationPlatform === 'instagram' ? 'is-active' : ''}`}
+                      onClick={() => setConversationPlatform('instagram')}
+                    >
+                      <Instagram size={15} />
+                      <span>Instagram DM</span>
+                    </button>
                   </div>
                 </div>
-              )}
-            </div>
 
-            {/* Location + Daily Budget */}
-            <div className="ma-grid-2">
-              <div className="ma-field">
-                <label>Target Location</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Mumbai, India"
-                  value={location}
-                  onChange={(e) => setLocation(e.target.value)}
-                  required
-                />
+                {conversationPlatform === 'whatsapp' ? (
+                  <div className="ma-field">
+                    <label>WhatsApp Business Number (Optional)</label>
+                    <input
+                      type="text"
+                      placeholder="+91 9876543210 (uses Page default if blank)"
+                      value={whatsappNumber}
+                      onChange={(e) => setWhatsappNumber(e.target.value)}
+                    />
+                  </div>
+                ) : conversationPlatform === 'lead_form' ? (
+                  <div className="ma-field">
+                    <label>Native Meta Lead Form</label>
+                    <div className="ma-readonly-chip">
+                      <Sparkles size={14} />
+                      <span>AI auto-builds Form (Name, Phone, Email + custom question)</span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="ma-field">
+                    <label>Linked Instagram Account</label>
+                    <div className="ma-readonly-chip">
+                      <Instagram size={14} />
+                      <span>{selectedPage?.instagram_username || 'No Instagram linked to selected Page'}</span>
+                    </div>
+                  </div>
+                )}
               </div>
-              <div className="ma-field">
-                <label>
-                  Daily Budget ({selectedAdAccount?.currency || 'INR'}
-                  {selectedAdAccount?.min_daily_budget ? ` · min ${Math.ceil(selectedAdAccount.min_daily_budget)}` : ''}) · Ad Set
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  step="any"
-                  value={dailyBudget}
-                  onChange={(e) => setDailyBudget(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
+            ) : null}
 
-            {/* Start & End Time */}
-            <div className="ma-grid-2">
-              <div className="ma-field">
-                <label>Start Date & Time</label>
-                <input
-                  type="datetime-local"
-                  value={startTime}
-                  onChange={(e) => setSchedule((s) => ({ ...s, start: e.target.value }))}
-                  required
-                />
-              </div>
-              <div className="ma-field">
-                <label>End Date & Time</label>
-                <input
-                  type="datetime-local"
-                  value={endTime}
-                  onChange={(e) => setSchedule((s) => ({ ...s, end: e.target.value }))}
-                  required
-                />
-              </div>
-            </div>
+            {!targetParentAdset ? (
+              <>
+                {/* Location + Daily Budget */}
+                <div className="ma-grid-2">
+                  <div className="ma-field">
+                    <label>Target Location</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Mumbai, India"
+                      value={location}
+                      onChange={(e) => setLocation(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="ma-field">
+                    <label>
+                      Daily Budget ({selectedAdAccount?.currency || 'INR'}
+                      {selectedAdAccount?.min_daily_budget ? ` · min ${Math.ceil(selectedAdAccount.min_daily_budget)}` : ''}) · Ad Set
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      step="any"
+                      value={dailyBudget}
+                      onChange={(e) => setDailyBudget(e.target.value)}
+                      required
+                    />
+                  </div>
+                </div>
+
+                {/* Start & End Time */}
+                <div className="ma-grid-2">
+                  <div className="ma-field">
+                    <label>Start Date & Time</label>
+                    <input
+                      type="datetime-local"
+                      value={startTime}
+                      onChange={(e) => setSchedule((s) => ({ ...s, start: e.target.value }))}
+                      required
+                    />
+                  </div>
+                  <div className="ma-field">
+                    <label>End Date & Time</label>
+                    <input
+                      type="datetime-local"
+                      value={endTime}
+                      onChange={(e) => setSchedule((s) => ({ ...s, end: e.target.value }))}
+                      required
+                    />
+                  </div>
+                </div>
+              </>
+            ) : null}
 
             {/* Optional short note */}
             <div className="ma-field">
@@ -959,7 +1093,11 @@ export default function MetaAdsAutomationPanel({ session }) {
             <div className="ma-form-actions">
               <button type="submit" className="ma-btn-primary ma-btn-lg" disabled={preparing}>
                 {preparing ? <Loader2 size={16} className="ma-spin" /> : <Sparkles size={16} />}
-                {preparing ? prepareStage || 'Analyzing & Preparing…' : 'Analyze Media & Prepare Ad'}
+                {preparing
+                  ? prepareStage || 'Analyzing & Preparing…'
+                  : targetParentAdset
+                    ? 'Prepare New Ad for Existing AdSet'
+                    : `Analyze Media & Prepare ${objectiveLabel(objective)} Ad`}
               </button>
             </div>
           </form>
@@ -986,11 +1124,19 @@ export default function MetaAdsAutomationPanel({ session }) {
                         <span>·</span>
                         <span>Page: {camp.page_name || camp.page_id}</span>
                         <span>·</span>
-                        <span>{camp.conversation_platform === 'whatsapp' ? 'WhatsApp' : 'Instagram DM'}</span>
+                        <span>{objectiveLabel(camp.objective)}</span>
+                        <span>·</span>
+                        <span>{destLabel(camp.conversation_platform, camp.objective)}</span>
                         <span>·</span>
                         <span>{camp.location_resolved?.display_name || camp.location_query}</span>
                         <span>·</span>
                         <span>{camp.currency} {camp.budget_amount}/day</span>
+                        {camp.parent_campaign_row_id ? (
+                          <>
+                            <span>·</span>
+                            <span>Added to AdSet {camp.meta_adset_id}</span>
+                          </>
+                        ) : null}
                         {camp.meta_campaign_id ? (
                           <>
                             <span>·</span>
@@ -1010,6 +1156,20 @@ export default function MetaAdsAutomationPanel({ session }) {
                       ) : null}
                     </div>
                     <div className="ma-history-actions">
+                      {['published', 'paused'].includes(camp.status) && camp.meta_adset_id ? (
+                        <button
+                          type="button"
+                          className="ma-btn-ghost"
+                          onClick={() => {
+                            setTargetParentAdset(camp);
+                            setPageId(camp.page_id || pageId);
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                          }}
+                        >
+                          <Plus size={14} />
+                          Add Ad to AdSet
+                        </button>
+                      ) : null}
                       {['pending_approval', 'failed'].includes(camp.status) ? (
                         <button
                           type="button"
