@@ -58,6 +58,7 @@ const NAVIGATION_PAGES = [
 
 const NAVIGATION_VERB = /\b(go|open|show|take me|navigate|switch|visit|bring me|head)\b/;
 const NEGATION = /\b(don't|do not|not|never|stop|avoid)\b/;
+const FOLLOW_ON_TASK = /\b(create|make|build|prepare|launch|publish|schedule|edit|update|pause|resume|delete|reply|generate|write|draft|check|analyze|compare|research|summarize|explain|tell me|show me|list|get|find|review)\b/;
 
 function editDistance(left, right) {
   const previous = Array.from({ length: right.length + 1 }, (_, index) => index);
@@ -108,4 +109,9 @@ export function detectWorkspaceNavigation(message) {
     }
   }
   return null;
+}
+
+export function isNavigationOnlyRequest(message) {
+  const normalized = String(message || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  return !!detectWorkspaceNavigation(message) && !FOLLOW_ON_TASK.test(normalized);
 }

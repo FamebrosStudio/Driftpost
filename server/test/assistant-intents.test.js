@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { detectWorkspaceNavigation } from '../src/assistant-intents.js';
+import { detectWorkspaceNavigation, isNavigationOnlyRequest } from '../src/assistant-intents.js';
 
 test('explicit Meta Ads requests target the ad management tab', () => {
   for (const message of [
@@ -38,4 +38,11 @@ test('ordinary questions and negated requests do not cause navigation', () => {
   assert.equal(detectWorkspaceNavigation('How are my Meta Ads doing?'), null);
   assert.equal(detectWorkspaceNavigation('Do not open Meta Ads'), null);
   assert.equal(detectWorkspaceNavigation('Write a caption for a post'), null);
+});
+
+test('navigation is only a shortcut when there is no follow-on task', () => {
+  assert.equal(isNavigationOnlyRequest('go to meta ads'), true);
+  assert.equal(isNavigationOnlyRequest('open overview'), true);
+  assert.equal(isNavigationOnlyRequest('go to meta ads and make a campaign for Famebros'), false);
+  assert.equal(isNavigationOnlyRequest('open analytics and check campaign results'), false);
 });
