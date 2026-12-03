@@ -937,6 +937,21 @@
   padding: 3px;
 }
 
+.ma-launch-mode[aria-label="Creation Mode"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.ma-launch-mode[aria-label="Creation Mode"] .ma-mode-btn {
+  min-height: 38px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #111113;
+}
+
 .ma-mode-btn {
   border: 0;
   background: transparent;
@@ -951,6 +966,11 @@
 .ma-mode-btn.is-active {
   background: #fafafa;
   color: #000000;
+}
+
+.ma-launch-mode[aria-label="Creation Mode"] .ma-mode-btn.is-active {
+  border-color: #fafafa;
+  background: #fafafa;
 }
 
 .ma-approval-btns {
