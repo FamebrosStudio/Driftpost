@@ -136,7 +136,7 @@ export default function StageTwoPage({ session, onBack, onSignOut, onNavigate, o
     save(crosspostKey, !!v);
     saveCaptionDraft(userId, { ...s1, crosspost: !!v }, outputs);
   };
-  const selectedCaptionBrand = ['create_groups', 'existing_groups'].includes(s1.type)
+  const selectedCaptionBrand = ['create_groups', 'existing_groups', 'platform_selection'].includes(s1.type)
     ? selectedGroupBrand(s1, brands)
     : brand;
   const brandContext = captionBrandContext(s1, selectedCaptionBrand);
@@ -344,6 +344,9 @@ export default function StageTwoPage({ session, onBack, onSignOut, onNavigate, o
           <h2>{canUseAi ? 'Write prompt' : 'Write your content'}</h2>
           {canUseAi ? <>
           <p className="sub">Tell AI what to create for @example. Add your audience, goal and any facts it should use; each platform gets its own version.</p>
+          <p className="sub">{brandLabel
+            ? `Brand context sent with this request: ${brandLabel}.`
+            : 'No single saved brand matched these destinations. Captions will use your prompt and media only; choose a common brand or saved group to include brand guidance.'}</p>
           <PromptBuilder
             brief={brief} setBrief={setBrief}
             tone={tone} setTone={setTone} emoji={emoji} setEmoji={setEmoji} length={length} setLength={setLength}

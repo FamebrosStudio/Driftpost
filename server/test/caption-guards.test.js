@@ -159,6 +159,20 @@ test('the filler gate names the platform and the banned phrase', () => {
   );
   assert.deepEqual(captionFillerIssues('Best shade ever!!!', { platform: 'x' }), ['x caption uses filler phrase "!!!"']);
   assert.deepEqual(captionFillerIssues('Ready to start???', { platform: 'x' }), ['x caption uses filler phrase "???"']);
+  assert.deepEqual(
+    captionFillerIssues("Discover healthier skin with Reshine Clinic's expert care.", { platform: 'instagram' }),
+    [
+      'instagram caption uses filler phrase "generic discover opening"',
+      'instagram caption uses filler phrase "expert care"',
+    ],
+  );
+  assert.deepEqual(
+    captionFillerIssues('Start your skin transformation journey and glow confidently.', { platform: 'instagram' }),
+    [
+      'instagram caption uses filler phrase "glow confidently"',
+      'instagram caption uses filler phrase "transformation journey"',
+    ],
+  );
 });
 
 test('the filler gate leaves ordinary business vocabulary and clean copy alone', () => {

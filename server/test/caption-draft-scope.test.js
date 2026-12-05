@@ -30,6 +30,19 @@ test('a named group provides context when its accounts do not map to one connect
   assert.equal(selectedGroupBrand(selection, [])?.label, 'Ideal Tailor');
 });
 
+test('platform-only posting carries brand context only when the selected platforms match one brand', () => {
+  const selection = { type: 'platform_selection', platforms: ['instagram', 'facebook'] };
+  const brands = [
+    { key: 'facebook:reshine', label: 'Re.Shine Skin Clinic', map: { facebook: 'fb-reshine', instagram: 'ig-reshine' } },
+    { key: 'instagram:other', label: 'Other Clinic', map: { instagram: 'ig-other' } },
+  ];
+  const brand = selectedGroupBrand(selection, brands);
+  assert.equal(brand.label, 'Re.Shine Skin Clinic');
+  assert.deepEqual(captionBrandContext(selection, brand), { brand: 'Re.Shine Skin Clinic', brandId: '' });
+  assert.equal(resolveBrand(brand.label, 20)?.brand.id, 'reshine_clinic');
+  assert.equal(selectedGroupBrand({ ...selection, platforms: ['instagram'] }, brands), null);
+});
+
 test('ambiguous multi-group selections do not inherit a stale brand context', () => {
   const selection = {
     type: 'create_groups',

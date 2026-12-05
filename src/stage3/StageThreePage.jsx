@@ -333,7 +333,7 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
     return '';
   })();
   const platforms = basePlatforms.filter((pid) => pid !== mirrorTarget);
-  const selectedCaptionBrand = ['create_groups', 'existing_groups'].includes(s1.type)
+  const selectedCaptionBrand = ['create_groups', 'existing_groups', 'platform_selection'].includes(s1.type)
     ? selectedGroupBrand(s1, brands)
     : brand;
   const brandContext = captionBrandContext(s1, selectedCaptionBrand);

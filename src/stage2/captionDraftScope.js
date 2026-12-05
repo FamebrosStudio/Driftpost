@@ -38,6 +38,12 @@ export function readStageSelection(userId) {
 }
 
 export function selectedGroupBrand(selection, connectedBrands = []) {
+  if (selection?.type === 'platform_selection') {
+    const platforms = [...new Set((selection.platforms || []).filter(Boolean))];
+    if (!platforms.length) return null;
+    const matches = connectedBrands.filter((brand) => platforms.every((platform) => brand.map?.[platform]));
+    return matches.length === 1 ? matches[0] : null;
+  }
   if (!['create_groups', 'existing_groups'].includes(selection?.type)) return null;
   const groups = selection.type === 'existing_groups'
     ? (selection.groups || []).filter((group) => group.id === selection.groupId)
@@ -61,7 +67,7 @@ export function selectedGroupBrand(selection, connectedBrands = []) {
 
 export function captionBrandContext(selection, connectedBrand = null) {
   const teamWorkflow = Boolean(selection?.teamWorkflow);
-  const groupWorkflow = ['create_groups', 'existing_groups'].includes(selection?.type);
+  const groupWorkflow = ['create_groups', 'existing_groups', 'platform_selection'].includes(selection?.type);
   return {
     brand: teamWorkflow
       ? (selection.teamBrandLabel || connectedBrand?.label || '')

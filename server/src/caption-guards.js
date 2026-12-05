@@ -247,6 +247,11 @@ export const CAPTION_FILLER_PHRASES = [
   { label: 'the perfect blend', re: /\bthe perfect blend\b/i },
   { label: 'something for everyone', re: /\bsomething for everyone\b/i },
   { label: 'where tradition meets modernity', re: /\bwhere tradition meets modernity\b/i },
+  { label: 'generic discover opening', re: /^\s*discover\b/im },
+  { label: 'expert care', re: /\bexpert care\b/i },
+  { label: 'glow confidently', re: /\bglow confidently\b/i },
+  { label: 'transformation journey', re: /\btransformation journey\b/i },
+  { label: 'tailored to your unique needs', re: /\btailored to your unique (?:skin )?needs\b/i },
 ];
 
 // Three or more of the same noise punctuation ("!!!", "???", "!?!").

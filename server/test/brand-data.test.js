@@ -42,6 +42,17 @@ test('Devi & Company prompt context retains all three owner-requested branch loc
   ]) assert.ok(footer.includes(location), `caption footer must retain ${location}`);
 });
 
+test('Reshine alias resolves the detailed clinic RAG with real services and consultation process', () => {
+  const hit = resolveBrand('Re.Shine Skin Clinic', 20);
+  assert.equal(hit?.brand.id, 'reshine_clinic');
+  const prompt = fullPack(hit.brand);
+  assert.match(prompt, /Consultation and skin analysis/);
+  assert.match(prompt, /HydraFacial/);
+  assert.match(prompt, /PRP for hair concerns/);
+  assert.match(prompt, /Never diagnose|diagnose from a post/i);
+  assert.match(prompt, /never guarantee results|guaranteed results/i);
+});
+
 test('brand source archives parse and declare the full 47-brand portable roster', () => {
   const archive = JSON.parse(fs.readFileSync(path.join(memoryDir, 'source-data', 'Famebros_Brand_Caption_Dataset.json'), 'utf8'));
   const compact = JSON.parse(fs.readFileSync(path.join(memoryDir, 'brands.compact.json'), 'utf8'));
