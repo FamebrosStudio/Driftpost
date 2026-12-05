@@ -207,7 +207,7 @@ export default function TeamVideoReviewPage({ session, onNavigate, onSignOut, on
   };
 
   return <div className="ws team-video-review-page">
-    <WorkspaceNav page="team-video-review" onNavigate={onNavigate} email={session.user?.email} onSignOut={onSignOut} />
+    <WorkspaceNav page="team-video-review" onNavigate={onNavigate} email={session.user?.email} user={session.user} onSignOut={onSignOut} />
     <main className="team-review-main">
       <header className="team-review-heading"><span>BRAND SAFETY INBOX</span><h1>Stopped videos</h1><p>AI-held Drive and browser-upload videos stay unpublished until you choose a brand and destination. Review the evidence, edit copy, then send or stop.</p><button type="button" className="team-review-refresh" onClick={() => refresh().catch((e) => setError(e.message))}>Refresh inbox</button></header>
       {error && <p className="team-review-error" role="alert">{error}</p>}

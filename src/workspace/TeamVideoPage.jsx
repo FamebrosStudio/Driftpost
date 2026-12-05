@@ -396,7 +396,7 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
 
   return (
     <div className="ws team-video-page">
-      <WorkspaceNav page="team-video" onNavigate={onNavigate} email={session.user?.email} onSignOut={onSignOut} />
+      <WorkspaceNav page="team-video" onNavigate={onNavigate} email={session.user?.email} user={session.user} onSignOut={onSignOut} />
       <main className="team-video-main">
         <header className="team-video-heading">
           <span>TEAM PIPELINE</span>

@@ -191,7 +191,7 @@ export default function FeedItPage({ session, onNavigate, onSignOut }) {
 
   return (
     <div className="ws feed-it-page">
-      <WorkspaceNav page="feed-it" onNavigate={onNavigate} email={session?.user?.email} onSignOut={onSignOut} />
+      <WorkspaceNav page="feed-it" onNavigate={onNavigate} email={session?.user?.email} user={session?.user} onSignOut={onSignOut} />
       <main className="ws-main feed-it-main">
         <div className="ws-heading">
           <div>

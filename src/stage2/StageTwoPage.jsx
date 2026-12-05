@@ -305,7 +305,7 @@ export default function StageTwoPage({ session, onBack, onSignOut, onNavigate, o
 
   return (
     <div className="stage2">
-      {onNavigate && <WorkspaceNav page="create" onNavigate={onNavigate} email={session.user?.email} onSignOut={onSignOut} />}
+      {onNavigate && <WorkspaceNav page="create" onNavigate={onNavigate} email={session.user?.email} user={session.user} onSignOut={onSignOut} />}
       <div className="stage2-in">
         <div className="s2-top">
           <button type="button" className="s2-back" onClick={onBack}>← Stage 1</button>

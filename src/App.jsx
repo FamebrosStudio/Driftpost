@@ -15,6 +15,7 @@ import Aurora from './components/Aurora.jsx';
 import { GlowingEffect } from './components/ui/glowing-effect.jsx';
 import Lenis from 'lenis';
 import 'lenis/dist/lenis.css';
+import { createDefaultDisplayName, diceBearAvatarUrl } from './profile.js';
 
 const Console = lazy(() => import('./console.jsx'));
 const ColorBends = lazy(() => import('./components/ColorBends.jsx'));
@@ -886,7 +887,7 @@ function Auth({ mode, setMode, onBack, markFresh, returnTo }) {
       if (!client) { setError(friendlyAuthError('Supabase is not configured', mode === 'login' ? 'sign in' : 'create your account')); return; }
       const res = mode === 'login'
         ? await client.auth.signInWithPassword({ email, password })
-        : await client.auth.signUp({ email, password, options: { emailRedirectTo: returnTo || window.location.origin, data: { tos_accepted_at: new Date().toISOString(), tos_version: TOS_VERSION, privacy_version: TOS_VERSION } } });
+        : await client.auth.signUp({ email, password, options: { emailRedirectTo: returnTo || window.location.origin, data: { display_name: createDefaultDisplayName('', email), avatar_style: 'lorelei', avatar_url: diceBearAvatarUrl(email), tos_accepted_at: new Date().toISOString(), tos_version: TOS_VERSION, privacy_version: TOS_VERSION } } });
       if (res?.error) setError(friendlyAuthError(res.error, mode === 'login' ? 'sign in' : 'create your account'));
       else if (mode === 'signup' && !res?.data?.session) setInfo('Check your inbox to confirm your email, then sign in.');
       else { pokeSession(); markFresh?.(); }

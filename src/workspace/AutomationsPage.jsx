@@ -530,6 +530,7 @@ export default function AutomationsPage({ session, onNavigate, onSignOut }) {
         page="automations"
         onNavigate={onNavigate}
         email={session?.user?.email}
+        user={session?.user}
         onSignOut={onSignOut}
       />
       <main className="ws-main auto-page">

@@ -255,7 +255,7 @@ export default function StageOnePage({ session, onNext, onNavigate, onSignOut })
 
   return (
     <div className="stage1">
-      {onNavigate && <WorkspaceNav page="create" onNavigate={onNavigate} email={session.user?.email} onSignOut={onSignOut} />}
+      {onNavigate && <WorkspaceNav page="create" onNavigate={onNavigate} email={session.user?.email} user={session.user} onSignOut={onSignOut} />}
       <div className="stage1-in">
         <header className="stage1-head">
           <span className="stage1-badge">Stage 1 of 3</span>

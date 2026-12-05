@@ -1079,12 +1079,12 @@ html body #root .ws .ws-heading-action > .ws-primary,
 html body #root .auto-btn-primary,
 html body #root .ma-btn-primary,
 html body #root .ma-btn-approve {
-  background: linear-gradient(135deg, #6b64f4, #514ee0) !important;
-  background-image: linear-gradient(135deg, #6b64f4, #514ee0) !important;
+  background: linear-gradient(135deg, #3b82f6, #1d4ed8) !important;
+  background-image: linear-gradient(135deg, #3b82f6, #1d4ed8) !important;
   color: #ffffff !important;
-  border: 1px solid rgba(160, 157, 255, .65) !important;
+  border: 1px solid rgba(96, 165, 250, .68) !important;
   border-radius: 10px !important;
-  box-shadow: 0 5px 16px rgba(84, 78, 220, .2), inset 0 1px 0 rgba(255, 255, 255, .16) !important;
+  box-shadow: 0 4px 12px rgba(29, 78, 216, .18), inset 0 1px 0 rgba(255, 255, 255, .16) !important;
   font-weight: 600 !important;
   padding: 0 18px !important;
   min-height: 40px !important;
@@ -1092,10 +1092,13 @@ html body #root .ma-btn-approve {
 
 html body #root .ws .ws-primary:hover:not(:disabled),
 html body #root .ws button.ws-primary:hover:not(:disabled),
-html body #root .ws .ws-welcome-actions > .ws-primary:hover:not(:disabled) {
-  background: linear-gradient(135deg, #7c76ff, #6262f1) !important;
-  border-color: rgba(188, 185, 255, .8) !important;
-  box-shadow: 0 8px 22px rgba(84, 78, 220, .3), inset 0 1px 0 rgba(255, 255, 255, .2) !important;
+html body #root .ws .ws-welcome-actions > .ws-primary:hover:not(:disabled),
+html body #root .ma-btn-primary:hover:not(:disabled),
+html body #root .ma-btn-approve:hover:not(:disabled) {
+  background: linear-gradient(135deg, #60a5fa, #2563eb) !important;
+  background-image: linear-gradient(135deg, #60a5fa, #2563eb) !important;
+  border-color: rgba(147, 197, 253, .86) !important;
+  box-shadow: 0 8px 20px rgba(29, 78, 216, .28), inset 0 1px 0 rgba(255, 255, 255, .2) !important;
   transform: translateY(-1px) !important;
 }
 

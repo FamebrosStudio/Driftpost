@@ -1293,7 +1293,7 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
 
   return (
     <div className="stage3">
-      {onNavigate && <WorkspaceNav page="create" onNavigate={onNavigate} email={session.user?.email} onSignOut={onSignOut} />}
+      {onNavigate && <WorkspaceNav page="create" onNavigate={onNavigate} email={session.user?.email} user={session.user} onSignOut={onSignOut} />}
       <div className="stage3-in">
         <div className="s3-top">
           <button type="button" className="s3-back" onClick={onBack}>← Stage 2</button>

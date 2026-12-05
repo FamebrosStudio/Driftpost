@@ -390,7 +390,7 @@ export default function HistoryPage({ session, onNavigate, onSignOut }) {
   }, [canUseAi, tab]);
   return (
     <div className="hist-shell">
-      <WorkspaceNav page="history" onNavigate={onNavigate} email={session.user?.email} onSignOut={onSignOut} />
+      <WorkspaceNav page="history" onNavigate={onNavigate} email={session.user?.email} user={session.user} onSignOut={onSignOut} />
       <div className="hist">
       <div className="hist-in">
         <div className="hist-heading"><h1>Publishing history</h1><p>{canUseAi ? 'Find published work, scheduled posts, saved captions and accounts.' : 'Find published work, scheduled posts and accounts.'}</p></div>

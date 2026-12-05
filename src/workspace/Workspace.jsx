@@ -6,6 +6,16 @@ import { readPostLog } from '../history/log.js';
 import { isAiAccount } from '../ai-access.js';
 import BorderGlow from '../components/reactbits/BorderGlow.jsx';
 import DriftIcon from '../components/DriftIcons.jsx';
+import ProfileAvatar from '../components/ProfileAvatar.jsx';
+import { getSupabase } from '../session.js';
+import {
+  createDefaultDisplayName,
+  diceBearAvatarUrl,
+  getProfileAvatarStyle,
+  getProfileAvatarUrl,
+  getProfileDisplayName,
+  PROFILE_AVATAR_STYLES,
+} from '../profile.js';
 import { useDevice } from '../utils/device.js';
 import { isSfxEnabled, setSfxEnabled } from '../utils/sfx.js';
 import { CURSOR_STYLES, getCursorStyle, setCursorStyle } from '../utils/interactivePhysics.js';
@@ -157,9 +167,29 @@ function applyMoodSelection(moodId, origin = null, onCommit = null) {
   spawnThemeShockwave({ clientX: x, clientY: y });
 }
 
-export function WorkspaceNav({ page, onNavigate, email, onSignOut }) {
+export function WorkspaceNav({ page, onNavigate, email, user, onSignOut }) {
   const device = useDevice();
   const isMobileDevice = device === 'mobile';
+  const displayName = getProfileDisplayName(user, email);
+  const avatarUrl = getProfileAvatarUrl(user);
+  useEffect(() => {
+    if (!user?.id) return undefined;
+    const metadata = user.user_metadata || {};
+    const defaults = {};
+    if (!String(metadata.display_name || '').trim() || metadata.display_name === user.email) {
+      defaults.display_name = getProfileDisplayName(user, email);
+    }
+    if (!/^https:\/\//i.test(String(metadata.avatar_url || '').trim())) {
+      defaults.avatar_style = getProfileAvatarStyle(user);
+      defaults.avatar_url = diceBearAvatarUrl(user.id, defaults.avatar_style);
+    }
+    if (!Object.keys(defaults).length) return undefined;
+    let active = true;
+    getSupabase()
+      .then((client) => active && client?.auth.updateUser({ data: defaults }))
+      .catch(() => {});
+    return () => { active = false; };
+  }, [user?.id, email]);
   const [mood, setMood] = useState(() => {
     try {
       const saved = localStorage.getItem('driftpost-console-mood');
@@ -443,8 +473,22 @@ export function WorkspaceNav({ page, onNavigate, email, onSignOut }) {
             <Icon name="gear" size={17} /><span>Settings</span>
           </button>
           <div className="ws-account-chip">
-            <span className="ws-user-dot" aria-hidden="true">{(email || 'D').trim().charAt(0).toUpperCase()}</span>
-            <span className="ws-user-email" title={email}>{email || 'Workspace account'}</span>
+            <button
+              type="button"
+              className="ws-account-profile"
+              onClick={() => {
+                try { sessionStorage.setItem('driftpost-settings-tab', 'account'); } catch {}
+                onNavigate('settings');
+              }}
+              aria-label={`Edit profile for ${displayName}`}
+              title="Profile and account settings"
+            >
+              <ProfileAvatar src={avatarUrl} className="ws-user-dot" />
+              <span className="ws-account-profile-copy">
+                <b>{displayName}</b>
+                <small title={email}>{email || 'Your profile'}</small>
+              </span>
+            </button>
             {onSignOut && <button type="button" className="ws-account-exit" onClick={onSignOut} aria-label="Sign out" title="Sign out"><SignOutGlyph /></button>}
           </div>
         </div>
@@ -453,8 +497,8 @@ export function WorkspaceNav({ page, onNavigate, email, onSignOut }) {
   </>;
 }
 
-function PageFrame({ page, onNavigate, email, onSignOut, eyebrow, title, intro, children, action }) {
-  return <div className="ws"><WorkspaceNav page={page} onNavigate={onNavigate} email={email} onSignOut={onSignOut} />
+function PageFrame({ page, onNavigate, email, user, onSignOut, eyebrow, title, intro, children, action }) {
+  return <div className="ws"><WorkspaceNav page={page} onNavigate={onNavigate} email={email} user={user} onSignOut={onSignOut} />
     <main className="ws-main" key={page}><div className="ws-heading"><div><span className="ws-eyebrow">{eyebrow}</span><h1>{title}</h1>{intro && <p>{intro}</p>}</div>{action && <div className="ws-heading-action">{action}</div>}</div>
       {children}</main>
   </div>;
@@ -479,7 +523,7 @@ export function DashboardPage({ session, onNavigate, onCreate, onSignOut }) {
   const recentPosts = posts.slice(0, 3);
   const firstRun = connections !== null && connections.length === 0;
   const loadingConnections = connections === null;
-  return <PageFrame page="home" onNavigate={onNavigate} email={session.user?.email} onSignOut={onSignOut} eyebrow="Publishing desk" title="Overview" intro="Your brands, channels and upcoming posts—together in one place.">
+  return <PageFrame page="home" onNavigate={onNavigate} email={session.user?.email} user={session.user} onSignOut={onSignOut} eyebrow="Publishing desk" title="Overview" intro="Your brands, channels and upcoming posts—together in one place.">
     <section className={`ws-welcome${firstRun ? ' is-first-run' : ''}`}>
       <div className="ws-welcome-copy">
         <span className="ws-eyebrow">{loadingConnections ? 'Loading workspace' : firstRun ? 'A good place to start' : 'One idea for every channel'}</span>
@@ -592,7 +636,7 @@ export function CalendarPage({ session, onNavigate, onCreate, onSignOut }) {
     } catch (e) { setNotice(e.message || 'Could not move scheduled post.'); }
     finally { setBusy(''); }
   };
-  return <PageFrame page="calendar" onNavigate={onNavigate} email={session.user?.email} onSignOut={onSignOut} eyebrow="Plan ahead" title="Calendar" intro="Plan individual posts or build one campaign with a shared caption and separate media for every account." action={<div className="ws-calendar-heading-actions"><BorderGlow className="btn-glow ws-btn-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.3} glowRadius={22}><button className="ws-secondary" onClick={() => onCreate(selected)}><Icon name="plus" size={15} /> Single post</button></BorderGlow><BorderGlow className="btn-glow ws-btn-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.3} glowRadius={22}><button className="ws-primary" onClick={() => setCampaignOpen((open) => !open)}><Icon name="plus" size={15} /> Multi-account campaign</button></BorderGlow></div>}>
+  return <PageFrame page="calendar" onNavigate={onNavigate} email={session.user?.email} user={session.user} onSignOut={onSignOut} eyebrow="Plan ahead" title="Calendar" intro="Plan individual posts or build one campaign with a shared caption and separate media for every account." action={<div className="ws-calendar-heading-actions"><BorderGlow className="btn-glow ws-btn-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.3} glowRadius={22}><button className="ws-secondary" onClick={() => onCreate(selected)}><Icon name="plus" size={15} /> Single post</button></BorderGlow><BorderGlow className="btn-glow ws-btn-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.3} glowRadius={22}><button className="ws-primary" onClick={() => setCampaignOpen((open) => !open)}><Icon name="plus" size={15} /> Multi-account campaign</button></BorderGlow></div>}>
     {connectionsError && <div className="ws-inline-state" role="status">{connectionsError}</div>}
     {campaignOpen && <CampaignComposer session={session} accounts={connections} day={selected} onClose={() => setCampaignOpen(false)} onSaved={() => setReloadTick((n) => n + 1)} />}
     <BorderGlow className="bg-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.12} glowRadius={22}><section className="ws-panel ws-calendar-panel"><div className="ws-calendar-toolbar"><div><h2>{month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</h2><span className="ws-legend"><i /> Scheduled</span></div><div className="ws-month-actions"><button aria-label="Previous month" onClick={() => changeMonth(-1)}><Icon name="arrowLeft" size={15} /></button><button onClick={() => { const now = new Date(); setMonth(new Date(now.getFullYear(), now.getMonth(), 1)); setSelected(localIso(now)); }}>Today</button><button aria-label="Next month" onClick={() => changeMonth(1)}><Icon name="arrowRight" size={15} /></button></div></div>
@@ -699,7 +743,7 @@ export function AnalyticsPage({ session, onNavigate, onSignOut }) {
   }, [session.access_token, metricsRefresh]);
   const contentCutoff = contentPeriod === 'all' ? 0 : Date.now() - Number(contentPeriod) * 24 * 60 * 60 * 1000;
   const dateLabel = contentPeriod === 'all' ? 'Latest 25 posts' : `Last ${contentPeriod} days`;
-  return <PageFrame page="analytics" onNavigate={onNavigate} email={session.user?.email} onSignOut={onSignOut} eyebrow="Your results, at a glance" title="Analytics" intro="Search for an account to see analytics available from supported platforms." action={<div className="ws-analytics-actions"><BorderGlow className="btn-glow ws-btn-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.3} glowRadius={22}><button className="ws-secondary" disabled={metricsBusy || contentBusy} onClick={() => setMetricsRefresh((n) => n + 1)}>{metricsBusy || contentBusy ? 'Refreshing…' : 'Refresh'}</button></BorderGlow><BorderGlow className="btn-glow ws-btn-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.3} glowRadius={22}><button className="ws-secondary" onClick={() => onNavigate('history')}>View history <Icon name="arrowRight" size={13} /></button></BorderGlow></div>}>
+  return <PageFrame page="analytics" onNavigate={onNavigate} email={session.user?.email} user={session.user} onSignOut={onSignOut} eyebrow="Your results, at a glance" title="Analytics" intro="Search for an account to see analytics available from supported platforms." action={<div className="ws-analytics-actions"><BorderGlow className="btn-glow ws-btn-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.3} glowRadius={22}><button className="ws-secondary" disabled={metricsBusy || contentBusy} onClick={() => setMetricsRefresh((n) => n + 1)}>{metricsBusy || contentBusy ? 'Refreshing…' : 'Refresh'}</button></BorderGlow><BorderGlow className="btn-glow ws-btn-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.3} glowRadius={22}><button className="ws-secondary" onClick={() => onNavigate('history')}>View history <Icon name="arrowRight" size={13} /></button></BorderGlow></div>}>
     <BorderGlow className="bg-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.12} glowRadius={22}><section className="ws-panel ws-account-picker">
       <div className="ws-account-field">
         <label htmlFor="analytics-account-search">Search account name</label>
@@ -774,7 +818,19 @@ export function SettingsPage({ session, onNavigate, onSignOut }) {
   const { isMobile } = useDevice();
   const showCursorSettings = !isMobile
     && (typeof window === 'undefined' || typeof window.matchMedia !== 'function' || window.matchMedia('(pointer: fine)').matches);
-  const [tab, setTab] = useState('appearance');
+  const [tab, setTab] = useState(() => {
+    try {
+      const requested = sessionStorage.getItem('driftpost-settings-tab');
+      sessionStorage.removeItem('driftpost-settings-tab');
+      if (requested === 'account') return 'account';
+    } catch {}
+    return 'appearance';
+  });
+  const [profileName, setProfileName] = useState(() => getProfileDisplayName(session?.user, email));
+  const [avatarStyle, setAvatarStyle] = useState(() => getProfileAvatarStyle(session?.user));
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [profileError, setProfileError] = useState('');
+  const [profileNotice, setProfileNotice] = useState('');
   const [cursorStyle, setCursorStyleState] = useState(() => {
     const savedStyle = getCursorStyle();
     return CURSOR_STYLE_OPTIONS.some((item) => item.id === savedStyle)
@@ -787,9 +843,37 @@ export function SettingsPage({ session, onNavigate, onSignOut }) {
     catch { return false; }
   });
 
+  useEffect(() => {
+    setProfileName(getProfileDisplayName(session?.user, email));
+    setAvatarStyle(getProfileAvatarStyle(session?.user));
+  }, [session?.user?.id, session?.user?.user_metadata?.display_name, session?.user?.user_metadata?.avatar_style]);
+
   const selectCursor = (id, event = null) => {
     const origin = event ? { clientX: event.clientX, clientY: event.clientY } : null;
     setCursorStyleState(setCursorStyle(id, origin));
+  };
+
+  const saveProfile = async () => {
+    if (profileBusy) return;
+    setProfileBusy(true);
+    setProfileError('');
+    setProfileNotice('');
+    try {
+      const client = await getSupabase();
+      if (!client) throw new Error('Account settings are unavailable. Refresh and try again.');
+      const displayName = profileName.trim().slice(0, 64) || createDefaultDisplayName(session?.user?.id, email);
+      const avatarUrl = diceBearAvatarUrl(session?.user?.id || email, avatarStyle);
+      const { error } = await client.auth.updateUser({
+        data: { display_name: displayName, avatar_style: avatarStyle, avatar_url: avatarUrl },
+      });
+      if (error) throw error;
+      setProfileName(displayName);
+      setProfileNotice('Your profile was saved.');
+    } catch (error) {
+      setProfileError(error?.message || 'Could not save your profile.');
+    } finally {
+      setProfileBusy(false);
+    }
   };
 
   useEffect(() => {
@@ -802,6 +886,7 @@ export function SettingsPage({ session, onNavigate, onSignOut }) {
       page="settings"
       onNavigate={onNavigate}
       email={email}
+      user={session?.user}
       onSignOut={onSignOut}
       eyebrow="Preferences"
       title="Settings"
@@ -883,8 +968,10 @@ export function SettingsPage({ session, onNavigate, onSignOut }) {
                     setSfxEnabled(next);
                   }}
                   aria-pressed={sfxOn}
+                  aria-label="Interface sound"
                 >
-                  <span>{sfxOn ? 'On' : 'Off'}</span>
+                  <span className="ws-toggle-track" aria-hidden="true"><i /></span>
+                  <span className="ws-toggle-accessible">{sfxOn ? 'On' : 'Off'}</span>
                 </button>
               </div>
               <div className="ws-settings-row">
@@ -897,8 +984,10 @@ export function SettingsPage({ session, onNavigate, onSignOut }) {
                   className={reducedMotion ? 'ws-settings-toggle on' : 'ws-settings-toggle'}
                   onClick={() => setReducedMotion((v) => !v)}
                   aria-pressed={reducedMotion}
+                  aria-label="Reduce motion"
                 >
-                  <span>{reducedMotion ? 'On' : 'Off'}</span>
+                  <span className="ws-toggle-track" aria-hidden="true"><i /></span>
+                  <span className="ws-toggle-accessible">{reducedMotion ? 'On' : 'Off'}</span>
                 </button>
               </div>
             </div>
@@ -908,7 +997,59 @@ export function SettingsPage({ session, onNavigate, onSignOut }) {
         {tab === 'account' && (
           <section className="ws-panel ws-settings-section">
             <span className="ws-eyebrow">Identity</span>
-            <h2>Account & Shortcuts</h2>
+            <h2>Profile & Account</h2>
+            <div className="ws-profile-editor">
+              <div className="ws-profile-editor-top">
+                <ProfileAvatar
+                  src={session?.user?.user_metadata?.avatar_url
+                    && getProfileAvatarStyle(session?.user) === avatarStyle
+                    ? session.user.user_metadata.avatar_url
+                    : diceBearAvatarUrl(session?.user?.id || email, avatarStyle)}
+                  className="ws-profile-preview"
+                />
+                <div>
+                  <b>Your profile</b>
+                  <small>Your name and avatar appear in your Driftpost workspace.</small>
+                </div>
+              </div>
+              <label className="ws-profile-name-field">
+                <span>Display name</span>
+                <input
+                  type="text"
+                  value={profileName}
+                  maxLength={64}
+                  autoComplete="nickname"
+                  placeholder="Choose a name"
+                  onChange={(event) => setProfileName(event.target.value)}
+                />
+              </label>
+              <div className="ws-profile-avatar-field">
+                <div>
+                  <b>Choose an avatar</b>
+                  <small>Illustrated avatars from the open-source DiceBear library.</small>
+                </div>
+                <div className="ws-profile-avatar-options" role="radiogroup" aria-label="Profile avatar style">
+                  {PROFILE_AVATAR_STYLES.map((style) => (
+                    <button
+                      type="button"
+                      key={style.id}
+                      className={avatarStyle === style.id ? 'ws-avatar-choice active' : 'ws-avatar-choice'}
+                      role="radio"
+                      aria-checked={avatarStyle === style.id}
+                      onClick={() => setAvatarStyle(style.id)}
+                    >
+                      <img src={diceBearAvatarUrl(session?.user?.id || email, style.id)} alt="" />
+                      <span>{style.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {profileError && <p className="ws-profile-message is-error" role="alert">{profileError}</p>}
+              {profileNotice && <p className="ws-profile-message" role="status">{profileNotice}</p>}
+              <button type="button" className="ws-primary ws-profile-save" onClick={saveProfile} disabled={profileBusy}>
+                {profileBusy ? 'Saving…' : 'Save profile'}
+              </button>
+            </div>
             <div className="ws-settings-list">
               <div className="ws-settings-row">
                 <div>
