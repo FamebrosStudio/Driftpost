@@ -239,7 +239,7 @@ html[data-theme="light"] body {
 
 /* Universal Simple Minimal Button + Crisp Tactile Click Effect
    Covers EVERY button across the entire app (never Win95 0px square boxes!) */
-#root button:not(:disabled),
+#root button:not(:disabled):not([role="switch"]):not(.ws-settings-toggle),
 #root a.lp-btn-primary,
 #root .card-nav__cta {
   border-radius: 10px !important;
@@ -286,14 +286,14 @@ html[data-theme="light"] body {
   border-color: rgba(255, 255, 255, 0.28) !important;
 }
 
-#root button:not(:disabled):hover,
+#root button:not(:disabled):not([role="switch"]):not(.ws-settings-toggle):hover,
 #root a.lp-btn-primary:hover,
 #root .card-nav__cta:hover {
   transform: none !important;
   box-shadow: none !important;
 }
 
-#root button:not(:disabled):active,
+#root button:not(:disabled):not([role="switch"]):not(.ws-settings-toggle):active,
 #root a.lp-btn-primary:active,
 #root .card-nav__cta:active {
   transform: scale(0.96) !important;
