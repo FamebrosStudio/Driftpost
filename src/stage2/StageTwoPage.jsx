@@ -17,7 +17,7 @@ import './stage2.css';
 import './stage2-motion.css';
 import { WorkspaceNav } from '../workspace/Workspace.jsx';
 import { canGenerateCaptions } from '../ai-access.js';
-import { captionBrandContext, loadCaptionDraft, readStageSelection, saveCaptionDraft } from './captionDraftScope.js';
+import { captionBrandContext, loadCaptionDraft, readStageSelection, saveCaptionDraft, selectedGroupBrand } from './captionDraftScope.js';
 
 const MediaEditor = lazy(() => import('./MediaEditor.jsx'));
 
@@ -136,7 +136,10 @@ export default function StageTwoPage({ session, onBack, onSignOut, onNavigate, o
     save(crosspostKey, !!v);
     saveCaptionDraft(userId, { ...s1, crosspost: !!v }, outputs);
   };
-  const brandContext = captionBrandContext(s1, brand);
+  const selectedCaptionBrand = ['create_groups', 'existing_groups'].includes(s1.type)
+    ? selectedGroupBrand(s1, brands)
+    : brand;
+  const brandContext = captionBrandContext(s1, selectedCaptionBrand);
   const brandLabel = brandContext.brand;
 
   const addFiles = (list) => {

@@ -19,7 +19,7 @@ import './stage3.css';
 import { WorkspaceNav } from '../workspace/Workspace.jsx';
 import { canGenerateCaptions, hasAiAccess } from '../ai-access.js';
 import { getSupabase } from '../session.js';
-import { captionBrandContext, loadCaptionDraft, readStageSelection, saveCaptionDraft } from '../stage2/captionDraftScope.js';
+import { captionBrandContext, loadCaptionDraft, readStageSelection, saveCaptionDraft, selectedGroupBrand } from '../stage2/captionDraftScope.js';
 
 function load(key, fallback) {
   try {
@@ -333,7 +333,10 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
     return '';
   })();
   const platforms = basePlatforms.filter((pid) => pid !== mirrorTarget);
-  const brandContext = captionBrandContext(s1, brand);
+  const selectedCaptionBrand = ['create_groups', 'existing_groups'].includes(s1.type)
+    ? selectedGroupBrand(s1, brands)
+    : brand;
+  const brandContext = captionBrandContext(s1, selectedCaptionBrand);
   const brandLabel = brandContext.brand;
 
   useEffect(() => {
@@ -576,7 +579,9 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
   };
 
    const buildForm = async (pid, { connectionId = null, skipCrossPost = false, mediaOverride = null, forceMultipart = false } = {}) => {
-     const body = bodyFor(pid, { skipCrossPost });
+    const body = bodyFor(pid, { skipCrossPost });
+      if (brandContext.brand) body.brand_name = brandContext.brand;
+      if (brandContext.brandId) body.brand_id = brandContext.brandId;
      if (connectionId) body.connection_id = connectionId;
      const uploaded = load(cloudCacheKey, null);
      const usePreuploaded = !forceMultipart && uploaded?.filesKey === mediaSignature(files)

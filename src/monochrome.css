@@ -263,7 +263,7 @@ html[data-theme="light"] body {
 #root .ws-metric-empty button,
 #root .ws-metric-stale button,
 #root .ws-account-picker > p button,
-#root .ws-panel button:not(.ws-primary):not(.ws-nav-item):not(.ws-day):not(.swatch):not(.link):not(.ws-text-button):not(.ws-collapse-toggle):not(.ws-avatar-choice):not(.ws-avatar-upload-action) {
+#root .ws-panel button:not(.ws-primary):not(.ws-nav-item):not(.ws-day):not(.swatch):not(.link):not(.ws-text-button):not(.ws-collapse-toggle):not(.ws-avatar-choice):not(.ws-avatar-upload-action):not(.ws-settings-toggle) {
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -281,7 +281,7 @@ html[data-theme="light"] body {
 
 #root .ws-stat > button:hover:not(:disabled),
 #root .ws-empty button:hover:not(:disabled),
-#root .ws-panel button:not(.ws-primary):not(.ws-nav-item):not(.ws-day):not(.swatch):not(.link):not(.ws-text-button):not(.ws-collapse-toggle):not(.ws-avatar-choice):not(.ws-avatar-upload-action):hover:not(:disabled) {
+#root .ws-panel button:not(.ws-primary):not(.ws-nav-item):not(.ws-day):not(.swatch):not(.link):not(.ws-text-button):not(.ws-collapse-toggle):not(.ws-avatar-choice):not(.ws-avatar-upload-action):not(.ws-settings-toggle):hover:not(:disabled) {
   background: #1d1d21 !important;
   border-color: rgba(255, 255, 255, 0.28) !important;
 }

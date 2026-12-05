@@ -1,7 +1,7 @@
 import MineralSurface from '../components/ui/MineralSurface.jsx';
 import React, { useEffect, useState } from 'react';
 import BrandIcon from '../brand.jsx';
-import { api, listSchedules, cancelSchedule } from '../lib.js';
+import { api, groupBrands, listSchedules, cancelSchedule } from '../lib.js';
 import { readDisconnectLog, removeDisconnectLog, readCaptionLog, readPostLog, removePostLog, updatePostLog } from './log.js';
 import './history.css';
 import { WorkspaceNav } from '../workspace/Workspace.jsx';
@@ -17,6 +17,14 @@ const TABS = [
 function fmtDate(at) {
   try { return new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); }
   catch { return ''; }
+}
+
+function scheduleBrandName(body) {
+  const name = String(body?.brand_name || body?.brand || '').trim();
+  if (name) return name;
+  const id = String(body?.brand_id || '').trim();
+  if (!/^[a-z][a-z0-9]*(?:[_-][a-z0-9]+)+$/i.test(id) || /^[\da-f-]{36}$/i.test(id)) return '';
+  return id.replace(/[_-]+/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
 function LegacyPostedTab() {
@@ -59,6 +67,7 @@ function LegacyPostedTab() {
 export function PostedTab({ token }) {
   const [posts, setPosts] = useState(readPostLog);
   const [accountsById, setAccountsById] = useState({});
+  const [brandsByConnectionId, setBrandsByConnectionId] = useState({});
   const [busy, setBusy] = useState(null);
   const [notice, setNotice] = useState('');
   const [scheduleRows, setScheduleRows] = useState([]);
@@ -72,10 +81,14 @@ export function PostedTab({ token }) {
     api('/api/connections', token)
       .then((data) => {
         if (!active) return;
+        const connections = Array.isArray(data?.connections) ? data.connections : [];
         setAccountsById(Object.fromEntries(
-          (Array.isArray(data?.connections) ? data.connections : [])
+          connections
             .filter((connection) => connection?.id)
             .map((connection) => [connection.id, connection.account_name || connection.name || ''])
+        ));
+        setBrandsByConnectionId(Object.fromEntries(
+          groupBrands(connections).flatMap((brand) => Object.values(brand.map || {}).map((id) => [id, brand.label]))
         ));
       })
       .catch(() => {});
@@ -160,9 +173,11 @@ export function PostedTab({ token }) {
         const when = new Date(row.scheduled_at);
         const label = row.status === 'published' ? 'Published' : row.status === 'failed' ? 'Failed' : row.status === 'cancelled' ? 'Cancelled' : row.status === 'publishing' ? 'Publishing…' : 'Scheduled';
         const tone = row.status === 'published' ? 'ok' : row.status === 'failed' ? 'fail' : '';
+        const brandName = scheduleBrandName(row.body) || brandsByConnectionId[row.connection_id] || '';
         return <MineralSurface key={row.id} className="bg-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.12} glowRadius={22}><div  className="hist-row">
           <span className="hist-ic"><BrandIcon id={row.platform} size={15} /></span>
-          <span className="hist-body"><b>{row.platform[0].toUpperCase() + row.platform.slice(1)}{(row.account_name || row.body?.brand || row.body?.account_name) ? ` · ${row.account_name || row.body?.brand || row.body?.account_name}` : ''}{row.result_url ? ' · ' : ''}{row.result_url && <a href={row.result_url} target="_blank" rel="noreferrer">View post</a>}</b>
+          <span className="hist-body"><b>{row.platform[0].toUpperCase() + row.platform.slice(1)}{(row.account_name || row.body?.account_name || accountsById[row.connection_id]) ? ` · ${row.account_name || row.body?.account_name || accountsById[row.connection_id]}` : ''}{row.result_url ? ' · ' : ''}{row.result_url && <a href={row.result_url} target="_blank" rel="noreferrer">View post</a>}</b>
+            {brandName && <small>Brand · {brandName}</small>}
             <small>{when.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · {when.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })} · <span className={tone ? `hist-status ${tone}` : ''}>{label}</span></small>
             {row.error && <small className="hist-error">{row.error}</small>}
           </span>
@@ -264,6 +279,7 @@ function ScheduledTab({ token }) {
         const whenText = `${when.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · ${when.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;
         const tone = r.status === 'published' ? 'ok' : r.status === 'failed' ? 'fail' : '';
         const label = r.status === 'published' ? 'Published' : r.status === 'failed' ? 'Failed' : r.status === 'cancelled' ? 'Cancelled' : r.status === 'publishing' ? 'Publishing…' : 'Scheduled';
+        const brandName = scheduleBrandName(r.body);
         return (
           <MineralSurface key={r.id} className="bg-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.12} glowRadius={22}><div  className="hist-row">
             <span className="hist-ic"><BrandIcon id={r.platform} size={15} /></span>
@@ -271,6 +287,7 @@ function ScheduledTab({ token }) {
               <b>{r.platform[0].toUpperCase() + r.platform.slice(1)}{r.result_url ? ' · ' : ''}
                 {r.result_url && <a href={r.result_url} target="_blank" rel="noreferrer">View post</a>}
               </b>
+              {brandName && <small>Brand · {brandName}</small>}
               <small>{whenText} · <span className={tone ? `hist-status ${tone}` : ''}>{label}</span></small>
               {r.error && <small style={{ display: 'block', color: 'var(--danger, #d4d4d8)' }}>{r.error}</small>}
             </span>
