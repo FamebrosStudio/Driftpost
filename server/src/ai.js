@@ -8,6 +8,7 @@
 import {
   captionBodiesNearlyIdentical,
   captionFillerIssues,
+  CAPTION_FILLER_PHRASES,
   brandTopicRelevant,
   compactCaptionOpening,
   formatKeywordBracket,
@@ -187,7 +188,7 @@ function visibleBodyLen(text, brandName) {
 //
 // This runs on the RAW model body (before the footer/hashtag assembly),
 // which is the only place the model words still exist.
-export function captionQualityIssue(parsed, { platforms, brand }) {
+export function captionQualityIssue(parsed, { platforms, brand, enforceStyle = true }) {
   const minLength = { youtube: 24, instagram: 28, facebook: 20, x: 12 };
   const requested = Array.isArray(platforms) ? platforms : [];
   for (const platform of requested) {
@@ -202,7 +203,7 @@ export function captionQualityIssue(parsed, { platforms, brand }) {
     // Filler gate: AI slop never reaches the published card. The issue names
     // the platform and the phrase so the repair retry can fix that card.
     const filler = captionFillerIssues(text, { platform });
-    if (filler.length) return filler[0];
+    if (enforceStyle && filler.length) return filler[0];
   }
   // Distinctness gate: two platform bodies that are the same copy wearing two
   // platform names are one caption, not four. The prompt demands distinct
@@ -632,17 +633,20 @@ export async function generateCaptions(summary, opts = {}) {
   // Single-card output caps are small (one card, not four).
   const outTokens = only ? 450 : Math.min(1000, 350 + requestedPlatforms.length * 250);
   const outTokensRetry = only ? 600 : outTokens + 250;
+  let captionQualityWarnings = [];
+  const draftRules = `\nFINAL COPY CHECK: Do not use these stock phrases: ${CAPTION_FILLER_PHRASES.map((entry) => entry.label).join(', ')}. Open with the real subject or a verified detail, never "Discover".`
+    + (brand ? '\nWhen the brief only names this selected brand, write a general introduction grounded in its verified profile. Choose a confirmed process or location without inventing a treatment result, offer or event; do not ask the user a question instead of returning the requested caption JSON.' : '');
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       if (trends) {
         // Live SEO via the current Agent Tools API (Responses endpoint).
         // Old chat-completions `search_parameters` is deprecated and errors out.
-        const r = await callResponsesWithSearch({ provider, model, systemText: `${systemText}${retrySystemFeedback}`, userMsg, maxTokens: only ? 500 : outTokens + 150 });
+        const r = await callResponsesWithSearch({ provider, model, systemText: `${systemText}${draftRules}${retrySystemFeedback}`, userMsg, maxTokens: only ? 500 : outTokens + 150 });
         text = r.text;
         usage = r.usage;
       } else {
         // Keep a four-platform reply compact; retry with more room if truncated.
-        const r = await callChat({ provider, model, systemText: `${systemText}${retrySystemFeedback}`, userMsg, images, maxTokens: attempt ? outTokensRetry : outTokens });
+        const r = await callChat({ provider, model, systemText: `${systemText}${draftRules}${retrySystemFeedback}`, userMsg, images, maxTokens: attempt ? outTokensRetry : outTokens });
         text = r.text;
         usage = r.usage;
       }
@@ -682,6 +686,16 @@ export async function generateCaptions(summary, opts = {}) {
         qualityIssue = captionQualityIssue(parsed, { platforms: requestedPlatforms, brand, mem });
         if (!qualityIssue) console.warn('[ai] used a factual YouTube description fallback after retry validation failed');
       }
+      // Style is a repair target, not a reason to throw away a complete draft.
+      // After two repair attempts, still enforce body/format/distinctness checks;
+      // return an explicit review warning for remaining stylistic filler only.
+      if (qualityIssue && attempt === 2 && /uses filler phrase/i.test(qualityIssue)) {
+        qualityIssue = captionQualityIssue(parsed, { platforms: requestedPlatforms, brand, enforceStyle: false });
+        if (!qualityIssue) {
+          captionQualityWarnings = requestedPlatforms.flatMap((platform) =>
+            captionFillerIssues(parsed[platform]?.[MAIN_KEY[platform]], { platform }));
+        }
+      }
       if (qualityIssue) throw new Error(`caption quality check: ${qualityIssue}`);
       text = parsed;
       lastErr = null;
@@ -693,7 +707,7 @@ export async function generateCaptions(summary, opts = {}) {
       if (/caption quality check/i.test(e.message)) {
         const reason = e.message.replace(/^caption quality check:\s*/i, '');
         const filler = /uses filler phrase/i.test(reason)
-          ? ' Drop canned AI filler, empty superlatives and engagement bait: write plain, specific sentences about the real subject instead.'
+          ? ` Do not use any of these phrases: ${CAPTION_FILLER_PHRASES.map((entry) => entry.label).join(', ')}. Start with a concrete verified fact, not an invitation to discover or explore.`
           : '';
         const duplicate = /nearly identical/i.test(reason)
           ? ' The two platform bodies were the same copy: rewrite each one for its own platform, with a different angle, structure and opening.'
@@ -916,6 +930,7 @@ export async function generateCaptions(summary, opts = {}) {
   }
 
   const out = {
+    captionQualityWarnings,
     captions: {
       youtube: {
         title: youtubeTitle,

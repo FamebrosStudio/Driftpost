@@ -213,7 +213,8 @@ export default function StageTwoPage({ session, onBack, onSignOut, onNavigate, o
           ? 'Your captions are in local History, but account learning could not confirm a save.'
           : 'Your captions are saved in local History. Opt in to personalisation to save and reuse account examples.';
       const mediaNote = data.videoAnalysisWarning ? ` ${data.videoAnalysisWarning}` : '';
-      say(`Done — review each platform card below. ${saved}${mediaNote}`, data.captionMemoryStatus === 'unavailable' ? 'err' : data.videoAnalysisWarning ? 'warn' : 'ok');
+      const styleNote = data.captionQualityWarnings?.length ? ' The AI still used generic wording after rewriting. Edit the draft before posting.' : '';
+      say(`Done — review each platform card below. ${saved}${mediaNote}${styleNote}`, data.captionMemoryStatus === 'unavailable' ? 'err' : data.videoAnalysisWarning || styleNote ? 'warn' : 'ok');
     } catch (e) {
       say(e.message || 'Generation failed.', 'err');
     } finally {
@@ -239,7 +240,8 @@ export default function StageTwoPage({ session, onBack, onSignOut, onNavigate, o
         : data.captionMemoryStatus === 'unavailable'
           ? 'Account memory could not confirm the save.'
           : 'Saved in local History; personalisation memory is off.';
-      say(`Regenerated ${pid} — review the card. ${saved}`, data.captionMemoryStatus === 'unavailable' ? 'err' : 'ok');
+      const styleNote = data.captionQualityWarnings?.length ? ' The AI still used generic wording after rewriting. Edit the draft before posting.' : '';
+      say(`Regenerated ${pid} — review the card. ${saved}${styleNote}`, data.captionMemoryStatus === 'unavailable' ? 'err' : styleNote ? 'warn' : 'ok');
     } catch (e) {
       say(e.message || 'Regeneration failed.', 'err');
     } finally {

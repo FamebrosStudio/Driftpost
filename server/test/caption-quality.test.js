@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { captionQualityIssue, dedupeRepeatedSentences, requestedCaptionPlatforms } from '../src/ai.js';
+import { captionQualityIssue, dedupeRepeatedSentences, generateCaptions, requestedCaptionPlatforms } from '../src/ai.js';
 import { captionFillerIssues, youtubeFallbackDescription } from '../src/caption-guards.js';
 
 const memory = { loadBrands: () => [] };
@@ -45,6 +45,44 @@ test('filler phrases in a platform body fail the caption quality check', () => {
   assert.equal(issue, 'instagram caption uses filler phrase "game-changer"');
   assert.match(issue, /instagram/);
   assert.match(issue, /game-changer/);
+});
+
+test('last-attempt style relaxation still rejects empty, oversized and duplicate captions', () => {
+  const options = { platforms: ['instagram'], enforceStyle: false };
+  assert.match(captionQualityIssue({ instagram: { caption: '' } }, options), /no useful/);
+  assert.match(captionQualityIssue({ x: { text: 'Discover ' + 'a'.repeat(280) } }, { ...options, platforms: ['x'] }), /exceeds/);
+  const text = 'Discover consultation and skin analysis at Reshine Clinic.';
+  assert.match(captionQualityIssue({ instagram: { caption: text }, facebook: { message: text } },
+    { ...options, platforms: ['instagram', 'facebook'] }), /nearly identical/);
+});
+
+test('repeated Discover output returns a reviewable draft after repair attempts, not an error', async () => {
+  const previousFetch = globalThis.fetch;
+  const previousEnv = { AI_PROVIDER: process.env.AI_PROVIDER, OPENAI_API_KEY: process.env.OPENAI_API_KEY };
+  let calls = 0;
+  try {
+    process.env.AI_PROVIDER = 'openai';
+    process.env.OPENAI_API_KEY = 'test-key-not-real';
+    globalThis.fetch = async () => {
+      calls++;
+      return { ok: true, text: async () => JSON.stringify({
+        choices: [{ message: { content: JSON.stringify({
+          instagram: { caption: 'Discover consultation and skin analysis at Reshine Clinic.', hashtags: [] },
+        }) } }],
+        usage: {},
+      }) };
+    };
+    const result = await generateCaptions('reshine clinic', { only: 'instagram' });
+    assert.equal(calls, 3);
+    assert.match(result.captions.instagram.caption, /consultation and skin analysis/);
+    assert.match(result.captionQualityWarnings[0], /generic discover opening/);
+  } finally {
+    globalThis.fetch = previousFetch;
+    for (const [key, value] of Object.entries(previousEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
 });
 
 test('stock marketing clichés are caught for automatic caption repair', () => {
