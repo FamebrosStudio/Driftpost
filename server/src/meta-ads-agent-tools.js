@@ -27,6 +27,7 @@ export const META_ADS_TOOLS = [
   tool('duplicate_meta_ad', 'Duplicate an existing Meta ad into a target AdSet, reusing the same creative. Creates a PAUSED copy. Requires explicit user confirmation.', { meta_ad_id: id(), target_adset_id: id(), name: { type: 'string', maxLength: 180 }, ...connection }, ['meta_ad_id']),
   tool('duplicate_meta_chain', 'Duplicate a chain: campaign, AdSet, and/or ad in one call. For complex tasks like "go this campaign, in this adset, and duplicate this ad". Each level is re-created PAUSED. Requires explicit user confirmation.', { source_campaign_id: id(), source_adset_id: id(), source_ad_id: id(), target_campaign_id: id(), target_adset_id: id(), name: { type: 'string', maxLength: 180 }, daily_budget: { type: 'number', minimum: 1, maximum: 1000000 }, ...connection }, []),
   tool('market_optimization', 'Get market-aware optimization guidance for ad copy and targeting based on brand genre, objective, and platform. Returns hooks, CTAs, targeting tips, and compliance rules. Use BEFORE writing ad copy.', { objective: { type: 'string', enum: ['OUTCOME_ENGAGEMENT', 'OUTCOME_AWARENESS', 'OUTCOME_LEADS'] }, platform: { type: 'string', enum: ['instagram', 'facebook', 'whatsapp'] }, brand_name: { type: 'string', maxLength: 160 }, brief: { type: 'string', maxLength: 500 } }, ['objective']),
+  tool('batch_meta_operation', 'Execute a batch operation on multiple Meta campaigns/AdSets/ads. For "all campaigns", "every adset" style requests. Requires explicit user confirmation showing the full scope first.', { operation: { type: 'string', enum: ['pause', 'resume', 'duplicate'] }, target_type: { type: 'string', enum: ['campaign', 'adset', 'ad'] }, target_ids: { type: 'array', items: { type: 'string', pattern: '^[A-Za-z0-9_-]+$' }, minItems: 1, maxItems: 20 }, name_suffix: { type: 'string', maxLength: 40 }, ...connection }, ['operation', 'target_type', 'target_ids']),
 ];
 
 const schemas = new Map(META_ADS_TOOLS.map((entry) => [entry.name, entry.inputSchema]));
@@ -88,6 +89,33 @@ export async function executeMetaAdsTool(name, args, { request, auth = {} }) {
     case 'driftpost_market_optimization': {
       const profile = await request('/api/ai/brand-context?q=' + encodeURIComponent(a.brand_name || 'selected')).catch(() => null);
       return marketOptimization({ brandProfile: profile?.brand || {}, objective: a.objective, platform: a.platform, brief: a.brief });
+    }
+    case 'driftpost_batch_meta_operation': {
+      const results = [];
+      for (const targetId of a.target_ids) {
+        try {
+          if (a.operation === 'pause') {
+            const r = await request(`/api/automations/meta-ads/${encodeURIComponent(targetId)}/pause`, json('POST', {}));
+            results.push({ target_id: targetId, ok: true, result: r });
+          } else if (a.operation === 'resume') {
+            const r = await request(`/api/automations/meta-ads/${encodeURIComponent(targetId)}`, json('PATCH', { status: 'active' }));
+            results.push({ target_id: targetId, ok: true, result: r });
+          } else if (a.operation === 'duplicate') {
+            const level = a.target_type === 'campaign' ? 'campaign' : a.target_type === 'adset' ? 'adset' : 'ad';
+            const r = await request('/api/automations/meta-ads/duplicate', json('POST', {
+              level,
+              source_id: targetId,
+              name: a.name_suffix ? `${targetId} ${a.name_suffix}` : undefined,
+              connection_id: a.connection_id,
+            }));
+            results.push({ target_id: targetId, ok: true, result: r });
+          }
+        } catch (error) {
+          results.push({ target_id: targetId, ok: false, error: String(error.message).slice(0, 200) });
+        }
+      }
+      const succeeded = results.filter((r) => r.ok).length;
+      return { operation: a.operation, total: a.target_ids.length, succeeded, failed: results.length - succeeded, results };
     }
     default: throw new Error(`Unsupported Meta Ads tool: ${name}`);
   }

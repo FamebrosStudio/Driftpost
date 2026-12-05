@@ -46,6 +46,14 @@
 .assistant-approval-details > div { display: grid; gap: 3px; }
 .assistant-approval-details dt { font-weight: 650; color: #f1c982; }
 .assistant-approval-details dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.assistant-approval-row.is-editable dd input,
+.assistant-approval-row.is-editable dd select {
+  width: 100%; padding: 6px 8px; border: 1px solid rgba(255,255,255,.15); border-radius: 6px;
+  background: rgba(255,255,255,.06); color: #fafafa; font-size: 12px; font-family: inherit;
+}
+.assistant-approval-row.is-editable dd input:focus,
+.assistant-approval-row.is-editable dd select:focus { outline: 2px solid #9bb3ff; outline-offset: 1px; }
+.assistant-approval-edited { font-size: 11px; color: #f1c982; margin: 4px 0 0; }
 @media (max-width: 600px) {
   .assistant-panel.assistant-inline { inset: auto; width: 100%; transform: none; }
   .assistant-inline .assistant-composer { margin: 0 12px 12px; }

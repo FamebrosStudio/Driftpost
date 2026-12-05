@@ -260,7 +260,7 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
     try {
       const result = await api('/api/assistant/confirm', token, {
         method: 'POST',
-        body: { action_id: message.pendingAction.id, ...(message.pendingAction.request_key ? { request_key: message.pendingAction.request_key } : {}) },
+        body: { action_id: message.pendingAction.id, ...(message.pendingAction.request_key ? { request_key: message.pendingAction.request_key } : {}), ...(message.pendingAction._edits || {}) },
       });
       if (generation !== generationRef.current) return;
       onActionComplete?.(result);
@@ -383,11 +383,44 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
                 )}
                 {message.pendingAction && (
                   <div className="assistant-approval-card">
-                    <div><ShieldCheck size={15} /><strong>Confirmation required</strong></div>
+                    <div><ShieldCheck size={15} /><strong>Review and confirm</strong></div>
                     <p>{message.pendingAction.summary}</p>
-                    {Array.isArray(message.pendingAction.review) && <dl className="assistant-approval-details">
-                      {message.pendingAction.review.map((detail, index) => <div key={index}><dt>{String(detail.label || '')}</dt><dd>{typeof detail.value === 'object' ? JSON.stringify(detail.value) : String(detail.value ?? '—')}</dd></div>)}
-                    </dl>}
+                    {Array.isArray(message.pendingAction.review) && <div className="assistant-approval-details">
+                      {message.pendingAction.review.map((detail, index) => {
+                        const fieldKey = String(detail.label || '').toLowerCase().replaceAll(' ', '_');
+                        const isEditable = ['daily_budget', 'budget_amount', 'primary_text', 'headline', 'prefilled_message', 'lead_form_question', 'age_min', 'age_max', 'genders', 'launch_status', 'end_time', 'name'].includes(fieldKey);
+                        return <div key={index} className={`assistant-approval-row${isEditable ? ' is-editable' : ''}`}>
+                          <dt>{String(detail.label || '')}</dt>
+                          <dd>
+                            {isEditable ? (
+                              fieldKey === 'launch_status' ? (
+                                <select value={message.pendingAction._edits?.[fieldKey] ?? String(detail.value ?? '')} onChange={(e) => updateMessage(message.id, (item) => ({ ...item, pendingAction: { ...item.pendingAction, _edits: { ...item.pendingAction._edits, [fieldKey]: e.target.value } } }))}>
+                                  <option value="ACTIVE">ACTIVE — may spend</option>
+                                  <option value="PAUSED">PAUSED — no spending</option>
+                                </select>
+                              ) : fieldKey === 'genders' ? (
+                                <select value={message.pendingAction._edits?.[fieldKey] ?? String(detail.value ?? '')} onChange={(e) => updateMessage(message.id, (item) => ({ ...item, pendingAction: { ...item.pendingAction, _edits: { ...item.pendingAction._edits, [fieldKey]: e.target.value } } }))}>
+                                  <option value="all">All</option>
+                                  <option value="male">Male</option>
+                                  <option value="female">Female</option>
+                                </select>
+                              ) : (
+                                <input
+                                  type={['age_min', 'age_max', 'daily_budget', 'budget_amount'].includes(fieldKey) ? 'number' : 'text'}
+                                  value={message.pendingAction._edits?.[fieldKey] ?? String(detail.value ?? '')}
+                                  onChange={(e) => updateMessage(message.id, (item) => ({ ...item, pendingAction: { ...item.pendingAction, _edits: { ...item.pendingAction._edits, [fieldKey]: e.target.value } } }))}
+                                />
+                              )
+                            ) : (
+                              <span>{typeof detail.value === 'object' ? JSON.stringify(detail.value) : String(detail.value ?? '—')}</span>
+                            )}
+                          </dd>
+                        </div>;
+                      })}
+                    </div>}
+                    {message.pendingAction._edits && Object.keys(message.pendingAction._edits).length > 0 && (
+                      <p className="assistant-approval-edited">Modified fields will be applied before execution.</p>
+                    )}
                     <div className="assistant-approval-actions">
                       <button type="button" className="assistant-approve" disabled={busy} onClick={() => confirmAction(message)}>Confirm action</button>
                       <button type="button" className="assistant-decline" disabled={busy} onClick={() => dismissAction(message)}>Not now</button>

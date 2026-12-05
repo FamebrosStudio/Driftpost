@@ -228,6 +228,36 @@ test('duplication chain tool is in Meta-only tools and approval set', () => {
   assert.ok(!generalNames.includes('driftpost_market_optimization'));
 });
 
+test('task orchestrator detects real-life complex prompts', async () => {
+  const { detectTaskPattern, decomposeTask } = await import('../src/meta-ads-task-orchestrator.js');
+  assert.equal(detectTaskPattern('Duplicate the Reshine campaign but increase the budget by 20%')?.name, 'duplicate_with_changes');
+  assert.equal(detectTaskPattern('Pause all campaigns that are running')?.name, 'batch_operation');
+  assert.equal(detectTaskPattern('Compare my two best campaigns and tell me which is better')?.name, 'compare_campaigns');
+  assert.equal(detectTaskPattern('Create 3 ad variants for the clinic')?.name, 'create_variants');
+  assert.equal(detectTaskPattern('Create a new campaign for Diwali targeting Mumbai')?.name, 'campaign_from_scratch');
+  assert.equal(detectTaskPattern('Optimize my Reshine campaign for better results')?.name, 'optimize_existing');
+  assert.equal(detectTaskPattern('Schedule a campaign to start next Monday')?.name, 'scheduled_campaign');
+  assert.ok(!detectTaskPattern('Just a normal caption request'));
+  const task = decomposeTask('Create a campaign for Reshine clinic targeting Mumbai with budget 500/day');
+  assert.equal(task.pattern, 'campaign_from_scratch');
+  assert.ok(task.suggested_steps.length > 0);
+  assert.ok(task.guidance.length > 0);
+});
+
+test('batch operation tool requires confirmation and shows scope', () => {
+  const review = metaActionReview('driftpost_batch_meta_operation', { operation: 'pause', target_type: 'campaign', target_ids: ['c1', 'c2', 'c3'] }, {});
+  assert.match(JSON.stringify(review), /3 campaigns/);
+  assert.match(JSON.stringify(review), /paused immediately/);
+  assert.match(JSON.stringify(review), /3 objects will be affected/);
+});
+
+test('batch operation tool is in Meta-only and approval sets', () => {
+  const metaNames = assistantToolsForView(true).map((t) => t.function.name);
+  assert.ok(metaNames.includes('driftpost_batch_meta_operation'));
+  const generalNames = assistantToolsForView(false).map((t) => t.function.name);
+  assert.ok(!generalNames.includes('driftpost_batch_meta_operation'));
+});
+
 test('assistant cannot show one account in review while launching on another', async () => {
   const h = harness(call('driftpost_approve_meta_ad', { campaign_id: 'local-draft', ad_account_id: 'act_other' }));
   const result = await h.run();

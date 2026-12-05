@@ -14,7 +14,7 @@ function recorder(result = { ok: true }) {
 }
 
 test('all ten new tools are registered exactly once with closed schemas', () => {
-  assert.equal(META_ADS_TOOLS.length, 15);
+  assert.equal(META_ADS_TOOLS.length, 16);
   for (const tool of META_ADS_TOOLS) {
     assert.equal(tool.inputSchema.additionalProperties, false);
     assert.equal(MCP_TOOLS.filter((entry) => entry.name === tool.name).length, 1);

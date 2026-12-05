@@ -10,6 +10,7 @@ import {
   redactAssistantSecrets, sanitizeMetaAdsFormChanges, sanitizeMetaAdsPageContext,
 } from './meta-ads-assistant-context.js';
 import { formatUserContext, loadUserContextData, USER_CONTEXT_RULES } from './assistant-user-context.js';
+import { COMPLEX_TASK_RULES, decomposeTask } from './meta-ads-task-orchestrator.js';
 
 const APPROVAL_TOOLS = new Set([
   'driftpost_publish_post',
@@ -62,7 +63,7 @@ const META_ONLY_TOOLS = new Set([
   'driftpost_search_meta_interests', 'driftpost_list_meta_page_posts', 'driftpost_get_meta_ad_details',
   'driftpost_search_meta_ad_library', 'driftpost_update_meta_ad_draft', 'driftpost_reject_meta_ad',
   'driftpost_prepare_meta_ad_in_adset', 'driftpost_duplicate_meta_campaign', 'driftpost_duplicate_meta_adset',
-  'driftpost_duplicate_meta_ad', 'driftpost_duplicate_meta_chain', 'driftpost_market_optimization',
+  'driftpost_duplicate_meta_ad', 'driftpost_duplicate_meta_chain', 'driftpost_market_optimization', 'driftpost_batch_meta_operation', 'driftpost_batch_meta_operation',
 ]);
 const META_OPERATOR_TOOLS = new Set([
   ...META_ONLY_TOOLS, 'driftpost_get_meta_ad_assets', 'driftpost_list_meta_ads',
@@ -70,7 +71,7 @@ const META_OPERATOR_TOOLS = new Set([
   'driftpost_list_accounts', 'driftpost_search_accounts', 'driftpost_get_brand_profile',
   'driftpost_list_account_groups', 'driftpost_list_permissions',
 ]);
-const META_APPROVAL_TOOLS = new Set(['driftpost_approve_meta_ad', 'driftpost_edit_published_ad', 'driftpost_reject_meta_ad', 'driftpost_duplicate_meta_campaign', 'driftpost_duplicate_meta_adset', 'driftpost_duplicate_meta_ad', 'driftpost_duplicate_meta_chain']);
+const META_APPROVAL_TOOLS = new Set(['driftpost_approve_meta_ad', 'driftpost_edit_published_ad', 'driftpost_reject_meta_ad', 'driftpost_duplicate_meta_campaign', 'driftpost_duplicate_meta_adset', 'driftpost_duplicate_meta_ad', 'driftpost_duplicate_meta_chain', 'driftpost_batch_meta_operation']);
 
 const webSearchTool = {
   type: 'function',
@@ -223,6 +224,11 @@ async function loadTurnContext({ userId, accessToken, aiGrant, port, message, me
     }
   }
   const context = { workspace: formatWorkspaceBrief(accountResult, groupResult) };
+  // Detect complex task patterns for orchestration guidance
+  try {
+    const task = decomposeTask(message);
+    if (task) context.task_pattern = task;
+  } catch { /* optional */ }
   // Load comprehensive user context
   try {
     const userData = await loadUserContextData({ executeTool, auth, port, metaMode });
@@ -306,6 +312,16 @@ export function metaActionReview(name, args, campaign) {
     review.push({ label: 'Shared-object note', value: 'Duplicating into an existing campaign/AdSet adds a new sibling. Existing ads in that object are not affected.' });
     return redactAssistantSecrets(review);
   }
+  if (name === 'driftpost_batch_meta_operation') {
+    review.length = 0;
+    const count = Array.isArray(args.target_ids) ? args.target_ids.length : 0;
+    review.push({ label: 'Action', value: `Batch ${args.operation} on ${count} ${args.target_type}${count === 1 ? '' : 's'}` });
+    review.push({ label: 'Targets', value: (args.target_ids || []).slice(0, 10).join(', ') + (count > 10 ? ` (+${count - 10} more)` : '') });
+    if (args.name_suffix) review.push({ label: 'Name suffix', value: String(args.name_suffix) });
+    review.push({ label: 'Impact', value: args.operation === 'pause' ? 'All listed objects will be paused immediately.' : args.operation === 'resume' ? 'All listed objects will be activated and may start spending.' : 'All listed objects will be duplicated as PAUSED copies.' });
+    review.push({ label: 'Scope', value: `${count} object${count === 1 ? '' : 's'} will be affected. Verify the list before confirming.` });
+    return redactAssistantSecrets(review);
+  }
   return redactAssistantSecrets(review);
 }
 
@@ -355,6 +371,10 @@ function summarizeAction(name, args) {
   if (name === 'driftpost_duplicate_meta_chain') {
     const levels = [args.source_campaign_id && 'campaign', args.source_adset_id && 'AdSet', args.source_ad_id && 'ad'].filter(Boolean).join(' → ');
     return `Duplicate ${levels || 'campaign chain'} as PAUSED copies`;
+  }
+  if (name === 'driftpost_batch_meta_operation') {
+    const count = Array.isArray(args.target_ids) ? args.target_ids.length : 0;
+    return `Batch ${args.operation} on ${count} ${args.target_type}${count === 1 ? '' : 's'}`;
   }
   return 'Run this Driftpost action';
 }
@@ -550,6 +570,7 @@ export async function runAssistantTurn({
         'Publishing, scheduling, canceling, public review replies, account disconnections, automatic customer-reply automation changes, paid campaign launches, and live ad changes must be proposed for explicit user confirmation. Never imply those actions happen before confirmation.',
         'Routine read-only tasks and reversible preparation can run directly. Be concise but useful: summarize results, include relevant account/campaign names and dates, cite research sources, and distinguish completed actions from proposed actions.',
         USER_CONTEXT_RULES,
+        COMPLEX_TASK_RULES,
         ...(metaMode ? [META_ADS_AGENT_RULES] : []),
       ].join('\n'),
     },
