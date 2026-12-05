@@ -2,23 +2,38 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
-import { updateSavedCaptionData } from '../src/brand-memory/index.js';
+import fs from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
 import { downloadMediaFile } from '../src/media-io.js';
 import { isValidPreuploadedMedia } from '../src/media-links.js';
 import { isAllowedOrigin } from '../src/cors-policy.js';
 
-test('brand caption editor rejects path traversal, null bytes, and slashes', () => {
+async function withIsolatedBrandEditor(run) {
+  const root = process.platform === 'win32' ? path.join(os.tmpdir(), 'opencode') : os.tmpdir();
+  await fs.mkdir(root, { recursive: true });
+  const fixture = await fs.mkdtemp(path.join(root, 'driftpost-security-test-'));
+  try {
+    await fs.cp(new URL('../src/brand-memory/', import.meta.url), path.join(fixture, 'brand-memory'), { recursive: true });
+    await fs.writeFile(path.join(fixture, 'package.json'), '{"type":"module"}');
+    const { updateSavedCaptionData } = await import(pathToFileURL(path.join(fixture, 'brand-memory/index.js')).href);
+    return await run(updateSavedCaptionData);
+  } finally {
+    await fs.rm(fixture, { recursive: true, force: true });
+  }
+}
+
+test('brand caption editor rejects path traversal, null bytes, and slashes', () => withIsolatedBrandEditor((updateSavedCaptionData) => {
   for (const badId of ['../package', '../../etc/passwd', 'zivara_salon\0.json', 'a/b', 'a\\b', '']) {
     assert.throws(() => updateSavedCaptionData(badId, { name: 'Hacked' }), /Invalid brand ID/);
   }
-});
+}));
 
-test('brand caption editor ignores prototype-pollution keys and does not pollute Object.prototype', () => {
+test('brand caption editor ignores prototype-pollution keys and does not pollute Object.prototype', () => withIsolatedBrandEditor((updateSavedCaptionData) => {
   const malicious = JSON.parse('{"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted2":true}}}');
   assert.throws(() => updateSavedCaptionData('../evil', malicious), /Invalid brand ID/);
   assert.equal({}.polluted, undefined);
   assert.equal({}.polluted2, undefined);
-});
+}));
 
 test('downloadMediaFile blocks SSRF, metadata IPs, loopback, private LAN, and non-HTTPS schemes', async () => {
   const dest = path.join(os.tmpdir(), `dp-ssrf-test-${Date.now()}.bin`);

@@ -26,6 +26,7 @@ import {
   providerNotConfiguredMessage,
   resolveProvider,
 } from './ai-provider.js';
+import { namedCaptionBrands, resolveCaptionBrandContext } from './caption-brand-context.js';
 
 // Static prefix — keep byte-identical across deploys for cache hits.
 const GLOBAL_SYSTEM = `You are Driftpost's social copywriter for businesses, independent creators, teams and personal projects. Write clear, distinctive, human copy that is ready to review and publish.
@@ -485,10 +486,14 @@ function verifiedBrandProfile(brand, mem) {
       ...[].concat(biz.published_product_positioning || []),
       ...[].concat(biz.known_products_or_services || []),
       ...[].concat(biz.service_features || []),
+      ...[].concat(biz.products_services_and_usp || []),
+      ...[].concat(deep?.confirmed_positioning?.published_process || []),
+      ...[].concat(deep?.confirmed_positioning?.official_service_groups || []),
     ];
     for (const item of productBank) {
       const value = String(item || '').trim();
-      if (value && value.length <= 120) profile.products.push(value);
+      if (value && value !== '[object Object]' && value.length <= 120
+        && !OFFER_LIKE_RE.test(value) && !FACT_INSTRUCTION_RE.test(value) && !PHONE_IN_TEXT_RE.test(value)) profile.products.push(value);
     }
     for (const fact of full?.approved_facts || []) {
       const value = String(typeof fact === 'string' ? fact : fact?.text || '').trim();
@@ -534,22 +539,21 @@ export async function generateCaptions(summary, opts = {}) {
   const onlyValue = String(opts.only || '');
   const only = PLATFORM_ORDER.includes(onlyValue) ? onlyValue : null;
   const requestedPlatforms = requestedCaptionPlatforms(onlyValue, opts.platforms);
+  const fitRequestedCaption = (platform, ...args) => requestedPlatforms.includes(platform) ? fitCaption(...args) : '';
 
   // Local resolve — 0 tokens. Dynamic import keeps cold start fast.
-  // A saved brand ID is authoritative. A brand label may resolve by name;
-  // never infer a saved brand from an unbranded post topic.
+  // Explicit selection wins. Authorized team briefs may name one exact saved
+  // identity; generic creator requests never resolve private profiles.
   const mem = await import('./brand-memory/index.js');
   const requestedBrandId = mayUsePrivateBrandData ? String(opts.brandId || '') : '';
-  const explicitBrandSelection = !!requestedBrandId || !!brandQuery.trim();
-  const selectedBrand = requestedBrandId ? mem.getBrandById(requestedBrandId) : null;
-  if (requestedBrandId && !selectedBrand) throw new Error('The selected brand profile is no longer available. Reload the brand list and try again.');
-  const hit = selectedBrand
-    ? { brand: selectedBrand, score: 1000 }
-    : (brandQuery.trim() ? mem.resolveBrand(brandQuery, 20) : null);
-  let brand = hit?.brand || null;
+  const resolvedContext = resolveCaptionBrandContext({
+    allowPrivateBrandData: mayUsePrivateBrandData, brandId: requestedBrandId, brand: brandQuery, brief,
+  });
+  let brand = resolvedContext.brand;
+  const explicitBrandSelection = !!brand || !!requestedBrandId || !!brandQuery.trim();
   // Only check for a conflicting brand when one was explicitly selected;
   // unbranded prompts must not query or implicitly load private profiles.
-  const briefBrand = brand ? mem.resolveBrand(brief, 50)?.brand || null : null;
+  const briefBrand = brand ? namedCaptionBrands(brief).find((candidate) => !mem.isSameBrand(brand, candidate)) : null;
   if (brand && briefBrand && briefBrand.id !== brand.id && !mem.isSameBrand(brand, briefBrand)) {
     throw new Error(`This prompt names ${briefBrand.name}, but the selected account is ${brand.name}. Select the matching brand account before generating so the caption cannot be written for the wrong business.`);
   }
@@ -577,6 +581,12 @@ export async function generateCaptions(summary, opts = {}) {
   // FULL record: every phone/address/footer/fact/keyword/example for this brand.
   const pack = brand ? mem.fullPack(brand, { groupWide: isGroupWide }) : '';
   const rules = brand ? mem.globalBrandRules() : '';
+  const profile = verifiedBrandProfile(brand, mem);
+  const groundingBlock = brand ? `\nSELECTED PROFILE FACTS TO CONSIDER (use only details relevant to this post; these are not results or suitability claims):\n${[
+    profile.city ? `Confirmed city/area: ${profile.city}` : '',
+    ...profile.products.slice(0, 6),
+    ...profile.facts.slice(0, 4),
+  ].filter(Boolean).join('\n')}` : '';
 
   // Offer/opening posts earn energy: bold hook, emojis, urgency, tag-a-friend.
   // Real supplied facts (first 100, 0.5gm gold) may be celebrated, never invented.
@@ -588,7 +598,11 @@ export async function generateCaptions(summary, opts = {}) {
   const brandBlock = autoNew
     ? `\n\nNEW BRAND FILED: "${brand.name}" was unknown — a new record was created and will keep learning.\n${pack}\n${rules}\nContacts for a new brand are UNCONFIRMED: agency footer only, never print any phone/address at all — not from the brief, not invented. A number the user typed is not a verified brand number.`
     : brand
-      ? `\n\nBRAND LOCK: the selected brand is exactly "${brand.name}" (ID: ${brand.id}). Write only for this business. Similar names and shared categories are different businesses; never transfer their voice, products, facts, contacts or examples. Use only this selected brand's verified phone/address/footer. ${isGroupWide ? 'This brief clearly covers the full group; use the approved group footer.' : 'This is branch-specific; use only the selected branch footer.'} For Instagram, provide 15 to 17 distinct, relevant SEO search phrases; use the brief plus this brand's verified local/category facts to build a useful set. Exclude terms that would imply an unconfirmed offer, finance product, eligibility, price or result. RAG DETAIL REQUIREMENT: for ordinary feed and reel posts, use at least one concrete, relevant detail from this selected profile in the prose (for example a confirmed service, real process, location or credential), rather than merely naming the business or using generic benefits. Match the detail to the supplied brief/media; never guess what a treatment does or claim suitability/results. If the post topic is too vague to choose a detail safely, ask for the specific treatment or subject instead of writing a generic ad. Treat examples as voice guidance only; never reuse their wording or assume their product, offer, result, price, stock, or campaign applies now. The server adds approved footer lines and formats hashtags/search metadata, so keep those out of the prose body. A CTA must fit the current post and use an available, confirmed action; omit it when none fits.\n${pack}\n${rules}`
+      ? `\n\nBRAND LOCK: the selected brand is exactly "${brand.name}" (ID: ${brand.id}). Write only for this business. Similar names and shared categories are different businesses; never transfer their voice, products, facts, contacts or examples. Use only this selected brand's verified phone/address/footer. ${isGroupWide ? 'This brief clearly covers the full group; use the approved group footer.' : 'Use only the selected brand/branch footer.'}
+For Instagram, provide up to 10 distinct, relevant SEO search phrases grounded in the brief and this profile. Exclude unconfirmed offers, finance terms, eligibility, prices or results.
+RAG DETAIL REQUIREMENT: for ordinary feed and reel posts, use at least one concrete, relevant detail from this selected profile in the prose, not just its name or generic benefits. Match a confirmed service, process or location to the brief/media. Never guess treatment effects or individual suitability/results. A brand-name-only brief requests a general introduction; use a confirmed process or location rather than asking for a longer prompt or inventing a campaign.
+Treat examples as voice guidance only; never reuse their wording or assume their product, offer, result, price, stock or campaign applies now. The server adds approved footer lines and formats hashtags/search metadata, so keep those out of the prose body. A CTA must fit the current post and use a confirmed action; omit it when none fits.
+${pack}\n${rules}`
       : `\n\nCREATOR / UNBRANDED MODE: write for the person, team, event, hobby, portfolio or project actually described. Use first person only when the brief implies it. Make the copy vivid and useful from specific supplied details, but do not invent identity, audience, location, expertise, results, affiliations or offers. Do not add a business/agency footer or keyword bracket. Suggest up to three hashtags only when each clearly matches a meaningful word or subject in the brief; fewer or none is better than irrelevant tags. A proper name is just a name unless the brief explains what it refers to.`;
 
   // What this user has already approved for this brand. Placed after the
@@ -635,6 +649,7 @@ export async function generateCaptions(summary, opts = {}) {
   const outTokensRetry = only ? 600 : outTokens + 250;
   let captionQualityWarnings = [];
   const draftRules = `\nFINAL COPY CHECK: Do not use these stock phrases: ${CAPTION_FILLER_PHRASES.map((entry) => entry.label).join(', ')}. Open with the real subject or a verified detail, never "Discover".`
+    + groundingBlock
     + (brand ? '\nWhen the brief only names this selected brand, write a general introduction grounded in its verified profile. Choose a confirmed process or location without inventing a treatment result, offer or event; do not ask the user a question instead of returning the requested caption JSON.' : '');
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
@@ -739,7 +754,13 @@ export async function generateCaptions(summary, opts = {}) {
       deep = mem.getDeepForCompact?.(brand) || mem.getDeepBrand?.(brand.id) || null;
       full = mem.getFullBrand?.(brand.id) || null;
     } catch {}
-    const footerLines = mem.deepFooter?.(deep, { groupWide: isGroupWide })?.length
+    const overriddenFields = new Set([
+      ...(brand.overridden_fields || []), ...(deep?.overridden_fields || []), ...(full?.overridden_fields || []),
+    ]);
+    const effectiveDeepFooter = mem.deepFooter?.(deep, { groupWide: isGroupWide }) || [];
+    const footerLines = overriddenFields.has('footer')
+      ? deep ? effectiveDeepFooter : full?.footer_lines || brand.footer || []
+      : effectiveDeepFooter.length
       ? mem.deepFooter(deep, { groupWide: isGroupWide })
       : full?.footer_lines?.length
         ? full.footer_lines
@@ -750,7 +771,9 @@ export async function generateCaptions(summary, opts = {}) {
     const normalizeLine = (value) => String(value || '').toLowerCase().normalize('NFKD')
       .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9@+]+/g, ' ').replace(/\s+/g, ' ').trim();
     const footerKeys = new Set(footerLines.map(normalizeLine).filter(Boolean));
-    const kwBank = Array.isArray(deep?.seo_keyword_bank) && deep.seo_keyword_bank.length
+    const kwBank = overriddenFields.has('kw')
+      ? deep?.seo_keyword_bank || full?.keyword_bank || brand.kw || []
+      : Array.isArray(deep?.seo_keyword_bank) && deep.seo_keyword_bank.length
       ? deep.seo_keyword_bank
       : Array.isArray(full?.keyword_bank) && full.keyword_bank.length
         ? full.keyword_bank
@@ -783,7 +806,7 @@ export async function generateCaptions(summary, opts = {}) {
       return true;
     };
     const profileKeywords = kwBank.filter(seoPhraseAllowed);
-    const bracketPhrases = topicRelevantPhrases([
+    const bracketPhrases = overriddenFields.has('kw') && !kwBank.length ? [] : topicRelevantPhrases([
       ...seoPhrases(parsed.instagram?.keywords).filter(seoPhraseAllowed),
       ...(shadePhrase ? [shadePhrase] : []),
       ...profileKeywords,
@@ -841,10 +864,10 @@ export async function generateCaptions(summary, opts = {}) {
       ? suggestedBank
       : suggestedBank && typeof suggestedBank === 'object'
         ? Object.entries(suggestedBank)
-          .filter(([key, value]) => key !== 'rule' && key !== 'conditional' && (Array.isArray(value) || typeof value === 'string'))
+          .filter(([key, value]) => !['rule', 'conditional', 'campaign_only_when_active'].includes(key) && (Array.isArray(value) || typeof value === 'string'))
           .flatMap(([, value]) => Array.isArray(value) ? value : [value])
         : [];
-    igTags = safeBrandHashtags({
+    igTags = overriddenFields.has('hashtags') && !suggested.length ? [] : safeBrandHashtags({
       candidates: [...igTags, ...kwBank, ...suggested],
       brand,
       brief: seoTopic,
@@ -867,11 +890,11 @@ export async function generateCaptions(summary, opts = {}) {
     if (visibleBodyLen(igBody, brand?.name) < 28) igBody = fallbackBody;
     if (visibleBodyLen(fbBody, brand?.name) < 20) fbBody = fallbackBody;
     if (visibleBodyLen(ytBody, brand?.name) < 24) ytBody = fallbackBody;
-    igCap = fitCaption(igBody, `${footer}${hashLine ? `\n\n${hashLine}` : ''}${kwLine ? `\n\n${kwLine}` : ''}`, 2200, 'Instagram');
+    igCap = fitRequestedCaption('instagram', igBody, `${footer}${hashLine ? `\n\n${hashLine}` : ''}${kwLine ? `\n\n${kwLine}` : ''}`, 2200, 'Instagram');
     // Facebook: body + footer + max 2 hashtags + topic-supported SEO keywords
-    fbMsg = fitCaption(fbBody, `${footer}${fbTags ? `\n\n${fbTags}` : ''}${kwLine ? `\n\n${kwLine}` : ''}`, 2000, 'Facebook');
+    fbMsg = fitRequestedCaption('facebook', fbBody, `${footer}${fbTags ? `\n\n${fbTags}` : ''}${kwLine ? `\n\n${kwLine}` : ''}`, 2000, 'Facebook');
     // YouTube: body + footer
-    ytDesc = fitCaption(ytBody, footer, 2000, 'YouTube');
+    ytDesc = fitRequestedCaption('youtube', ytBody, footer, 2000, 'YouTube');
     if (!ytTags.length && kwBank.length) {
       ytTags = kwBank.map((k) => String(k || '').toLowerCase().replace(/[^a-z0-9 ]/g, '').trim().replace(/\s+/g, ' ')).filter(Boolean).slice(0, 8);
     }
@@ -893,7 +916,7 @@ export async function generateCaptions(summary, opts = {}) {
       .replace(/\n{3,}/g, '\n\n')
       .trim();
     const igBody = compactCaptionOpening(normalizeCaptionParagraphs(cleanUnbrandedBody(igCap)));
-    igCap = fitCaption(igBody, hashLine, 2200, 'Instagram');
+    igCap = fitRequestedCaption('instagram', igBody, hashLine, 2200, 'Instagram');
     ytTags = topicRelevantPhrases([...ytTags, ...sigWords], brief, 8).map((tag) => tag.toLowerCase());
   }
 
@@ -918,7 +941,7 @@ export async function generateCaptions(summary, opts = {}) {
       .find((line) => line.length >= 12 && !/^[#@📍📞🎥]/.test(line) && !/managed by/i.test(line));
     if (xFallback) xText = xFallback.slice(0, 240);
   }
-  xText = fitCaption(xText, xTags.map((tag) => `#${tag}`).join(' '), 280, 'X').replace(/\n\n/g, ' ');
+  xText = fitRequestedCaption('x', xText, xTags.map((tag) => `#${tag}`).join(' '), 280, 'X').replace(/\n\n/g, ' ');
 
   // Zero-LLM memory upgrade: record that this brand was used + asset hint.
   let fromMemory = '';
@@ -931,6 +954,13 @@ export async function generateCaptions(summary, opts = {}) {
 
   const out = {
     captionQualityWarnings,
+    brandContext: {
+      status: brand ? autoNew ? 'new' : 'loaded' : 'unbranded',
+      id: brand?.id || null,
+      name: brand?.name || '',
+      source: autoNew ? 'selection' : opts.brandContextSource === 'brief' ? 'brief' : resolvedContext.source,
+      profile: brand ? deepBrand ? 'deep' : mem.getFullBrand(brand.id) ? 'full' : 'compact' : null,
+    },
     captions: {
       youtube: {
         title: youtubeTitle,
@@ -966,6 +996,9 @@ export async function generateCaptions(summary, opts = {}) {
   }
   if (requestedPlatforms.includes('youtube') && (!youtubeTitle || Array.from(youtubeTitle).length > 100)) {
     throw new Error('caption quality check: youtube title is missing or too long after cleanup');
+  }
+  for (const platform of PLATFORM_ORDER) {
+    if (!requestedPlatforms.includes(platform)) delete out.captions[platform];
   }
   return out;
 }

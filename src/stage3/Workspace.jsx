@@ -5,6 +5,7 @@ import { composeOutput } from '../stage2/PlatformOutputCard.jsx';
 import { assistCommunityPost, postsTabUrl } from './communityAssist.js';
 import { parseInstagramCollaborators } from './instagramCollaborators.js';
 import CoverPicker from './CoverPicker.jsx';
+import { captionContextLabel } from '../stage2/captionContextMetadata.js';
 import CollaboratorInput from './CollaboratorInput.jsx';
 
 const NAMES = { instagram: 'Instagram', facebook: 'Facebook', youtube: 'YouTube', x: 'X' };
@@ -105,6 +106,7 @@ export default function Workspace({
         {pill}
         {greyed && <span className="s3-grey-note">{greyReason}</span>}
       </div>
+      <p className="s3-note">{captionContextLabel(values)}</p>
       {(posting || ['queued', 'uploading', 'publishing'].includes(result?.state)) && (
         <div className="s3-live" aria-live="polite" aria-label="Publish progress">
           <div className="s3-live-track"><i style={{ width: `${Math.max(3, Math.min(100, result?.progress || 3))}%` }} /></div>

@@ -17,7 +17,8 @@ import './stage2.css';
 import './stage2-motion.css';
 import { WorkspaceNav } from '../workspace/Workspace.jsx';
 import { canGenerateCaptions } from '../ai-access.js';
-import { captionBrandContext, loadCaptionDraft, readStageSelection, saveCaptionDraft, selectedGroupBrand } from './captionDraftScope.js';
+import { captionBrandContext, findSelectedBrand, loadCaptionDraft, readStageSelection, saveCaptionDraft, selectedGroupBrand } from './captionDraftScope.js';
+import { captionContextBrandLabel } from './captionContextMetadata.js';
 
 const MediaEditor = lazy(() => import('./MediaEditor.jsx'));
 
@@ -42,6 +43,8 @@ export default function StageTwoPage({ session, onBack, onSignOut, onNavigate, o
   const initialSelection = useMemo(() => readStageSelection(userId), [userId]);
   const canUseAi = canGenerateCaptions(session);
   const [connections, setConnections] = useState([]);
+  const [connsOk, setConnsOk] = useState(false);
+  const [connsError, setConnsError] = useState('');
   const [files, setFiles] = useState([]);
   const [brief, setBrief] = useState(() => load(scopedKey('driftpost-stage2-brief', userId), ''));
   const [tone, setTone] = useState(() => load(scopedKey('driftpost-stage2-tone', userId), 'auto'));
@@ -61,9 +64,11 @@ export default function StageTwoPage({ session, onBack, onSignOut, onNavigate, o
   useEffect(() => { document.title = 'Stage 2 · Driftpost'; }, []);
   useEffect(() => {
     let live = true;
+    setConnsOk(false);
+    setConnsError('');
     api('/api/connections', session.access_token)
-      .then((d) => { if (live) setConnections(d.connections || []); })
-      .catch(() => {});
+      .then((d) => { if (live) { setConnections(d.connections || []); setConnsOk(true); } })
+      .catch((e) => { if (live) setConnsError(e.message || 'Could not load your accounts. Reload to retry.'); });
     return () => { live = false; };
   }, [session]);
 
@@ -103,7 +108,7 @@ export default function StageTwoPage({ session, onBack, onSignOut, onNavigate, o
   // Stage 1 selections drive everything here.
   const s1 = initialSelection;
   const brands = useMemo(() => groupBrands(connections), [connections]);
-  const brand = brands.find((b) => b.key === s1.brandKey) || null;
+  const brand = findSelectedBrand(brands, s1.brandKey);
   const connById = useMemo(() => Object.fromEntries(connections.map((c) => [c.id, c])), [connections]);
   const platsOf = (ids) => [...new Set((ids || []).map((id) => connById[id]?.platform).filter(Boolean))];
   // A group's stored platform selection (g.platforms) narrows its member
@@ -178,10 +183,17 @@ export default function StageTwoPage({ session, onBack, onSignOut, onNavigate, o
       return { raw, name: raw.name || f.name.replace(/-with-music\.mp4$/i, ''), size: `${(raw.size / 1024 / 1024).toFixed(1)} MB`, type: raw.type };
     }));
   };
-  const requestCaptions = (pid) => fetchCaptions(session.access_token, {
-    brief, ...brandContext, files, tone, emoji, length, analysis, platforms: targetPlatforms,
-    ...(pid ? { only: pid } : targetPlatforms.length === 1 ? { only: targetPlatforms[0] } : {}),
-  });
+  const requestCaptions = (pid) => {
+    if (!connsOk) throw new Error(connsError || 'Wait for your accounts to finish loading.');
+    if (s1.type === 'common_brand' && !brand
+      || s1.type === 'platform_selection' && s1.brandKey && !selectedCaptionBrand) {
+      throw new Error('The selected brand is no longer available for these platforms. Return to Stage 1 and choose it again.');
+    }
+    return fetchCaptions(session.access_token, {
+      brief, ...brandContext, files, tone, emoji, length, analysis, platforms: targetPlatforms,
+      ...(pid ? { only: pid } : targetPlatforms.length === 1 ? { only: targetPlatforms[0] } : {}),
+    });
+  };
 
   const applyMapped = (mapped, pids) => {
     setOutputs((prev) => {
@@ -206,7 +218,7 @@ export default function StageTwoPage({ session, onBack, onSignOut, onNavigate, o
       const data = await requestCaptions();
       const mapped = mapResponse(data);
       applyMapped(mapped, targetPlatforms);
-      logCaptions({ userId, brand: brandLabel, entries: targetPlatforms.map((pid) => ({ platform: pid, text: composeOutput(pid, mapped[pid]) })) });
+      logCaptions({ userId, brand: captionContextBrandLabel(mapped[targetPlatforms[0]], brandLabel), entries: targetPlatforms.map((pid) => ({ platform: pid, text: composeOutput(pid, mapped[pid]) })) });
       const saved = data.captionMemoryStatus === 'saved'
         ? 'All generated captions were saved to your private account memory; reviewed captions will guide future examples.'
         : data.captionMemoryStatus === 'unavailable'
@@ -234,7 +246,7 @@ export default function StageTwoPage({ session, onBack, onSignOut, onNavigate, o
       const data = await requestCaptions(pid);
       const mapped = mapResponse(data);
       applyMapped(mapped, [pid]);
-      logCaptions({ userId, brand: brandLabel, entries: [{ platform: pid, text: composeOutput(pid, mapped[pid]) }] });
+      logCaptions({ userId, brand: captionContextBrandLabel(mapped[pid], brandLabel), entries: [{ platform: pid, text: composeOutput(pid, mapped[pid]) }] });
       const saved = data.captionMemoryStatus === 'saved'
         ? 'Saved to your account memory.'
         : data.captionMemoryStatus === 'unavailable'
@@ -251,12 +263,12 @@ export default function StageTwoPage({ session, onBack, onSignOut, onNavigate, o
   };
 
   const saveOutput = (pid, values) => {
-    setOutputs((o) => { const n = { ...o, [pid]: values }; saveCaptionDraft(userId, { ...s1, crosspost }, n); return n; });
+    setOutputs((o) => { const n = { ...o, [pid]: { ...values, _brandContext: o[pid]?._brandContext ?? null } }; saveCaptionDraft(userId, { ...s1, crosspost }, n); return n; });
   };
 
   const hasOutputs = targetPlatforms.some((pid) => {
     const v = outputs[pid] || {};
-    return Object.values(v).some((x) => String(x || '').trim());
+    return Object.entries(v).some(([key, x]) => key !== '_brandContext' && String(x || '').trim());
   });
   const hasVideo = files.some((f) => (f?.type || f?.raw?.type || '').startsWith('video/'));
   const needsVideo = targetPlatforms.includes('youtube');
@@ -346,14 +358,15 @@ export default function StageTwoPage({ session, onBack, onSignOut, onNavigate, o
           <h2>{canUseAi ? 'Write prompt' : 'Write your content'}</h2>
           {canUseAi ? <>
           <p className="sub">Tell AI what to create for @example. Add your audience, goal and any facts it should use; each platform gets its own version.</p>
-          <p className="sub">{brandLabel
-            ? `Brand context sent with this request: ${brandLabel}.`
-            : 'No single saved brand matched these destinations. Captions will use your prompt and media only; choose a common brand or saved group to include brand guidance.'}</p>
+          <p className="sub">{!connsOk ? 'Waiting for account context before generating.' : brandLabel
+            ? `Selected brand for the next request: ${brandLabel}. Actual context used is shown on each generated card.`
+            : 'No single saved brand matched these destinations. The server may resolve a brand from your brief; actual context used is shown on each generated card.'}</p>
+          {connsError && <p className="s2-msg err" role="alert">{connsError}</p>}
           <PromptBuilder
             brief={brief} setBrief={setBrief}
             tone={tone} setTone={setTone} emoji={emoji} setEmoji={setEmoji} length={length} setLength={setLength}
             busy={busy} analysis={analysis} setAnalysis={setAnalysis}
-            canGenerate={(!!brief.trim() || (analysis === 'analyze' && files.length > 0)) && !!targetPlatforms.length} onGenerate={generate}
+            canGenerate={connsOk && (!!brief.trim() || (analysis === 'analyze' && files.length > 0)) && !!targetPlatforms.length} onGenerate={generate}
           />
           </> : <p className="sub">Edit each platform draft below, or continue with your own prepared captions.</p>}
           {!targetPlatforms.length && (
@@ -384,7 +397,7 @@ export default function StageTwoPage({ session, onBack, onSignOut, onNavigate, o
             </div>
             <p className="sub">Different output per platform — only the ones you selected in Stage 1.{crosspostOn ? ' Facebook hides here: it auto-posts through Instagram cross-post.' : ''}</p>
             {!hasOutputs && !busy && <p className="s2-msg ok">{canUseAi ? "Nothing here yet - write a prompt above and press Generate Content." : "Use Edit on a platform card to add your post text."}</p>}
-            <OutputContainer platforms={targetPlatforms} outputs={outputs} onSave={saveOutput} regen={regen} onRegen={canUseAi ? regenOne : undefined} busy={busy} />
+            <OutputContainer platforms={targetPlatforms} outputs={outputs} onSave={saveOutput} regen={regen} onRegen={canUseAi ? regenOne : undefined} busy={busy || !connsOk} />
           </section>
         )}
           </div>

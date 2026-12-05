@@ -242,11 +242,11 @@ export function groupBrands(connections) {
         if (anchorPlat === 'facebook' && p === 'instagram') {
           const page = connections.find((c) => c.id === brand.map.facebook);
           best = (byPlat.instagram || []).find((c) => !used.has(c.id)
+            && c.linked_page_id && page?.platform_account_id
             && String(c.linked_page_id || '') === String(page?.platform_account_id || '')) || null;
-          if (best) bestScore = 100;
+          if (best) bestScore = 101; // authoritative relationship beats name matches
         }
         for (const c of byPlat[p] || []) {
-          if (best) break;
           if (used.has(c.id)) continue;
           const s = brandScore(brand.label, c.account_name, rare);
           if (s > bestScore) { bestScore = s; best = c; }

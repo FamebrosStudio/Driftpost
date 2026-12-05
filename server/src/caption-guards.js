@@ -158,7 +158,10 @@ export function compactCaptionOpening(text, maxWords = 20) {
   const sentence = (firstLine.match(/^.*?[.!?](?=\s|$)|^.+$/)?.[0] || firstLine).trim();
   const words = sentence.split(/\s+/).filter(Boolean);
   const hook = words.length > limit ? `${words.slice(0, limit).join(' ').replace(/[,:;\-–]+$/, '')}…` : sentence;
-  const following = [afterFirstLine, firstLine.slice(sentence.length).trim(), remainder].filter(Boolean).join('\n\n');
+  // Layout must not erase a verified detail or qualification at the end of a
+  // long opening sentence. Preserve the overflow as supporting copy.
+  const overflow = words.length > limit ? words.slice(limit).join(' ') : '';
+  const following = [overflow, afterFirstLine, firstLine.slice(sentence.length).trim(), remainder].filter(Boolean).join('\n\n');
   return [hook, following].filter(Boolean).join('\n\n');
 }
 

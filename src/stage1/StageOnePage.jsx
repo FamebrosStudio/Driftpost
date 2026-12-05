@@ -10,6 +10,7 @@ import ContinueButton from './ContinueButton.jsx';
 import './stage1.css';
 import { WorkspaceNav } from '../workspace/Workspace.jsx';
 import DriftIcon from '../components/DriftIcons.jsx';
+import { enterManualWorkflow } from '../stage2/captionDraftScope.js';
 
 const BrandSelectorModal = lazy(() => import('./BrandSelectorModal.jsx'));
 const GroupBuilder = lazy(() => import('./GroupBuilder.jsx'));
@@ -246,6 +247,7 @@ export default function StageOnePage({ session, onNext, onNavigate, onSignOut })
   const brandPlats = (b) => ['instagram', 'facebook', 'youtube', 'x'].filter((pid) => b.map[pid]);
 
   const cont = () => {
+    enterManualWorkflow(session.user.id);
     save('driftpost-stage1-type', type);
     save('driftpost-stage1-done', true);
     setSavedTick(true);

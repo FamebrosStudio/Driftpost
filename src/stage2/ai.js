@@ -1,4 +1,5 @@
 import { api } from '../lib.js';
+import { withCaptionContext } from './captionContextMetadata.js';
 
 export async function compactImage(file) {
   if (!file?.type?.startsWith('image/')) return null;
@@ -191,9 +192,9 @@ export function mapResponse(data) {
   const igCaption = String(c.instagram?.caption || '').replace(/\n{3,}/g, '\n\n').trim();
   const xText = typeof c.x?.text === 'string' ? Array.from(c.x.text).slice(0, 280).join('') : '';
   return {
-    instagram: { caption: igCaption },
-    facebook: { message: c.facebook?.message || '' },
-    youtube: { title: c.youtube?.title || '', description: c.youtube?.description || '', tags: ytTags },
-    x: { text: xText },
+    instagram: withCaptionContext({ caption: igCaption }, data.brandContext),
+    facebook: withCaptionContext({ message: c.facebook?.message || '' }, data.brandContext),
+    youtube: withCaptionContext({ title: c.youtube?.title || '', description: c.youtube?.description || '', tags: ytTags }, data.brandContext),
+    x: withCaptionContext({ text: xText }, data.brandContext),
   };
 }

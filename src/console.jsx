@@ -4,6 +4,7 @@ import { flushSync } from 'react-dom';
 import PageLoading from './PageLoading.jsx';
 import { isAiAccount } from './ai-access.js';
 import { installGlobalSfx } from './utils/sfx.js';
+import { enterManualWorkflow } from './stage2/captionDraftScope.js';
 // Load Team Video styles with the console shell instead of relying on a
 // nested lazy import's CSS preload, which can leave the page unstyled when
 // users open its deep link directly.
@@ -162,6 +163,7 @@ export default function Console({ session, onSwitchAccount, onSignOut }) {
           try { window.history.pushState({}, '', '/console/create'); } catch {}
           return;
         }
+        enterManualWorkflow(session.user.id);
         setView('create');
         go('1', true);
         return;
@@ -176,6 +178,7 @@ export default function Console({ session, onSwitchAccount, onSignOut }) {
     });
   };
   const chooseBasic = () => {
+    enterManualWorkflow(session.user.id);
     setCreateModePicker(false);
     setView('create');
     go('1');

@@ -1,16 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  feedBrand,
-  listFedBrands,
-  deleteFedBrand,
-  exportFedBrandsBundle,
-  hydrateFedBrandsBundle,
-  fullPack,
-  getBrandById,
-} from '../src/brand-memory/index.js';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
-test('feedBrand ignores @handle-only lines when inferring brand name and supports cloud bundle export/hydrate', () => {
+async function withIsolatedMemory(run) {
+  const root = process.platform === 'win32' ? path.join(os.tmpdir(), 'opencode') : os.tmpdir();
+  await fs.mkdir(root, { recursive: true });
+  const fixture = await fs.mkdtemp(path.join(root, 'driftpost-feed-test-'));
+  try {
+    await fs.cp(new URL('../src/brand-memory/', import.meta.url), path.join(fixture, 'brand-memory'), { recursive: true });
+    await fs.writeFile(path.join(fixture, 'package.json'), '{"type":"module"}');
+    const memory = await import(pathToFileURL(path.join(fixture, 'brand-memory/index.js')).href);
+    return await run(memory);
+  } finally {
+    await fs.rm(fixture, { recursive: true, force: true });
+  }
+}
+
+test('feedBrand ignores @handle-only lines when inferring brand name and supports cloud bundle export/hydrate', () => withIsolatedMemory(({
+  feedBrand, exportFedBrandsBundle, deleteFedBrand, listFedBrands, hydrateFedBrandsBundle,
+}) => {
   const sampleText = [
     '@almas.bridal.gallery',
     'Brand Name: Test Guard Bridal Studio',
@@ -38,9 +49,11 @@ test('feedBrand ignores @handle-only lines when inferring brand name and support
   } finally {
     deleteFedBrand(saved.id);
   }
-});
+}));
 
-test('Feed It preserves product, audience, rules, and the approved footer in caption context', () => {
+test('Feed It preserves product, audience, rules, and the approved footer in caption context', () => withIsolatedMemory(({
+  feedBrand, exportFedBrandsBundle, deleteFedBrand, hydrateFedBrandsBundle, fullPack, getBrandById,
+}) => {
   const sampleText = [
     'Brand Name: Caption Detail Test Studio',
     'Category: Bespoke furniture',
@@ -79,4 +92,4 @@ test('Feed It preserves product, audience, rules, and the approved footer in cap
   } finally {
     deleteFedBrand(saved.id);
   }
-});
+}));

@@ -19,7 +19,8 @@ import './stage3.css';
 import { WorkspaceNav } from '../workspace/Workspace.jsx';
 import { canGenerateCaptions, hasAiAccess } from '../ai-access.js';
 import { getSupabase } from '../session.js';
-import { captionBrandContext, loadCaptionDraft, readStageSelection, saveCaptionDraft, selectedGroupBrand } from '../stage2/captionDraftScope.js';
+import { captionBrandContext, findSelectedBrand, loadCaptionDraft, platformDestinationAccounts, preferredDestinationAccount, readStageSelection, saveCaptionDraft, selectedGroupBrand } from '../stage2/captionDraftScope.js';
+import { captionContextBrandLabel } from '../stage2/captionContextMetadata.js';
 
 function load(key, fallback) {
   try {
@@ -52,6 +53,7 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
   const canUseAi = canGenerateCaptions(session);
   const canUsePrivateAi = hasAiAccess(session);
   const [connections, setConnections] = useState([]);
+  const [connsOk, setConnsOk] = useState(false);
   const [files, setFiles] = useState([]);
   const [thumb, setThumb] = useState(null);
   const [coverMap, setCoverMap] = useState({ instagram: null, facebook: null });
@@ -125,9 +127,10 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
   useEffect(() => { document.title = 'Stage 3 · Driftpost'; }, []);
   useEffect(() => {
     let live = true;
+    setConnsOk(false);
     setConnsError('');
     api('/api/connections', session.access_token)
-      .then((d) => { if (live) setConnections(d.connections || []); })
+      .then((d) => { if (live) { setConnections(d.connections || []); setConnsOk(true); } })
       .catch((e) => { if (live) setConnsError(e.message || 'Could not load your accounts.'); });
     return () => { live = false; };
   }, [session, connsTick]);
@@ -207,6 +210,7 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
    // Stored in localStorage so "Post" can skip the file transfer.
    useEffect(() => {
      (async () => {
+       if (!connsOk) return;
        const type = load('driftpost-stage1-type', '');
        let selectedPlatforms = [];
        if (initialSelection.teamWorkflow) {
@@ -214,7 +218,7 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
          selectedPlatforms = [...new Set(teamGroup?.platforms || [])];
        } else if (type === 'platform_selection') selectedPlatforms = load('driftpost-stage1-platforms', []);
        else if (type === 'common_brand') {
-         const selectedBrand = groupBrands(connections).find((item) => item.key === load('driftpost-stage1-brand', ''));
+         const selectedBrand = findSelectedBrand(groupBrands(connections), initialSelection.brandKey);
          selectedPlatforms = Object.keys(selectedBrand?.map || {});
        } else if (type === 'create_groups' || type === 'existing_groups') {
          if (!connections.length) return; // connections are still loading
@@ -273,7 +277,7 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
           setCloudDone(true);
         }
       })();
-    }, [files, cloudDone, cloudCacheKey, connections, initialSelection]);
+    }, [files, cloudDone, cloudCacheKey, connections, connsOk, initialSelection]);
 
   // Stage 1 + 2 context drives everything.
   const s1 = useMemo(() => ({
@@ -284,7 +288,7 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
   }), []);
   const isTeamWorkflow = !!s1.teamWorkflow;
   const brands = useMemo(() => groupBrands(connections), [connections]);
-  const brand = brands.find((b) => b.key === s1.brandKey) || null;
+  const brand = findSelectedBrand(brands, s1.brandKey);
   const connById = useMemo(() => Object.fromEntries(connections.map((c) => [c.id, c])), [connections]);
   const platsOf = (ids) => [...new Set((ids || []).map((id) => connById[id]?.platform).filter(Boolean))];
   // A group's stored platform selection (g.platforms) narrows its member
@@ -364,11 +368,12 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
     if (!platforms.includes(tab)) setTab(platforms[0] || '');
   }, [platforms, tab]);
 
-  // Group flows only ever see group members: the dropdown/default can never
-  // point at an unrelated account. Other flows behave exactly as before.
+  // Brand-scoped captions must publish only to that brand's accounts.
+  // Persisted overrides/pins from older selections are validated against this
+  // same allowlist, not merely against the platform.
   const accountsFor = (pid) => isGroupFlow
     ? groupMemberIds(pid).map((id) => connById[id]).filter(Boolean)
-    : connections.filter((c) => c.platform === pid);
+    : platformDestinationAccounts(s1, selectedCaptionBrand, connections, pid);
    const accountFor = (pid) => {
     if (isGroupFlow) {
       const ids = groupMemberIds(pid);
@@ -376,20 +381,14 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
       if (o && ids.includes(o)) return o;
       return ids[0] || '';
     }
-    const o = overrides[pid];
-    if (o && connById[o]?.platform === pid) return o;
-    if (s1.type === 'common_brand') {
-      const p = pinnedBrandAccounts[pid];
-      if (p && connById[p]?.platform === pid) return p;
-      if (brand?.map?.[pid] && connById[brand.map[pid]]) return brand.map[pid];
-    }
-    return connections.find((c) => c.platform === pid)?.id || '';
+    return preferredDestinationAccount(accountsFor(pid), overrides[pid],
+      s1.type === 'common_brand' ? pinnedBrandAccounts[pid] : '');
   };
 
   // Instagram collaborator lookups run through one connected account. Use the
   // one this post publishes from so the suggested accounts match that audience.
   const instagramLookupId = (() => {
-    const list = connections.filter((c) => c.platform === 'instagram');
+    const list = accountsFor('instagram');
     const chosen = accountFor('instagram');
     return (chosen && list.find((c) => c.id === chosen)?.id) || list[0]?.id || '';
   })();
@@ -502,11 +501,17 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
   // reference so the next generation for the same brand writes closer to it.
   const onReviewed = (pid) => {
     if (detachedPublish.current) return;
-    if (canUsePrivateAi) approveCaption(session.access_token, { brand: brandLabel, platform: pid, caption: composeOutput(pid, outputs[pid] || {}) }).catch(() => {});
+    if (canUsePrivateAi) approveCaption(session.access_token, { brand: captionContextBrandLabel(outputs[pid], brandLabel), platform: pid, caption: composeOutput(pid, outputs[pid] || {}) }).catch(() => {});
     setReviewed((r) => { const n = { ...r, [pid]: true }; save(scopedKey('driftpost-stage3-reviewed', userId), n); return n; });
   };
 
   const regenOne = async (pid) => {
+    if (!connsOk) { setRegenErr(connsError || 'Wait for your accounts to finish loading.'); return; }
+    if (s1.type === 'common_brand' && !brand
+      || s1.type === 'platform_selection' && s1.brandKey && !selectedCaptionBrand) {
+      setRegenErr('The selected brand is no longer available for these platforms. Return to Stage 1 and choose it again.');
+      return;
+    }
     if (!canUseAi || busy[pid] || regen || (!brief.trim() && !(analysisMode === 'analyze' && files.length))) return;
     setRegen(pid);
     setRegenErr('');
@@ -519,7 +524,7 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
       });
       const mapped = mapResponse(data);
       onValues(pid, mapped[pid]);
-      logCaptions({ userId, brand: brandLabel, entries: [{ platform: pid, text: composeOutput(pid, mapped[pid]) }] });
+      logCaptions({ userId, brand: captionContextBrandLabel(mapped[pid], brandLabel), entries: [{ platform: pid, text: composeOutput(pid, mapped[pid]) }] });
     } catch (error) {
       setRegenErr(friendlyErrorMessage(error) || 'Could not regenerate this caption. Please try again.');
     }
@@ -1318,9 +1323,9 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
         </section>}
         {isTeamWorkflow && teamWarning && <p className="team-analysis-warning" role="status">{teamWarning} Driftpost will continue with available video frames and without an optional custom cover where needed.</p>}
         {isTeamWorkflow && teamTranscript && <details className="team-transcript"><summary>Review detected transcript{teamTranscript.length >= 5000 ? ' · first 5,000 characters' : ''}</summary><p>{teamTranscript}</p></details>}
-        {connsError && !connections.length && (
+        {connsError && (
           <MineralSurface className="bg-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.12} glowRadius={22}><div className="s3-work">
-            <p className="s3-err" style={{ margin: 0 }}>{connsError} Nothing can post until accounts load.</p>
+             <p className="s3-err" style={{ margin: 0 }}>{connsError} Caption regeneration is unavailable until accounts load.</p>
             <div className="s3-acts"><button type="button" onClick={() => setConnsTick((t) => t + 1)}>Retry loading accounts</button></div>
           </div></MineralSurface>
         )}
@@ -1400,7 +1405,7 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
                   result={results[tab]}
                   posting={!!busy[tab]}
                   regenning={regen === tab}
-                  regenBusy={!!regen || Object.values(busy).some(Boolean)}
+                  regenBusy={!connsOk || !!regen || Object.values(busy).some(Boolean)}
                   onPost={publishOne}
                   onPostPhotoAsVideo={publishPhotoAsVideo}
                   encoding={encoding}

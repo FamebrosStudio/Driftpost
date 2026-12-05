@@ -44,6 +44,8 @@ test('caption opening stays a short single-sentence hook and moves remaining cop
   assert.deepEqual(rest, ['Vandana has trusted us for 25 years. She ordered a necklace.', 'Visit us today.']);
   const longHook = compactCaptionOpening(`${'word '.repeat(23).trim()}. Supporting detail follows.`).split(/\n\n/)[0];
   assert.ok(longHook.split(/\s+/).length <= 20);
+  const qualified = compactCaptionOpening(`${'context '.repeat(23)}treatment suitability depends on individual assessment.`);
+  assert.match(qualified, /treatment suitability depends on individual assessment\./);
 });
 
 test('managed-by credit is separated from contact footer lines', () => {

@@ -41,6 +41,10 @@ export function selectedGroupBrand(selection, connectedBrands = []) {
   if (selection?.type === 'platform_selection') {
     const platforms = [...new Set((selection.platforms || []).filter(Boolean))];
     if (!platforms.length) return null;
+    if (selection.brandKey) {
+      const explicit = findSelectedBrand(connectedBrands, selection.brandKey);
+      return explicit && platforms.every((platform) => explicit.map?.[platform]) ? explicit : null;
+    }
     const matches = connectedBrands.filter((brand) => platforms.every((platform) => brand.map?.[platform]));
     return matches.length === 1 ? matches[0] : null;
   }
@@ -65,6 +69,35 @@ export function selectedGroupBrand(selection, connectedBrands = []) {
   return null;
 }
 
+export function findSelectedBrand(brands, key) {
+  if (!key) return null;
+  return brands.find((brand) => brand.key === key || brand.keys?.includes(key)) || null;
+}
+
+export function platformDestinationAccounts(selection, brand, connections, platform) {
+  const scoped = selection.type === 'common_brand'
+    || selection.type === 'platform_selection' && (!!selection.brandKey || !!brand);
+  return connections.filter((account) => account.platform === platform
+    && (!scoped || account.id === brand?.map?.[platform]));
+}
+
+export function preferredDestinationAccount(accounts, override, pinned) {
+  const allowed = new Set(accounts.map((account) => account.id));
+  return [override, pinned].find((id) => id && allowed.has(id)) || accounts[0]?.id || '';
+}
+
+// Only explicit manual entry clears team state; Stage 2/3 navigation must not.
+export function enterManualWorkflow(userId) {
+  try {
+    for (const key of ['workflow', 'selection', 'warning']) {
+      localStorage.removeItem(keyFor(`driftpost-team-${key}`, userId));
+    }
+    for (const key of ['auto-publish', 'transcript']) {
+      sessionStorage.removeItem(keyFor(`driftpost-team-${key}`, userId));
+    }
+  } catch {}
+}
+
 export function captionBrandContext(selection, connectedBrand = null) {
   const teamWorkflow = Boolean(selection?.teamWorkflow);
   const groupWorkflow = ['create_groups', 'existing_groups', 'platform_selection'].includes(selection?.type);
@@ -80,12 +113,14 @@ export function captionBrandContext(selection, connectedBrand = null) {
 
 function selectionFingerprint(selection) {
   return JSON.stringify({
+    version: 2,
     type: selection.type || '',
     brandKey: selection.brandKey || '',
     teamBrandLabel: selection.teamBrandLabel || '',
     platforms: [...(selection.platforms || [])].sort(),
     groups: (selection.groups || []).map((group) => ({
       id: group.id || '',
+      name: group.name || '',
       accountIds: [...(group.accountIds || [])].sort(),
       platforms: [...(group.platforms || [])].sort(),
     })).sort((a, b) => a.id.localeCompare(b.id)),

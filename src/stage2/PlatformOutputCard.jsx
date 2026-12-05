@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import BrandIcon from '../brand.jsx';
+import { captionContextLabel } from './captionContextMetadata.js';
 
 // Per-platform editable fields.
 // Instagram has no separate hashtags field: the server keeps hashtags above
@@ -55,6 +56,7 @@ export default function PlatformOutputCard({ pid, values, onSave, regenning, reg
         <BrandIcon id={pid} size={16} />
         <b>{NAMES[pid] || pid}</b>
       </div>
+      <small className="s2-caption-context">{captionContextLabel(values)}</small>
       {fields.map((f) => (
         <div key={f.k} className="s2-field">
           {editing ? <label htmlFor={`s2-output-${pid}-${f.k}`}>{f.label}</label> : <span>{f.label}</span>}

@@ -40,6 +40,7 @@ import { eraseUserAvatars, eraseUserMedia } from './storage-cleanup.js';
 import { captionValidationMatch, enabledInstagramCollaborators, instagramCaptionRequiredError, nonEmptyCaption } from './caption-guards.js';
 import { createTemporaryMediaUrl, isOwnedMediaPath, isValidPreuploadedMedia } from './media-links.js';
 import { canUsePrivateBrandData } from './brand-access.js';
+import { resolveCaptionBrandContext } from './caption-brand-context.js';
 import { isAllowedOrigin, normalizeHttpOrigin } from './cors-policy.js';
 import { enqueueDirectUpload, getDriveReviewFile, getDriveScanError, resolveIntakePreviewTarget, startGoogleDriveIntake, streamDriveReviewFile, triggerDriveScan } from './google-drive-intake.js';
 import { authorizeMcpDevice, createMcpDeviceAuthorization, findMcpAccessToken, pollMcpDeviceAuthorization } from './mcp-auth.js';
@@ -3284,25 +3285,23 @@ app.post('/api/ai/captions', requireUser, requireCaptionAiAccess, (req, res, nex
     const submittedBrandLabel = String(req.body?.brand || '').slice(0, 160);
     // Non-team users may use a supplied brand/project name as a plain label,
     // but cannot resolve private catalogue IDs, facts, contacts or voice data.
-    const brandLabel = privateBrandAccess ? submittedBrandLabel : '';
+    let brandLabel = privateBrandAccess ? submittedBrandLabel : '';
     // Feed It records live in object storage so a fresh API instance can read
     // them. Hydrate before resolving the selected brand or assembling its RAG
     // prompt; otherwise manual captions silently fall back to generic copy.
     const fedBrandsReady = privateBrandAccess ? await hydrateFedBrandsFromCloud() : true;
-    if (!fedBrandsReady && (requestedBrandId || brandLabel.trim())) {
+    if (!fedBrandsReady) {
       return res.status(503).json({ error: 'Saved brand guidance could not be loaded. Retry caption generation so the correct brand data is applied.' });
     }
     // Resolved once and reused: the brand's confirmed contacts are the
     // allow-list that stops PII scrubbing from deleting a public business
     // phone number out of a caption footer.
-    let brandRecord = null;
-    try {
-      const mem = await import('./brand-memory/index.js');
-      if (privateBrandAccess && (requestedBrandId || brandLabel.trim())) {
-        brandRecord = (requestedBrandId ? mem.getBrandById(requestedBrandId) : null)
-          || (brandLabel.trim() ? mem.resolveBrand(brandLabel, 20)?.brand : null);
-      }
-    } catch { /* brand lookup is optional here */ }
+    const resolvedBrandContext = resolveCaptionBrandContext({
+      allowPrivateBrandData: privateBrandAccess, brandId: requestedBrandId,
+      brand: brandLabel, brief: req.body?.summary,
+    });
+    const brandRecord = resolvedBrandContext.brand;
+    if (brandRecord) brandLabel = brandRecord.name;
     if (videoFile && privateBrandAccess && (requestedBrandId || brandLabel.trim())) {
       if (!brandRecord) {
         return res.status(409).json({ error: 'Choose a valid Stage 1 brand profile before generating captions for a video.' });
@@ -3361,6 +3360,7 @@ app.post('/api/ai/captions', requireUser, requireCaptionAiAccess, (req, res, nex
     const out = await generateCaptions(req.body?.summary, {
       brand: brandLabel,
       brandId: privateBrandAccess ? (brandRecord?.id || requestedBrandId) : '',
+      brandContextSource: resolvedBrandContext.source,
       allowPrivateBrandData: privateBrandAccess,
       assetHint: req.body?.asset_description || req.body?.assetHint,
       creatorContext: privateBrandAccess ? '' : submittedBrandLabel,
@@ -3370,6 +3370,7 @@ app.post('/api/ai/captions', requireUser, requireCaptionAiAccess, (req, res, nex
       emoji: req.body?.emoji,
       length: req.body?.length,
       only: req.body?.only,
+      platforms: req.body?.platforms,
       learned,
       transcript,
       images: await Promise.all(imageFiles.map(async (file, index) => ({
@@ -3410,7 +3411,7 @@ app.post('/api/ai/captions', requireUser, requireCaptionAiAccess, (req, res, nex
     res.json({ ...out, captionMemoryStatus, transcriptLanguage, transcript, videoAnalysisWarning, videoCoverFrameIndex, videoCoverSelectionWarning });
   } catch (e) {
     const msg = String(e.message || 'AI failed');
-    const isBrandMismatch = /^This prompt names .+, but the selected account is .+\./i.test(msg);
+    const isBrandMismatch = /^This prompt names .+, but the selected account is .+\.|^This prompt names multiple saved brands\.|^The selected brand profile is no longer available\./i.test(msg);
     const isBriefValidation = /^Write a short summary first/i.test(msg);
     // Quality issues are user-fixable (rewrite the draft), so they answer 422
     // instead of a generic 500. The platform slot may name two platforms when
