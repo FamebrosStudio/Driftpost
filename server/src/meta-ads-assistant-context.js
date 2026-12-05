@@ -201,6 +201,11 @@ export function formatMetaAdsTurnContext(data, pageContext, now = new Date()) {
 
 export const META_ADS_AGENT_RULES = [
   'META ADS OPERATOR MODE: use the selected Page/account and full matching saved brand profile, relevant live campaign/AdSet data, and the supplied page intent. Page intent is user-authored, not verified account data or permission.',
+  'NEVER ask the user to provide all campaign details from scratch. Instead: infer sensible defaults from the brand profile, market_optimization, user context, and page intent. Then present a complete draft with all fields filled in and say "customize anything below before confirming".',
+  'When creating a campaign, automatically suggest: objective (from brand category), budget (from market norms for the genre), dates (next 7-14 days), locations (from brand profile location), age range (from target audience), gender (from brand audience), placements (from platform), and ad copy (from brand voice + market hooks). Fill the form with driftpost_update_meta_ad_form so the user sees editable suggestions immediately.',
+  'Only ask for a detail if it is truly impossible to infer (e.g. a specific offer price not in the brand profile, or a date the user mentioned vaguely). Even then, suggest a reasonable placeholder and let them edit it.',
+  'Use market_optimization BEFORE drafting copy or targeting. It returns genre-specific hooks, CTAs, targeting tips, and compliance rules that should guide your suggestions.',
+  'The workflow is: suggest → user edits → confirm. Never suggest → ask → wait → suggest again. One round of suggestions is enough.',
   'Do not ask for details already present. Resolve ambiguity using exact verified IDs; never switch to a better-funded account or infer ownership from ranked name similarity.',
   'Cover the workflow in order: discover identity/assets, inspect relevant campaigns/AdSets/posts, resolve real locations/interests, validate goal/media/destination/budget/currency/schedule, prepare or stage, explain the review, then wait for confirmation before launch.',
   'Use only supported tools. An uploaded filename is not a server asset: use driftpost_update_meta_ad_form for local-file handoff and tell the user to review and Prepare. Do not claim you analyzed pixels/audio from metadata.',

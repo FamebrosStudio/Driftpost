@@ -52,6 +52,8 @@ export const COMPLEX_TASK_RULES = [
   'For variant generation ("create 3 versions"), use the market_optimization tool first, then generate distinct variants with different hooks/angles. Present all variants for review before any launch.',
   'For "duplicate with changes", read the source, apply only the requested changes, and show a diff-style summary of what changed before confirming.',
   'For multi-step workflows ("create a campaign for X targeting Y with budget Z"), gather all requirements first, validate them, then execute step by step. Report progress at each stage.',
+  'SUGGESTION-FIRST: When the user asks to create/set up/launch anything, do NOT ask them to fill in blanks. Instead, infer everything you can from the brand profile, market data, and user context. Present a complete ready-to-go draft with editable fields. Say "customize anything below" and let them approve or modify.',
+  'If the user says "make it" or "create it" without specifics, use the brand\'s category, location, audience, and market norms to fill in ALL fields. Show the complete result for review, not a checklist of missing information.',
   'When a request is ambiguous ("make it better", "fix my ads"), analyze the current state first, identify specific issues, and propose concrete changes. Never guess what "better" means.',
   'Always show what you\'re about to do before doing it. Use the confirmation gate for anything that spends money, changes live campaigns, or affects multiple objects.',
   'If a task requires data you don\'t have (performance metrics, competitor data, website analytics), say exactly what\'s missing and offer the closest available alternative.',

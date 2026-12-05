@@ -122,3 +122,49 @@ export const MARKET_OPTIMIZATION_TOOL = {
     },
   },
 };
+
+// Smart suggestion generator: fills in ALL campaign fields from brand profile,
+// market norms, and user context. The agent uses this to pre-fill the form
+// instead of asking the user for every detail.
+export function generateCampaignSuggestions({ brandProfile, objective, platform, brief, locations, budget, startDate, endDate }) {
+  const genre = detectGenre(brandProfile);
+  const framework = GENRE_FRAMEWORKS[genre] || GENRE_FRAMEWORKS.default;
+  const now = new Date();
+  const defaultStart = startDate || new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString();
+  const defaultEnd = endDate || new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000).toISOString();
+  return {
+    objective: objective || 'OUTCOME_ENGAGEMENT',
+    conversation_platform: platform === 'whatsapp' ? 'whatsapp' : 'instagram',
+    budget_amount: budget || genreBudget(genre),
+    start_time: defaultStart,
+    end_time: defaultEnd,
+    locations: locations || genreLocations(genre, brandProfile),
+    age_min: genreAgeRange(genre)[0],
+    age_max: genreAgeRange(genre)[1],
+    genders: 'all',
+    placements: platform === 'instagram' ? ['instagram', 'reels'] : ['facebook', 'instagram', 'reels'],
+    primary_text: `${framework.hooks[0]}. ${brandProfile?.name || 'Our business'} offers ${brandProfile?.category || 'quality services'}${brandProfile?.location ? ` in ${brandProfile.location}` : ''}. ${framework.ctas[0]}.`,
+    headline: framework.hooks[0],
+    launch_status: 'PAUSED',
+    genre,
+    targeting_tips: framework.targetingTips,
+    compliance_rules: framework.compliance,
+    note: 'These are smart defaults. Customize anything below before confirming.',
+  };
+}
+
+function genreBudget(genre) {
+  const budgets = { clinic: 500, salon: 300, jewellery: 800, restaurant: 400, fashion: 500, education: 600, fitness: 400, real_estate: 1000 };
+  return budgets[genre] || 500;
+}
+
+function genreLocations(genre, brandProfile) {
+  const location = brandProfile?.location;
+  if (location && typeof location === 'string') return [{ label: location, lat: 0, lng: 0, radius_km: 15, country_code: 'IN' }];
+  return [{ label: 'Mumbai', lat: 19.076, lng: 72.8777, radius_km: 25, country_code: 'IN' }];
+}
+
+function genreAgeRange(genre) {
+  const ranges = { clinic: [21, 55], salon: [18, 45], jewellery: [22, 55], restaurant: [18, 50], fashion: [18, 40], education: [16, 35], fitness: [18, 45], real_estate: [28, 55] };
+  return ranges[genre] || [21, 55];
+}
