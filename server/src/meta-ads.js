@@ -205,7 +205,12 @@ export async function fetchMetaAdAssets(userToken) {
     whatsapp_number: String(page.whatsapp_number || ''),
   }));
 
-  return { adAccounts, pages, assetErrors };
+  const assetWarnings = [];
+  if (adAccountsRes.paging?.next || businessesRes.paging?.next || pagesRes.paging?.next
+    || (businessesRes.data || []).some((biz) => biz.owned_ad_accounts?.paging?.next || biz.client_ad_accounts?.paging?.next)) {
+    assetWarnings.push('Meta asset discovery is capped; additional accounts, portfolios or Pages may exist. Counts describe discovered assets, not complete Meta totals.');
+  }
+  return { adAccounts, pages, assetErrors, assetWarnings };
 }
 
 async function fetchAllMetaPages(firstUrl, label) {

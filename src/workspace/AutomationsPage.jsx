@@ -5,6 +5,7 @@ import BrandIcon from '../brand.jsx';
 import { api } from '../lib.js';
 import { WorkspaceNav } from './Workspace.jsx';
 import MetaAdsAutomationPanel from './MetaAdsAutomationPanel.jsx';
+import { automationPlatformFromSearch } from './metaAdsAssistantContext.js';
 import './workspace.css';
 
 const EMPTY = {
@@ -157,20 +158,24 @@ function ToggleSwitch({ checked, onChange, label, description }) {
   );
 }
 
-export default function AutomationsPage({ session, onNavigate, onSignOut }) {
-  const [platform, setPlatform] = useState(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('connected') === 'meta-ads' || params.has('meta_ads_error') || params.get('tab') === 'meta-ads') return 'meta-ads';
-    return params.get('connected') === 'google-business' || params.has('google_business_error')
-      ? 'google-business'
-      : 'instagram';
-  });
+export default function AutomationsPage({ session, onNavigate, onSignOut, onPlatformChange }) {
+  const [platform, setPlatform] = useState(() => automationPlatformFromSearch(window.location.search));
+  useEffect(() => { onPlatformChange?.(platform); }, [platform, onPlatformChange]);
 
   useEffect(() => {
-    const openMetaAds = () => setPlatform('meta-ads');
+    const openMetaAds = () => { setPlatform('meta-ads'); onPlatformChange?.('meta-ads'); };
+    const syncPlatform = () => {
+      const next = automationPlatformFromSearch(window.location.search);
+      setPlatform(next);
+      onPlatformChange?.(next);
+    };
     window.addEventListener('driftpost:open-meta-ads', openMetaAds);
-    return () => window.removeEventListener('driftpost:open-meta-ads', openMetaAds);
-  }, []);
+    window.addEventListener('popstate', syncPlatform);
+    return () => {
+      window.removeEventListener('driftpost:open-meta-ads', openMetaAds);
+      window.removeEventListener('popstate', syncPlatform);
+    };
+  }, [onPlatformChange]);
   const platformName =
     platform === 'facebook'
       ? 'Facebook'
@@ -222,7 +227,7 @@ export default function AutomationsPage({ session, onNavigate, onSignOut }) {
       params.has('google_business_error') ||
       params.has('meta_ads_error')
     ) {
-      window.history.replaceState({}, '', window.location.pathname);
+      window.history.replaceState({}, '', `${window.location.pathname}?tab=${encodeURIComponent(platform)}${window.location.hash}`);
     }
   }, []);
 
@@ -585,6 +590,10 @@ export default function AutomationsPage({ session, onNavigate, onSignOut }) {
                 setError('');
                 setMessage('');
                 setPlatform(p.id);
+                onPlatformChange?.(p.id);
+                const params = new URLSearchParams(window.location.search);
+                params.set('tab', p.id);
+                window.history.pushState({}, '', `${window.location.pathname}?${params}${window.location.hash}`);
               }}
             >
               <PlatformIcon icon={p.icon} />
@@ -598,7 +607,7 @@ export default function AutomationsPage({ session, onNavigate, onSignOut }) {
         {message ? <div className="auto-banner is-success">{message}</div> : null}
 
         {isMetaAds ? (
-          <MetaAdsAutomationPanel session={session} />
+          <MetaAdsAutomationPanel key={session?.user?.id || 'signed-out'} session={session} onNavigate={onNavigate} />
         ) : (
           <>
         {/* Google Business Connections Bar */}

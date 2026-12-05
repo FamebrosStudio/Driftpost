@@ -3,8 +3,18 @@ import { ArrowUp, Check, CircleAlert, ExternalLink, Globe2, LoaderCircle, Shield
 import { api, apiRequestUrl } from '../lib.js';
 import { AI_ACCESS_HEADER, readAiGrantForAccessToken } from '../ai-access.js';
 import './assistant-dock.css';
+import { metaAdsStorageKey } from './metaAdsAssistantContext.js';
 
 const TOOL_LABELS = {
+  driftpost_list_meta_campaigns: 'Loading Meta campaigns',
+  driftpost_list_meta_adsets: 'Loading Meta AdSets',
+  driftpost_search_meta_locations: 'Finding audience locations',
+  driftpost_search_meta_interests: 'Finding Meta interests',
+  driftpost_list_meta_page_posts: 'Finding Page creative',
+  driftpost_get_meta_ad_details: 'Reading ad details',
+  driftpost_update_meta_ad_draft: 'Updating the review draft',
+  driftpost_reject_meta_ad: 'Discarding the ad draft',
+  driftpost_prepare_meta_ad_in_adset: 'Preparing an ad in the selected AdSet',
   driftpost_get_workspace_brief: 'Loading workspace context',
   driftpost_list_accounts: 'Checking connected accounts',
   driftpost_search_accounts: 'Finding the requested account',
@@ -62,8 +72,17 @@ function describeConfirmedAction(response) {
   return 'The action completed.';
 }
 
-export default function AssistantDock({ session, currentView = 'workspace', onNavigate = () => {} }) {
+export default function AssistantDock({ session, currentView = 'workspace', onNavigate = () => {}, presentation = 'dock', pageContext, onMetaAdsDraft, onActionComplete, hidden = false }) {
   const token = session?.access_token || '';
+  const inline = presentation === 'inline';
+  const Panel = inline ? 'section' : 'aside';
+  const busyRef = useRef(false);
+  const requestRef = useRef(null);
+  const generationRef = useRef(0);
+  const userId = session?.user?.id || '';
+  const storageKey = inline ? metaAdsStorageKey(userId, 'prompt') : null;
+  const restoredKeyRef = useRef(null);
+  const skipSaveRef = useRef(false);
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState('');
@@ -73,13 +92,34 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
   const inputRef = useRef(null);
 
   useEffect(() => {
-    if (!open) return undefined;
+    generationRef.current += 1;
+    requestRef.current?.abort();
+    busyRef.current = false;
+    setBusy(false);
+    setMessages([]);
+    setError('');
+    let saved = '';
+    try { saved = storageKey ? JSON.parse(localStorage.getItem(storageKey) || '""') : ''; } catch {}
+    setDraft(typeof saved === 'string' ? saved : '');
+    restoredKeyRef.current = storageKey;
+    skipSaveRef.current = true;
+    return () => { generationRef.current += 1; requestRef.current?.abort(); };
+  }, [userId, storageKey]);
+
+  useEffect(() => {
+    if (!storageKey || restoredKeyRef.current !== storageKey) return;
+    if (skipSaveRef.current) { skipSaveRef.current = false; return; }
+    try { localStorage.setItem(storageKey, JSON.stringify(draft)); } catch {}
+  }, [draft, storageKey]);
+
+  useEffect(() => {
+    if (hidden || (!open && !inline)) return undefined;
     const frame = requestAnimationFrame(() => {
       listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' });
       inputRef.current?.focus();
     });
     return () => cancelAnimationFrame(frame);
-  }, [messages, open]);
+  }, [messages, open, inline, hidden]);
 
   const updateMessage = (id, updater) => {
     setMessages((current) => current.map((item) => item.id === id ? updater(item) : item));
@@ -88,7 +128,11 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
   const submit = async (event) => {
     event?.preventDefault();
     const text = draft.trim();
-    if (!text || busy || !token) return;
+    if (!text || busyRef.current || !token) return;
+    busyRef.current = true;
+    const generation = generationRef.current;
+    const controller = new AbortController();
+    requestRef.current = controller;
     const userMessage = { id: makeId(), role: 'user', content: text };
     const assistantMessage = {
       id: makeId(),
@@ -110,12 +154,13 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
       const grant = readAiGrantForAccessToken(token);
       const response = await fetch(apiRequestUrl('/api/assistant/turn', 'POST'), {
         method: 'POST',
+        signal: controller.signal,
         headers: {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
           ...(grant ? { [AI_ACCESS_HEADER]: grant } : {}),
         },
-        body: JSON.stringify({ message: text, history, current_view: currentView }),
+        body: JSON.stringify({ message: text, history, current_view: currentView, ...(pageContext ? { page_context: pageContext } : {}) }),
       });
       if (!response.ok) {
         const payload = await response.json().catch(() => ({}));
@@ -126,10 +171,16 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
       const decoder = new TextDecoder();
       let buffer = '';
       const handleLine = (line) => {
+        if (generation !== generationRef.current) return;
         if (!line.trim()) return;
         let eventData;
         try { eventData = JSON.parse(line); } catch { return; }
-        if (eventData.type === 'tool_start') {
+        if (eventData.type === 'meta_ads_form') {
+          onMetaAdsDraft?.(eventData.fields, eventData.summary);
+          updateMessage(assistantMessage.id, (item) => ({ ...item, content: eventData.summary || 'Setup updated. Review the fields before preparing your ad.' }));
+        } else if (eventData.type === 'meta_ads_result') {
+          onActionComplete?.(eventData);
+        } else if (eventData.type === 'tool_start') {
           updateMessage(assistantMessage.id, (item) => ({
             ...item,
             activities: [...item.activities, {
@@ -165,7 +216,7 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
           updateMessage(assistantMessage.id, (item) => ({
             ...item,
             content: eventData.message || '',
-            pendingAction: eventData.pending_action || null,
+            pendingAction: eventData.pending_action ? { ...eventData.pending_action, request_key: eventData.pending_action.request_key || eventData.request_key } : null,
             busy: false,
           }));
         } else if (eventData.type === 'error') {
@@ -182,6 +233,7 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
       }
       if (buffer.trim()) handleLine(buffer);
     } catch (requestError) {
+      if (generation !== generationRef.current || controller.signal.aborted) return;
       updateMessage(assistantMessage.id, (item) => ({
         ...item,
         content: requestError.message || 'The assistant could not complete this task.',
@@ -189,41 +241,74 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
         failed: true,
       }));
     } finally {
-      setBusy(false);
+      if (generation === generationRef.current) {
+        busyRef.current = false;
+        setBusy(false);
+        updateMessage(assistantMessage.id, (item) => ({ ...item, busy: false }));
+      }
     }
   };
 
   const confirmAction = async (message) => {
-    if (!message.pendingAction || busy) return;
+    if (!message.pendingAction || busyRef.current || !token) return;
+    busyRef.current = true;
+    const generation = generationRef.current;
     setBusy(true);
     setError('');
     try {
       const result = await api('/api/assistant/confirm', token, {
         method: 'POST',
-        body: { action_id: message.pendingAction.id },
+        body: { action_id: message.pendingAction.id, ...(message.pendingAction.request_key ? { request_key: message.pendingAction.request_key } : {}) },
       });
+      if (generation !== generationRef.current) return;
+      onActionComplete?.(result);
       updateMessage(message.id, (item) => ({
         ...item,
         pendingAction: null,
         content: `${item.content}\n\n${describeConfirmedAction(result)}`,
       }));
     } catch (requestError) {
-      setError(requestError.message || 'That action could not be confirmed.');
+      if (generation !== generationRef.current) return;
+      updateMessage(message.id, (item) => ({ ...item, pendingAction: null }));
+      const expired = requestError.status === 410 || /expired|not found|no longer available/i.test(requestError.message || '');
+      setError(expired
+        ? 'This confirmation is no longer available. Ask for a fresh review before approving again.'
+        : `${requestError.message || 'The action outcome could not be verified.'} This confirmation will not be retried. Check the current campaign state and request a fresh review before approving again.`);
     } finally {
-      setBusy(false);
+      if (generation === generationRef.current) { busyRef.current = false; setBusy(false); }
     }
   };
 
-  const dismissAction = (id) => updateMessage(id, (item) => ({ ...item, pendingAction: null }));
+  const dismissAction = async (message) => {
+    if (!message.pendingAction || busyRef.current || !token) return;
+    busyRef.current = true;
+    const generation = generationRef.current;
+    setBusy(true);
+    setError('');
+    try {
+      await api('/api/assistant/cancel', token, {
+        method: 'POST',
+        body: { action_id: message.pendingAction.id },
+      });
+      if (generation !== generationRef.current) return;
+      updateMessage(message.id, (item) => ({ ...item, pendingAction: null, content: `${item.content}\n\nConfirmation dismissed.` }));
+    } catch (requestError) {
+      if (generation !== generationRef.current) return;
+      setError(requestError.message || 'Could not dismiss this confirmation. It is still pending.');
+    } finally {
+      if (generation === generationRef.current) { busyRef.current = false; setBusy(false); }
+    }
+  };
 
   const quickPrompt = (text) => {
     setDraft(text);
     requestAnimationFrame(() => inputRef.current?.focus());
   };
 
+  if (hidden) return null;
   return (
     <>
-      <button
+      {!inline && <button
         type="button"
         className={`assistant-launcher${open ? ' is-open' : ''}`}
         aria-label={open ? 'Close Driftpost assistant' : 'Open Driftpost assistant'}
@@ -232,15 +317,15 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
       >
         {open ? <X size={21} /> : <Sparkles size={22} />}
         {!open && <span className="assistant-launcher-pulse" aria-hidden="true" />}
-      </button>
+      </button>}
 
-      <aside className={`assistant-panel${open ? ' is-open' : ''}`} aria-hidden={!open} aria-label="Driftpost AI assistant">
+      <Panel className={`assistant-panel${inline ? ' assistant-inline' : ''}${open || inline ? ' is-open' : ''}`} aria-hidden={!open && !inline} aria-label={inline ? 'Meta Ads assistant' : 'Driftpost AI assistant'}>
         <header className="assistant-header">
           <div className="assistant-header-brand">
             <span className="assistant-brand-icon"><Sparkles size={17} /></span>
-            <div><strong>Driftpost assistant</strong><small>Workspace operator · live tools</small></div>
+            <div><strong>{inline ? 'Build your Meta ad with a prompt' : 'Driftpost assistant'}</strong><small>{inline ? 'Research · audience · creative · review · campaign management' : 'Workspace operator · live tools'}</small></div>
           </div>
-          <button type="button" className="assistant-close" onClick={() => setOpen(false)} aria-label="Close assistant"><X size={19} /></button>
+          {!inline && <button type="button" className="assistant-close" onClick={() => setOpen(false)} aria-label="Close assistant"><X size={19} /></button>}
         </header>
 
         <div className="assistant-trust-note">
@@ -252,13 +337,19 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
           {!messages.length ? (
             <div className="assistant-welcome">
               <span className="assistant-welcome-mark"><Sparkles size={24} /></span>
-              <h2>What can I take off your plate?</h2>
-              <p>I can work with your connected accounts, brand profiles, schedule, post history, and automations. Ask for current research and I’ll browse the web too.</p>
+              <h2>{inline ? 'What should your next ad achieve?' : 'What can I take off your plate?'}</h2>
+              <p>{inline ? 'Describe your business, offer, audience, location and budget. I can research, find campaigns and AdSets, fill setup, and help manage ads. Nothing launches without your approval. Selected files stay on your device until you click Prepare review.' : 'I can work with your connected accounts, brand profiles, schedule, post history, and automations. Ask for current research and I’ll browse the web too.'}</p>
               <div className="assistant-suggestions">
+                {inline ? <>
+                  <button type="button" onClick={() => quickPrompt('Help me prepare an ad for my business. Ask me for any missing details before creating a draft.')}>Plan a new campaign <span>↗</span></button>
+                  <button type="button" onClick={() => quickPrompt('List my Meta campaigns and AdSets so I can add a new creative without changing the existing audience or budget.')}>Use an existing AdSet <span>↗</span></button>
+                  <button type="button" onClick={() => quickPrompt('Review my Meta ad drafts and live campaigns. Show details before proposing any changes.')}>Review and manage ads <span>↗</span></button>
+                </> : <>
                 <button type="button" onClick={() => quickPrompt('Write a caption for this post: ')}>Draft a caption <span>↗</span></button>
                 <button type="button" onClick={() => quickPrompt('What posts are scheduled next?')}>Check my schedule <span>↗</span></button>
                 <button type="button" onClick={() => quickPrompt('Find recent research and references for a social campaign about…')}>Research an idea <span>↗</span></button>
                 <button type="button" onClick={() => quickPrompt('Show me any failed posts and what needs attention.')}>Review failed posts <span>↗</span></button>
+                </>}
               </div>
             </div>
           ) : messages.map((message) => (
@@ -292,9 +383,12 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
                   <div className="assistant-approval-card">
                     <div><ShieldCheck size={15} /><strong>Confirmation required</strong></div>
                     <p>{message.pendingAction.summary}</p>
+                    {Array.isArray(message.pendingAction.review) && <dl className="assistant-approval-details">
+                      {message.pendingAction.review.map((detail, index) => <div key={index}><dt>{String(detail.label || '')}</dt><dd>{typeof detail.value === 'object' ? JSON.stringify(detail.value) : String(detail.value ?? '—')}</dd></div>)}
+                    </dl>}
                     <div className="assistant-approval-actions">
                       <button type="button" className="assistant-approve" disabled={busy} onClick={() => confirmAction(message)}>Confirm action</button>
-                      <button type="button" className="assistant-decline" disabled={busy} onClick={() => dismissAction(message.id)}>Not now</button>
+                      <button type="button" className="assistant-decline" disabled={busy} onClick={() => dismissAction(message)}>Not now</button>
                     </div>
                   </div>
                 )}
@@ -316,10 +410,10 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
                 submit(event);
               }
             }}
-            placeholder="Ask Driftpost to do something…"
+            placeholder={inline ? 'Describe your ad: goal, audience, locations, budget, dates and creative…' : 'Ask Driftpost to do something…'}
             aria-label="Message Driftpost assistant"
             maxLength={3000}
-            rows={2}
+            rows={inline ? 5 : 2}
             disabled={busy}
           />
           <div className="assistant-composer-foot">
@@ -329,8 +423,8 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
             </button>
           </div>
         </form>
-      </aside>
-      {open && <button className="assistant-scrim" type="button" aria-label="Close assistant panel" onClick={() => setOpen(false)} />}
+      </Panel>
+      {!inline && open && <button className="assistant-scrim" type="button" aria-label="Close assistant panel" onClick={() => setOpen(false)} />}
     </>
   );
 }

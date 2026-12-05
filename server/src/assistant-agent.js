@@ -3,6 +3,12 @@ import { buildSearchBody, resolveProvider, supportsTemperature } from './ai-prov
 import { executeMcpTool, MCP_TOOLS } from './mcp-server.js';
 import { detectWorkspaceNavigation, isNavigationOnlyRequest } from './assistant-intents.js';
 import { assistantScopeRefusal, classifyAssistantRequest } from './assistant-scope.js';
+import { validateAssistantToolArguments } from './assistant-tool-validation.js';
+import { validateMetaAdBudget } from './meta-ad-account-selection.js';
+import {
+  formatMetaAdsTurnContext, META_ADS_AGENT_RULES, META_ADS_FORM_TOOL,
+  redactAssistantSecrets, sanitizeMetaAdsFormChanges, sanitizeMetaAdsPageContext,
+} from './meta-ads-assistant-context.js';
 
 const APPROVAL_TOOLS = new Set([
   'driftpost_publish_post',
@@ -14,6 +20,7 @@ const APPROVAL_TOOLS = new Set([
   'driftpost_configure_automation',
   'driftpost_approve_meta_ad',
   'driftpost_delete_published_post',
+  'driftpost_reject_meta_ad',
 ]);
 const MAX_TOOL_STEPS = 8;
 const PENDING_TTL_MS = 10 * 60 * 1000;
@@ -36,7 +43,27 @@ const PARALLEL_SAFE_TOOLS = new Set([
   'driftpost_list_business_reviews',
   'driftpost_list_permissions',
   'driftpost_search_web',
+  'driftpost_list_meta_campaigns',
+  'driftpost_list_meta_adsets',
+  'driftpost_search_meta_locations',
+  'driftpost_search_meta_interests',
+  'driftpost_list_meta_page_posts',
+  'driftpost_get_meta_ad_details',
+  'driftpost_search_meta_ad_library',
 ]);
+const META_ONLY_TOOLS = new Set([
+  'driftpost_list_meta_campaigns', 'driftpost_list_meta_adsets', 'driftpost_search_meta_locations',
+  'driftpost_search_meta_interests', 'driftpost_list_meta_page_posts', 'driftpost_get_meta_ad_details',
+  'driftpost_search_meta_ad_library', 'driftpost_update_meta_ad_draft', 'driftpost_reject_meta_ad',
+  'driftpost_prepare_meta_ad_in_adset',
+]);
+const META_OPERATOR_TOOLS = new Set([
+  ...META_ONLY_TOOLS, 'driftpost_get_meta_ad_assets', 'driftpost_list_meta_ads',
+  'driftpost_prepare_meta_ad', 'driftpost_approve_meta_ad', 'driftpost_edit_published_ad',
+  'driftpost_list_accounts', 'driftpost_search_accounts', 'driftpost_get_brand_profile',
+  'driftpost_list_account_groups', 'driftpost_list_permissions',
+]);
+const META_APPROVAL_TOOLS = new Set(['driftpost_approve_meta_ad', 'driftpost_edit_published_ad', 'driftpost_reject_meta_ad']);
 
 const webSearchTool = {
   type: 'function',
@@ -72,6 +99,8 @@ function safeJsonObject(value) {
   return value;
 }
 
+const safeAssistantError = (error) => String(redactAssistantSecrets(String(error?.message || 'Tool failed.'))).slice(0, 500);
+
 function compactToolValue(value, { stringLimit, arrayLimit, objectLimit }, depth = 0) {
   if (typeof value === 'string') {
     return value.length > stringLimit ? `${value.slice(0, stringLimit)}…[trimmed]` : value;
@@ -88,7 +117,12 @@ function compactToolValue(value, { stringLimit, arrayLimit, objectLimit }, depth
   );
 }
 
-function serializeToolResult(result) {
+export function serializeAssistantToolResult(result, name = '') {
+  result = redactAssistantSecrets(result);
+  if (name === 'driftpost_get_brand_profile') {
+    const content = JSON.stringify(result);
+    if (content.length <= 64_000) return content;
+  }
   for (const limits of [
     { stringLimit: 1400, arrayLimit: 30, objectLimit: 30 },
     { stringLimit: 600, arrayLimit: 12, objectLimit: 18 },
@@ -157,30 +191,37 @@ export function formatWorkspaceBrief(accountResult, groupResult) {
   };
 }
 
-async function loadTurnContext({ userId, accessToken, port, message, onEvent }) {
+async function loadTurnContext({ userId, accessToken, aiGrant, port, message, metaMode, pageContext, onEvent, executeTool = executeMcpTool }) {
   onEvent({ type: 'tool_start', tool: 'driftpost_get_workspace_brief' });
-  const auth = { userId, token: accessToken };
-  const [accountResult, groupResult] = await Promise.all([
-    executeMcpTool('driftpost_list_accounts', {}, auth, port)
+  const auth = { userId, token: accessToken, aiGrant };
+  const [accountResult, groupResult, metaResult, brandResult] = await Promise.all([
+    executeTool('driftpost_list_accounts', {}, auth, port)
       .catch(() => ({ error: true, accounts: [], total: 0 })),
-    executeMcpTool('driftpost_list_account_groups', {}, auth, port)
+    executeTool('driftpost_list_account_groups', {}, auth, port)
       .catch(() => ({ error: true, groups: [] })),
+    metaMode ? executeTool('driftpost_get_meta_ad_assets', {
+      ...(pageContext?.connection_id ? { connection_id: pageContext.connection_id } : {}),
+    }, auth, port).catch((error) => ({ error: String(error.message || 'Meta assets unavailable') })) : null,
+    executeTool('driftpost_get_brand_profile', {
+      brand_name: pageContext?.brand_name || message,
+      ...(pageContext?.brand_id ? { brand_id: pageContext.brand_id } : {}),
+    }, auth, port).catch(() => ({ found: false, unavailable: true })),
   ]);
-  const context = { workspace: formatWorkspaceBrief(accountResult, groupResult) };
-  try {
-    const memory = await import('./brand-memory/index.js');
-    const match = memory.resolveBrand(message, 30);
-    if (match?.brand) {
-      context.mentioned_brand = {
-        source: 'saved brand profile',
-        name: match.brand.name,
-        match_score: match.score,
-        context: memory.brandPack(match.brand).slice(0, 3000),
-      };
+  let effectiveBrand = brandResult;
+  if (metaMode && !brandResult?.found && !brandResult?.unavailable && !brandResult?.ambiguous) {
+    const selectedPage = metaResult?.pages?.find((page) => String(page.id) === pageContext?.selected_page_id);
+    if (selectedPage?.name) {
+      effectiveBrand = await executeTool('driftpost_get_brand_profile', { brand_name: selectedPage.name }, auth, port)
+        .catch(() => ({ found: false, unavailable: true }));
     }
-  } catch {
-    // A missing optional brand-memory index should not prevent general assistant use.
   }
+  const context = { workspace: formatWorkspaceBrief(accountResult, groupResult) };
+  if (effectiveBrand?.found && effectiveBrand.brand) {
+    context.mentioned_brand = redactAssistantSecrets(effectiveBrand.brand);
+  } else {
+    context.brand_profile = { status: effectiveBrand?.unavailable ? 'unavailable' : 'not_matched', candidates: effectiveBrand?.candidates || [] };
+  }
+  if (metaMode) context.meta_ads = formatMetaAdsTurnContext(metaResult, pageContext);
   const accountCount = context.workspace.accounts.total;
   const groupCount = context.workspace.account_groups.items.length;
   onEvent({
@@ -189,6 +230,46 @@ async function loadTurnContext({ userId, accessToken, port, message, onEvent }) 
     summary: `Loaded workspace brief: ${accountResult.error ? 'accounts unavailable' : `${accountCount} connected account${accountCount === 1 ? '' : 's'}`}; ${groupResult.error ? 'groups unavailable' : `${groupCount} account groups`}${context.mentioned_brand ? `; matched saved brand ${context.mentioned_brand.name}` : ''}`,
   });
   return context;
+}
+
+export function assistantToolsForView(metaMode) {
+  return [
+    ...MCP_TOOLS.filter((tool) => metaMode ? META_OPERATOR_TOOLS.has(tool.name) : !META_ONLY_TOOLS.has(tool.name))
+      .map((tool) => ({ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.inputSchema } })),
+    webSearchTool, navigateTool, ...(metaMode ? [META_ADS_FORM_TOOL] : []),
+  ];
+}
+
+const canonicalJson = (value) => JSON.stringify(value, (_key, item) =>
+  item && typeof item === 'object' && !Array.isArray(item)
+    ? Object.fromEntries(Object.keys(item).sort().map((key) => [key, item[key]])) : item);
+
+export function metaActionFingerprint(campaign) {
+  return crypto.createHash('sha256').update(canonicalJson(redactAssistantSecrets(campaign))).digest('hex');
+}
+
+export function metaActionReview(name, args, campaign) {
+  const inherited = Boolean(campaign?.targeting?.inherited_adset || campaign?.media_analysis?.use_existing_adset || campaign?.inherited_adset);
+  const budget = args.daily_budget ?? args.budget_amount ?? campaign?.budget_amount;
+  const launch = args.launch_status || campaign?.launch_status || 'ACTIVE';
+  const review = [
+    { label: 'Action', value: name === 'driftpost_approve_meta_ad' ? `Publish with delivery ${launch}` : name === 'driftpost_reject_meta_ad' ? 'Reject this local draft' : 'Change live campaign / AdSet' },
+    { label: 'Draft', value: String(campaign?.id || args.campaign_id || '') },
+    { label: 'Ad account', value: `${campaign?.ad_account_name || ''} (${campaign?.ad_account_id || 'unknown'})` },
+    { label: 'Page', value: String(campaign?.page_name || campaign?.page_id || 'unknown') },
+    { label: 'Objective / destination', value: `${campaign?.objective || 'unknown'} / ${campaign?.conversation_platform || 'unknown'}` },
+    { label: 'Daily budget', value: inherited && name === 'driftpost_approve_meta_ad' ? 'Inherited from existing AdSet; stored draft budget may be a placeholder. No budget change.' : `${campaign?.currency || 'UNKNOWN CURRENCY'} ${budget ?? 'unknown'}` },
+    { label: 'Schedule', value: inherited && name === 'driftpost_approve_meta_ad' ? 'Inherited from existing AdSet; inspect live AdSet before confirming.' : `${campaign?.start_time || 'unknown'} → ${args.end_time || campaign?.end_time || 'unknown'}` },
+  ];
+  for (const key of ['primary_text', 'headline', 'prefilled_message', 'lead_form_question', 'age_min', 'age_max', 'genders', 'interests', 'placements', 'status', 'name']) {
+    const value = args[key] ?? campaign?.[key] ?? campaign?.targeting?.[key];
+    if (value !== undefined) review.push({ label: key.replaceAll('_', ' '), value: typeof value === 'object' ? JSON.stringify(value) : String(value) });
+  }
+  if (name === 'driftpost_edit_published_ad') {
+    review.push({ label: 'Shared-object impact', value: `Budget, schedule and targeting affect every ad in AdSet ${campaign?.meta_adset_id || '(unknown)'}. Status/name can affect campaign ${campaign?.meta_campaign_id || '(unknown)'} and sibling ads. Activation does not guarantee a paused child ad resumes.` });
+  }
+  if (name === 'driftpost_approve_meta_ad') review.push({ label: 'Spending', value: launch === 'PAUSED' ? 'Creates Meta objects paused; does not request active delivery.' : 'ACTIVE delivery may begin spending. No automatic retry after an uncertain outcome.' });
+  return redactAssistantSecrets(review);
 }
 
 function normalizeHistory(history) {
@@ -215,7 +296,7 @@ function summarizeAction(name, args) {
     return `${args.enabled ? 'Enable' : 'Update'} the ${args.platform} automation for ${String(args.target_id || 'the selected account').slice(0, 80)}${args.enabled ? '; it may reply to customers automatically' : ''}`;
   }
   if (name === 'driftpost_approve_meta_ad') {
-    return `Launch Meta ad draft ${String(args.campaign_id || '').slice(0, 80)}; this can start spending the configured daily budget`;
+    return `Publish Meta ad draft ${String(args.campaign_id || '').slice(0, 80)}${args.launch_status === 'PAUSED' ? ' in PAUSED state; no active delivery requested' : '; ACTIVE delivery can spend the reviewed daily budget'}`;
   }
   if (name === 'driftpost_delete_published_post') {
     return `Permanently delete the ${args.platform} post ${String(args.post_id || '').slice(0, 100)}`;
@@ -234,7 +315,7 @@ function summarizeAction(name, args) {
   return 'Run this Driftpost action';
 }
 
-function savePendingAction({ userId, name, args }) {
+function savePendingAction({ userId, name, args, snapshot = null }) {
   const now = Date.now();
   for (const [id, action] of pendingActions) {
     if (action.expiresAt <= now) pendingActions.delete(id);
@@ -247,7 +328,8 @@ function savePendingAction({ userId, name, args }) {
   pendingActions.set(id, {
     userId,
     name,
-    args,
+    args: JSON.parse(JSON.stringify(args)),
+    snapshot,
     expiresAt: now + PENDING_TTL_MS,
   });
   return id;
@@ -333,15 +415,23 @@ export async function runAssistantTurn({
   message,
   history = [],
   currentView = '',
+  pageContext: rawPageContext = null,
   onEvent = () => {},
+  dependencies = {},
 }) {
+  const executeTool = dependencies.executeTool || executeMcpTool;
+  const complete = dependencies.complete || requestCompletion;
+  const searchWeb = dependencies.searchWeb || runWebSearch;
   const userMessage = String(message || '').trim().slice(0, 3000);
   if (!userMessage) throw new Error('Type a request for the assistant.');
-  const scope = classifyAssistantRequest(userMessage);
+  const pageContext = sanitizeMetaAdsPageContext(rawPageContext);
+  const requestedPage = detectWorkspaceNavigation(userMessage);
+  const metaMode = (requestedPage || currentView) === 'meta-ads'
+    || /\b(?:meta|facebook|instagram)\s+ads?\b/i.test(userMessage);
+  const scope = classifyAssistantRequest(userMessage, { currentView: metaMode ? 'meta-ads' : currentView });
   if (!scope.allowed) {
     return { type: 'final', message: assistantScopeRefusal(scope.reason) };
   }
-  const requestedPage = detectWorkspaceNavigation(userMessage);
   const navigationOnly = requestedPage && isNavigationOnlyRequest(userMessage);
   if (requestedPage) {
     onEvent({ type: 'tool_start', tool: 'driftpost_open_workspace_page' });
@@ -366,14 +456,18 @@ export async function runAssistantTurn({
         : `Opened ${pageLabel}.`,
     };
   }
-  const provider = resolveProvider();
+  const provider = dependencies.provider || resolveProvider();
   if (!provider.hasKey) throw new Error(`AI is not configured yet (${provider.apiKeyEnv} missing).`);
   const turnContext = await loadTurnContext({
     userId,
     accessToken,
+    aiGrant,
     port,
     message: userMessage,
+    metaMode,
+    pageContext,
     onEvent,
+    executeTool,
   });
 
   const messages = [
@@ -411,28 +505,21 @@ export async function runAssistantTurn({
         'Use the exact account and post IDs returned by tools. If a target is ambiguous, ask a short clarification instead of guessing.',
         'Publishing, scheduling, canceling, public review replies, account disconnections, automatic customer-reply automation changes, paid campaign launches, and live ad changes must be proposed for explicit user confirmation. Never imply those actions happen before confirmation.',
         'Routine read-only tasks and reversible preparation can run directly. Be concise but useful: summarize results, include relevant account/campaign names and dates, cite research sources, and distinguish completed actions from proposed actions.',
+        ...(metaMode ? [META_ADS_AGENT_RULES] : []),
       ].join('\n'),
     },
     ...normalizeHistory(history),
     { role: 'user', content: userMessage },
   ];
-  const tools = [
-    ...MCP_TOOLS.map((tool) => ({
-      type: 'function',
-      function: {
-        name: tool.name,
-        description: tool.description,
-        parameters: tool.inputSchema,
-      },
-    })),
-    webSearchTool,
-    navigateTool,
-  ];
+  const tools = assistantToolsForView(metaMode);
+  const offeredTools = new Set(tools.map((tool) => tool.function.name));
   const auth = { userId, token: accessToken, aiGrant };
   let toolSteps = 0;
+  let modelRounds = 0;
+  const stepLimit = metaMode ? 16 : MAX_TOOL_STEPS;
 
-  while (toolSteps < MAX_TOOL_STEPS) {
-    const assistantMessage = await requestCompletion(provider, messages, tools);
+  while (toolSteps < stepLimit && modelRounds++ < stepLimit + 2) {
+    const assistantMessage = await complete(provider, messages, tools);
     const calls = Array.isArray(assistantMessage.tool_calls) ? assistantMessage.tool_calls : [];
     if (!calls.length) {
       const content = Array.isArray(assistantMessage.content)
@@ -444,14 +531,15 @@ export async function runAssistantTurn({
 
     const requestedToolNames = calls.map((call) => String(call?.function?.name || ''));
     const canParallelize = calls.length > 1
-      && toolSteps + calls.length <= MAX_TOOL_STEPS
-      && requestedToolNames.every((name) => PARALLEL_SAFE_TOOLS.has(name));
+      && toolSteps + calls.length <= stepLimit
+      && requestedToolNames.every((name) => PARALLEL_SAFE_TOOLS.has(name) && offeredTools.has(name));
     if (canParallelize) {
       const toolMessages = await Promise.all(calls.map(async (call, index) => {
         const name = requestedToolNames[index];
         let args;
         try {
           args = safeJsonObject(JSON.parse(String(call?.function?.arguments || '{}')));
+          validateAssistantToolArguments(tools.find((tool) => tool.function.name === name)?.function.parameters, args);
         } catch {
           return {
             role: 'tool',
@@ -470,8 +558,8 @@ export async function runAssistantTurn({
             result = { ok: true, opened: args.page };
           } else {
             result = name === 'driftpost_search_web'
-              ? await runWebSearch(args.query)
-              : await executeMcpTool(name, args, auth, port);
+              ? await searchWeb(args.query)
+              : await executeTool(name, args, auth, port);
           }
           onEvent({
             type: 'tool_result',
@@ -488,10 +576,10 @@ export async function runAssistantTurn({
           return {
             role: 'tool',
             tool_call_id: call.id,
-            content: serializeToolResult(result),
+            content: serializeAssistantToolResult(result, name),
           };
         } catch (error) {
-          const detail = String(error?.message || 'Tool failed.').slice(0, 500);
+          const detail = safeAssistantError(error);
           onEvent({ type: 'tool_error', tool: name, summary: detail });
           return {
             role: 'tool',
@@ -505,7 +593,7 @@ export async function runAssistantTurn({
     }
 
     for (const call of calls) {
-      if (toolSteps >= MAX_TOOL_STEPS) {
+      if (toolSteps >= stepLimit) {
         messages.push({
           role: 'tool',
           tool_call_id: call.id,
@@ -518,16 +606,19 @@ export async function runAssistantTurn({
         ? webSearchTool.function
         : name === 'driftpost_open_workspace_page'
           ? navigateTool.function
+        : name === 'driftpost_update_meta_ad_form'
+          ? META_ADS_FORM_TOOL.function
         : MCP_TOOLS.find((item) => item.name === name);
-      if (!tool) {
+      if (!tool || !offeredTools.has(name)) {
         messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify({ error: 'Unsupported tool.' }) });
         continue;
       }
       let args;
       try {
         args = safeJsonObject(JSON.parse(String(call?.function?.arguments || '{}')));
+        validateAssistantToolArguments(tool.parameters || tool.inputSchema, args);
       } catch {
-        messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify({ error: 'Tool arguments were invalid JSON.' }) });
+        messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify({ error: 'Tool arguments did not match the supported schema. Check required fields, types and options.' }) });
         continue;
       }
       toolSteps += 1;
@@ -545,8 +636,53 @@ export async function runAssistantTurn({
         continue;
       }
 
+      if (name === 'driftpost_update_meta_ad_form') {
+        try {
+          const fields = sanitizeMetaAdsFormChanges(args);
+          onEvent({ type: 'meta_ads_form', fields, summary: 'Staged for review in the form. Nothing prepared, uploaded, published or spent.' });
+          onEvent({ type: 'tool_result', tool: name, summary: 'Updated the Meta Ads form for review; not submitted' });
+          messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify({ staged: true, fields, published: false }) });
+        } catch (error) {
+          onEvent({ type: 'tool_error', tool: name, summary: error.message });
+          messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify({ error: error.message }) });
+        }
+        continue;
+      }
+
       if (APPROVAL_TOOLS.has(name)) {
-        const actionId = savePendingAction({ userId, name, args });
+        let snapshot = null;
+        let review;
+        if (META_APPROVAL_TOOLS.has(name)) {
+          try {
+            const detail = await executeTool('driftpost_get_meta_ad_details', { campaign_id: args.campaign_id }, auth, port);
+            if (!detail?.campaign?.id) throw new Error('Load a user-owned campaign draft before confirming this action.');
+            const campaign = detail.campaign;
+            if (args.ad_account_id && args.ad_account_id !== campaign.ad_account_id) {
+              throw new Error('Changing the ad account requires a fresh draft and review. The assistant cannot switch spending accounts during launch confirmation.');
+            }
+            const states = name === 'driftpost_edit_published_ad' ? ['published', 'paused'] : ['pending_approval', 'failed'];
+            if (!states.includes(campaign.status)) throw new Error('This campaign is not in a state that supports the proposed action. Refresh its details.');
+            if (typeof campaign.updated_at !== 'string' || !campaign.updated_at) throw new Error('The campaign has no review version. Reload its details before confirming.');
+            if (name === 'driftpost_approve_meta_ad') args = { ...args, launch_status: args.launch_status || campaign.launch_status || 'ACTIVE' };
+            for (const key of ['daily_budget', 'budget_amount']) {
+              if (args[key] === undefined) continue;
+              if (!campaign.currency) throw new Error('Verify the ad account currency before confirming a budget change.');
+              args = { ...args, [key]: validateMetaAdBudget(args[key], { currency: campaign.currency }) };
+            }
+            if (args.end_time) {
+              if (!/(?:Z|[+-]\d{2}:\d{2})$/i.test(args.end_time) || !Number.isFinite(Date.parse(args.end_time))) throw new Error('Confirm an explicit end time with a timezone.');
+              args = { ...args, end_time: new Date(args.end_time).toISOString() };
+            }
+            if (name !== 'driftpost_reject_meta_ad') args = { ...args, draft_version: campaign.updated_at };
+            snapshot = metaActionFingerprint(campaign);
+            review = metaActionReview(name, args, campaign);
+          } catch (error) {
+            onEvent({ type: 'tool_error', tool: name, summary: error.message });
+            messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify({ error: error.message }) });
+            continue;
+          }
+        }
+        const actionId = savePendingAction({ userId, name, args, snapshot });
         onEvent({
           type: 'tool_result',
           tool: name,
@@ -559,6 +695,7 @@ export async function runAssistantTurn({
             id: actionId,
             tool: name,
             summary: summarizeAction(name, args),
+            ...(review ? { review } : {}),
             expires_in_seconds: Math.floor(PENDING_TTL_MS / 1000),
           },
         };
@@ -566,8 +703,11 @@ export async function runAssistantTurn({
 
       try {
         const result = name === 'driftpost_search_web'
-          ? await runWebSearch(args.query)
-          : await executeMcpTool(name, args, auth, port);
+          ? await searchWeb(args.query)
+          : await executeTool(name, args, auth, port);
+        if (metaMode && result?.campaign?.id && ['driftpost_prepare_meta_ad', 'driftpost_prepare_meta_ad_in_adset', 'driftpost_update_meta_ad_draft'].includes(name)) {
+          onEvent({ type: 'meta_ads_result', campaign_id: result.campaign.id, operation: name === 'driftpost_update_meta_ad_draft' ? 'draft_updated' : 'prepared' });
+        }
         onEvent({
           type: 'tool_result',
           tool: name,
@@ -581,24 +721,24 @@ export async function runAssistantTurn({
         messages.push({
           role: 'tool',
           tool_call_id: call.id,
-          content: serializeToolResult(result),
+          content: serializeAssistantToolResult(result, name),
         });
       } catch (error) {
-        const detail = String(error?.message || 'Tool failed.').slice(0, 500);
+        const detail = safeAssistantError(error);
         onEvent({ type: 'tool_error', tool: name, summary: detail });
         messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify({ error: detail }) });
       }
     }
   }
 
-  const finalMessage = await requestCompletion(provider, messages, []);
+  const finalMessage = await complete(provider, messages, []);
   return {
     type: 'final',
     message: String(finalMessage.content || 'I reached the action limit for one turn. Tell me what to do next.').trim(),
   };
 }
 
-export async function confirmAssistantAction({ actionId, userId, accessToken, port }) {
+export async function confirmAssistantAction({ actionId, userId, accessToken, aiGrant = '', port, executeTool = executeMcpTool }) {
   const id = String(actionId || '').trim();
   const pending = pendingActions.get(id);
   if (!pending || pending.expiresAt <= Date.now()) {
@@ -607,11 +747,25 @@ export async function confirmAssistantAction({ actionId, userId, accessToken, po
   }
   if (pending.userId !== userId) throw new Error('That action belongs to a different workspace user.');
   pendingActions.delete(id);
-  const result = await executeMcpTool(
+  if (pending.snapshot) {
+    const detail = await executeTool('driftpost_get_meta_ad_details', { campaign_id: pending.args.campaign_id }, { userId, token: accessToken, aiGrant }, port);
+    if (!detail?.campaign || metaActionFingerprint(detail.campaign) !== pending.snapshot) {
+      throw new Error('The campaign changed after this review. Ask the assistant to prepare a fresh confirmation.');
+    }
+  }
+  const result = await executeTool(
     pending.name,
     pending.args,
-    { userId, token: accessToken },
+    { userId, token: accessToken, aiGrant },
     port,
   );
   return { result, tool: pending.name };
+}
+
+export function cancelAssistantAction({ actionId, userId }) {
+  const pending = pendingActions.get(String(actionId || ''));
+  if (!pending) return { canceled: true };
+  if (pending.userId !== userId) throw new Error('That action belongs to a different workspace user.');
+  pendingActions.delete(String(actionId));
+  return { canceled: true };
 }

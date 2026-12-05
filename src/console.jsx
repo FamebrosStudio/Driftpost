@@ -93,6 +93,11 @@ export default function Console({ session, onSwitchAccount, onSignOut }) {
   });
   const [createModePicker, setCreateModePicker] = useState(false);
   const [backgroundPublishNotice, setBackgroundPublishNotice] = useState(null);
+  const [automationPlatform, setAutomationPlatform] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('tab') === 'meta-ads' || params.get('connected') === 'meta-ads' || params.has('meta_ads_error') ? 'meta-ads' : 'instagram';
+  });
+  const effectiveView = view === 'automations' && automationPlatform === 'meta-ads' ? 'meta-ads' : view;
   useEffect(() => {
     installGlobalSfx();
   }, []);
@@ -150,6 +155,7 @@ export default function Console({ session, onSwitchAccount, onSignOut }) {
     withTransition(() => {
       scrollAllToTop();
       if (next === 'meta-ads') {
+        setAutomationPlatform('meta-ads');
         setCreateModePicker(false);
         setView('automations');
         try { window.history.pushState({}, '', `${routeFor('automations', stage)}?tab=meta-ads`); } catch {}
@@ -184,7 +190,7 @@ export default function Console({ session, onSwitchAccount, onSignOut }) {
     go('1');
   };
   const openHistory = () => navigate('history');
-  const withBackgroundNotice = (page) => <>{page}<BackgroundPublishNotice notice={backgroundPublishNotice} onDismiss={() => setBackgroundPublishNotice(null)} /><Suspense fallback={null}><AssistantDock session={session} currentView={view} onNavigate={navigate} /></Suspense></>;
+  const withBackgroundNotice = (page) => <>{page}<BackgroundPublishNotice notice={backgroundPublishNotice} onDismiss={() => setBackgroundPublishNotice(null)} /><Suspense fallback={null}><AssistantDock session={session} currentView={effectiveView} hidden={effectiveView === 'meta-ads'} onNavigate={navigate} /></Suspense></>;
   if (view === 'team-video' && isAiAccount(session.user?.email)) return withBackgroundNotice(loadPage(<TeamVideoPage session={session} onNavigate={navigate} onSignOut={onSignOut} onOpenReview={() => { setView('create'); go('3'); }} />));
   if (view === 'team-video-review' && isAiAccount(session.user?.email)) return withBackgroundNotice(loadPage(<TeamVideoReviewPage session={session} onNavigate={navigate} onSignOut={onSignOut} onOpenStageThree={() => { setView('create'); go('3'); }} />));
   if (view === 'feed-it' && isAiAccount(session.user?.email)) return withBackgroundNotice(loadPage(<FeedItPage session={session} onNavigate={navigate} onSignOut={onSignOut} />));
@@ -196,7 +202,7 @@ export default function Console({ session, onSwitchAccount, onSignOut }) {
   }} onSignOut={onSignOut} />));
   if (view === 'analytics') return withBackgroundNotice(loadPage(<AnalyticsPage session={session} onNavigate={navigate} onSignOut={onSignOut} />));
   if (view === 'settings') return withBackgroundNotice(loadPage(<SettingsPage session={session} onNavigate={navigate} onSignOut={onSignOut} />));
-  if (view === 'automations') return withBackgroundNotice(loadPage(<AutomationsPage session={session} onNavigate={navigate} onSignOut={onSignOut} />));
+  if (view === 'automations') return withBackgroundNotice(loadPage(<AutomationsPage session={session} onNavigate={navigate} onSignOut={onSignOut} onPlatformChange={setAutomationPlatform} />));
   if (view === 'history') return withBackgroundNotice(
     <Suspense fallback={<PageLoading label="Loading History…" />}>
       <HistoryPage session={session} onNavigate={navigate} onSignOut={onSignOut} />

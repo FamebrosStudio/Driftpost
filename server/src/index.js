@@ -25,6 +25,7 @@ import { consentState, forgetUser, hasPersonalisationConsent, recordConsent, POL
 import { setVideoThumbnail, uploadVideoResumable, validAccessToken } from './youtube-upload.js';
 import { deleteFacebookPost, discoverInstagramAccount, exchangeMetaCode, facebookAuthorizationUrl, getMetaPages, longLivedToken, metaAuthorizationUrl, metaBusinessLoginUrl, metaConnectionErrorMessage, publishFacebook, publishInstagram, subscribeInstagramWebhooks, sendInstagramPrivateReply, subscribeFacebookWebhooks } from './meta.js';
 import { ALLOWED_OBJECTIVES, analyzeAdMedia, analyzeExistingMetaPost, CONVERSATION_PLATFORMS, DEFAULT_PLACEMENTS, extractVideoThumbnailBuffer, fetchMetaAdAssets, fetchMetaAdsets, fetchMetaCampaigns, fetchMetaMe, generateEngagementAdCopy, listPageRecentMedia, metaAdsAuthorizationUrl, pauseMetaAdCampaign, publishWithFundingCascade, resolveExistingMetaVideoLink, resolveMetaGeoLocation, resolveMetaInterests, searchMetaAdLibrary, updatePublishedMetaAd } from './meta-ads.js';
+import { assertMetaAdDraftVersion, buildMetaAdDraftUpdate, normalizeMetaAdDraftChanges, normalizeMetaAdReviewChanges, safeMetaAdDetail } from './meta-ads-agent-validation.js';
 import { normalizeMetaAdLocations, toMetaCustomGeoLocations } from './meta-ad-locations.js';
 import { requireSelectedMetaAdAccount, requireSelectedMetaAdset, validateMetaAdBudget } from './meta-ad-account-selection.js';
 import { createPkcePair, exchangeXCode, getXUser, xAuthorizationUrl } from './x.js';
@@ -45,7 +46,7 @@ import { isAllowedOrigin, normalizeHttpOrigin } from './cors-policy.js';
 import { enqueueDirectUpload, getDriveReviewFile, getDriveScanError, resolveIntakePreviewTarget, startGoogleDriveIntake, streamDriveReviewFile, triggerDriveScan } from './google-drive-intake.js';
 import { authorizeMcpDevice, createMcpDeviceAuthorization, findMcpAccessToken, pollMcpDeviceAuthorization } from './mcp-auth.js';
 import { registerMcpRoutes } from './mcp-server.js';
-import { confirmAssistantAction, runAssistantTurn } from './assistant-agent.js';
+import { cancelAssistantAction, confirmAssistantAction, runAssistantTurn } from './assistant-agent.js';
 
 const required = ['FRONTEND_URL', 'SUPABASE_URL', 'SUPABASE_SECRET_KEY', 'TOKEN_ENCRYPTION_KEY', 'STATE_SIGNING_SECRET'];
 const missing = required.filter((n) => !process.env[n]);
@@ -1787,6 +1788,68 @@ async function getLatestMetaAdConnection(userId, connectionId = null) {
   return (data || [])[0] || null;
 }
 
+async function getMetaAdReadContext(req, { accountId = '', pageId = '' } = {}) {
+  const connectionId = String(req.query?.connection_id || '').trim();
+  const conn = await getLatestMetaAdConnection(req.user.id, connectionId || null);
+  if (!conn) throw Object.assign(new Error(connectionId ? 'Selected Meta Ads connection not found.' : 'Connect Meta Ads first.'), { status: connectionId ? 404 : 400 });
+  const userToken = conn.encrypted_tokens ? String(decryptJson(conn.encrypted_tokens)?.access_token || '').trim() : '';
+  if (!userToken) throw Object.assign(new Error('Reconnect the selected Meta Ads connection.'), { status: 400 });
+  let assets = null;
+  if (accountId || pageId) {
+    assets = await fetchMetaAdAssets(userToken);
+    if (accountId && !assets.adAccounts.some((account) => account.id === accountId)) throw Object.assign(new Error('Ad Account is not available to the selected Meta connection.'), { status: 403 });
+    if (pageId && !assets.pages.some((page) => page.id === pageId)) throw Object.assign(new Error('Page is not available to the selected Meta connection.'), { status: 403 });
+  }
+  return { conn, userToken, assets };
+}
+
+app.get('/api/automations/meta-ads/drafts/:id', requireUser, burstLimit, async (req, res) => {
+  try {
+    const { data: row, error } = await supabase.from('meta_ad_campaigns')
+      .select('*').eq('id', req.params.id).eq('user_id', req.user.id).maybeSingle();
+    if (error) return res.status(500).json({ error: 'Could not load ad details.' });
+    if (!row) return res.status(404).json({ error: 'Ad draft not found.' });
+    return res.json({ campaign: safeMetaAdDetail(row) });
+  } catch {
+    return res.status(500).json({ error: 'Could not load ad details.' });
+  }
+});
+
+app.patch('/api/automations/meta-ads/drafts/:id', requireUser, strictBurstLimit, async (req, res) => {
+  try {
+    const { data: row, error } = await supabase.from('meta_ad_campaigns')
+      .select('*').eq('id', req.params.id).eq('user_id', req.user.id).maybeSingle();
+    if (error) return res.status(500).json({ error: 'Could not load ad draft.' });
+    if (!row) return res.status(404).json({ error: 'Ad draft not found.' });
+    if (!['pending_approval', 'failed'].includes(row.status)) return res.status(409).json({ error: 'Only pending or failed drafts can be edited locally.' });
+    const { draft_version, ...input } = req.body || {};
+    if (draft_version !== undefined && (typeof draft_version !== 'string' || draft_version !== row.updated_at)) {
+      return res.status(409).json({ error: 'Draft changed since review. Reload its details.' });
+    }
+    const changes = normalizeMetaAdDraftChanges(input, row);
+    let account;
+    if (changes.budget_amount !== undefined) {
+      // Never substitute the latest connection when the draft's original connection is gone.
+      if (!row.connection_id) return res.status(400).json({ error: 'The draft’s original Meta connection is missing. Reconnect and prepare a new draft.' });
+      const conn = await getLatestMetaAdConnection(req.user.id, row.connection_id);
+      const userToken = conn?.encrypted_tokens ? String(decryptJson(conn.encrypted_tokens)?.access_token || '').trim() : '';
+      if (!userToken) return res.status(400).json({ error: 'Reconnect the draft’s original Meta connection before changing budget.' });
+      const assets = await fetchMetaAdAssets(userToken);
+      account = requireSelectedMetaAdAccount(assets.adAccounts, row.ad_account_id);
+    }
+    const update = buildMetaAdDraftUpdate(changes, row, { account });
+    const { data: updated, error: updateError } = await supabase.from('meta_ad_campaigns')
+      .update(update).eq('id', row.id).eq('user_id', req.user.id)
+      .eq('status', row.status).eq('updated_at', row.updated_at)
+      .select('*').maybeSingle();
+    if (updateError) return res.status(500).json({ error: 'Could not update ad draft.' });
+    if (!updated) return res.status(409).json({ error: 'Draft changed state or version. Reload its details.' });
+    return res.json({ campaign: safeMetaAdDetail(updated) });
+  } catch (error) {
+    return res.status(400).json({ error: error.message || 'Invalid draft review changes.' });
+  }
+});
+
 app.get('/api/automations/meta-ads', requireUser, connectionsLimit, burstLimit, async (req, res) => {
   try {
     const { data: conns, error: connErr } = await supabase
@@ -1798,12 +1861,24 @@ app.get('/api/automations/meta-ads', requireUser, connectionsLimit, burstLimit, 
       return res.status(500).json({ error: 'Meta Ads tables are not ready yet. Apply Supabase migration 019_meta_ads_automation.sql.' });
     }
 
-    const { data: campaigns, error: campErr } = await supabase
+    const selectedConnectionId = String(req.query?.connection_id || '').trim();
+    const activeConn = selectedConnectionId ? (conns || []).find((conn) => conn.id === selectedConnectionId) : (conns || [])[0] || null;
+    if (selectedConnectionId && !activeConn) return res.status(404).json({ error: 'Selected Meta Ads connection not found.' });
+    const requestedStatus = String(req.query?.status || 'all');
+    if (!['all', 'published', 'paused', 'pending_approval', 'failed', 'publishing', 'rejected'].includes(requestedStatus)) return res.status(400).json({ error: 'Invalid ad status filter.' });
+    const campaignLimit = Math.max(1, Math.min(30, Number(req.query?.limit) || 30));
+    let campaignQuery = supabase
       .from('meta_ad_campaigns')
-      .select('*')
-      .eq('user_id', req.user.id)
-      .order('created_at', { ascending: false })
-      .limit(30);
+      .select('*', { count: 'exact' })
+      .eq('user_id', req.user.id);
+    if (selectedConnectionId) campaignQuery = campaignQuery.eq('connection_id', selectedConnectionId);
+    if (req.query?.ad_account_id) campaignQuery = campaignQuery.eq('ad_account_id', String(req.query.ad_account_id));
+    if (req.query?.page_id) campaignQuery = campaignQuery.eq('page_id', String(req.query.page_id));
+    if (requestedStatus !== 'all') campaignQuery = campaignQuery.eq('status', requestedStatus);
+    // Text filtering is deliberately literal and local; fetch a counted bounded source first.
+    const search = String(req.query?.query || '').trim().toLowerCase();
+    const { data: campaigns, count: campaignCount, error: campErr } = await campaignQuery
+      .order('created_at', { ascending: false }).limit(search ? 1000 : campaignLimit);
     if (campErr) {
       return res.status(500).json({ error: 'Could not load Meta Ad campaigns.' });
     }
@@ -1811,7 +1886,8 @@ app.get('/api/automations/meta-ads', requireUser, connectionsLimit, burstLimit, 
     let adAccounts = [];
     let pages = [];
     let assetError = '';
-    const activeConn = (conns || [])[0] || null;
+    let assetWarnings = [];
+    if (activeConn && !activeConn.encrypted_tokens) assetError = 'Meta Ads token is missing. Reconnect the selected connection.';
     if (activeConn?.encrypted_tokens) {
       try {
         const tokens = decryptJson(activeConn.encrypted_tokens);
@@ -1820,14 +1896,20 @@ app.get('/api/automations/meta-ads', requireUser, connectionsLimit, burstLimit, 
           adAccounts = assets.adAccounts;
           pages = assets.pages;
           if (assets.assetErrors?.length) assetError = assets.assetErrors.join('; ');
-        }
+          assetWarnings = assets.assetWarnings || [];
+        } else assetError = 'Meta Ads token is missing. Reconnect the selected connection.';
       } catch (e) {
         assetError = e?.message || 'Could not load Meta Ad Accounts. Reconnect Meta Ads.';
       }
     }
 
+    const filteredCampaigns = (campaigns || []).filter((row) => !search || [row.primary_text, row.headline, row.ad_account_name, row.page_name, row.id, row.meta_campaign_id].some((value) => String(value || '').toLowerCase().includes(search)));
+    if (req.query?.ad_account_id && !adAccounts.some((account) => account.id === req.query.ad_account_id)) return res.status(403).json({ error: 'Ad Account is not available to the selected Meta connection.' });
+    if (req.query?.page_id && !pages.some((page) => page.id === req.query.page_id)) return res.status(403).json({ error: 'Page is not available to the selected Meta connection.' });
+    const searchComplete = !search || (campaignCount !== null && campaignCount <= (campaigns || []).length);
     res.json({
       connected: Boolean(activeConn),
+      selected_connection_id: activeConn?.id || null,
       connections: (conns || []).map((c) => ({
         id: c.id,
         meta_user_id: c.meta_user_id,
@@ -1836,7 +1918,12 @@ app.get('/api/automations/meta-ads', requireUser, connectionsLimit, burstLimit, 
       })),
       ad_accounts: adAccounts,
       pages,
-      campaigns: campaigns || [],
+      campaigns: filteredCampaigns.slice(0, campaignLimit).map(safeMetaAdDetail),
+      campaigns_total: search ? (searchComplete ? filteredCampaigns.length : null) : campaignCount,
+      campaigns_returned: Math.min(filteredCampaigns.length, campaignLimit),
+      campaigns_truncated: !searchComplete || (search ? filteredCampaigns.length : campaignCount) > campaignLimit,
+      assets_incomplete: Boolean(assetError || assetWarnings.length),
+      asset_warnings: [...assetWarnings, ...(assetError ? [assetError] : [])],
       asset_error: assetError || null,
       meta_ads_ready: Boolean(process.env.META_APP_ID && process.env.META_APP_SECRET && process.env.META_REDIRECT_URI),
     });
@@ -2137,6 +2224,11 @@ app.post('/api/automations/meta-ads/:id/approve', requireUser, strictBurstLimit,
       .eq('user_id', req.user.id)
       .single();
     if (fetchErr || !existing) return res.status(404).json({ error: 'Ad draft not found.' });
+    try {
+      assertMetaAdDraftVersion(req.body?.draft_version, existing);
+    } catch (error) {
+      return res.status(409).json({ error: error.message });
+    }
     if (existing.status === 'publishing') {
       return res.status(409).json({ error: 'This ad is already being published to Meta.' });
     }
@@ -2145,6 +2237,16 @@ app.post('/api/automations/meta-ads/:id/approve', requireUser, strictBurstLimit,
     }
     if (!['pending_approval', 'failed'].includes(existing.status)) {
       return res.status(400).json({ error: `Cannot approve an ad with status "${existing.status}".` });
+    }
+    const requestedReview = {};
+    for (const key of ['primary_text', 'headline', 'prefilled_message', 'age_min', 'age_max', 'genders', 'interests', 'placements', 'lead_form_question', 'launch_status']) {
+      if (req.body?.[key] !== undefined) requestedReview[key] = req.body[key];
+    }
+    try {
+      req.body ||= {};
+      Object.assign(req.body, normalizeMetaAdReviewChanges(requestedReview, existing));
+    } catch (error) {
+      return res.status(400).json({ error: error.message });
     }
 
     const conn = await getLatestMetaAdConnection(req.user.id, existing.connection_id || null);
@@ -2197,7 +2299,7 @@ app.post('/api/automations/meta-ads/:id/approve', requireUser, strictBurstLimit,
     const nextPrimaryText = String(req.body?.primary_text ?? existing.primary_text ?? '').trim().slice(0, 600);
     const nextHeadline = String(req.body?.headline ?? existing.headline ?? '').trim().slice(0, 80);
     const nextPrefilled = String(req.body?.prefilled_message ?? existing.prefilled_message ?? '').trim().slice(0, 300);
-    const nextLaunchStatus = req.body?.launch_status === 'PAUSED' ? 'PAUSED' : 'ACTIVE';
+    const nextLaunchStatus = (req.body?.launch_status ?? existing.launch_status) === 'PAUSED' ? 'PAUSED' : 'ACTIVE';
     let nextBudget = Number(existing.budget_amount);
     if (!nextPrimaryText) return res.status(400).json({ error: 'Primary text cannot be empty.' });
     if (!nextHeadline) return res.status(400).json({ error: 'Headline cannot be empty.' });
@@ -2259,6 +2361,7 @@ app.post('/api/automations/meta-ads/:id/approve', requireUser, strictBurstLimit,
       .eq('id', campaignRowId)
       .eq('user_id', req.user.id)
       .in('status', ['pending_approval', 'failed'])
+      .eq('updated_at', existing.updated_at)
       .select('*')
       .single();
 
@@ -2360,7 +2463,7 @@ app.post('/api/automations/meta-ads/:id/reject', requireUser, strictBurstLimit, 
   if (row.media_storage_path && !String(row.media_storage_path).startsWith('external:')) {
     await supabase.storage.from(BUCKET).remove([row.media_storage_path]).catch(() => {});
   }
-  res.json({ ok: true, id, status: 'rejected' });
+  res.json({ ok: true, id, campaign_id: id, status: 'rejected' });
 });
 
 app.post('/api/automations/meta-ads/:id/pause', requireUser, strictBurstLimit, async (req, res) => {
@@ -2404,6 +2507,11 @@ app.patch('/api/automations/meta-ads/:id', requireUser, strictBurstLimit, async 
     if (rowError) throw rowError;
     if (!row || !['published', 'paused'].includes(row.status)) {
       return res.status(404).json({ error: 'Published Meta ad not found.' });
+    }
+    try {
+      assertMetaAdDraftVersion(req.body?.draft_version, row);
+    } catch (error) {
+      return res.status(409).json({ error: error.message });
     }
     const requested = req.body && typeof req.body === 'object' ? req.body : {};
     const updates = {};
@@ -2490,27 +2598,25 @@ app.get('/api/automations/meta-ads/campaigns', requireUser, burstLimit, async (r
   try {
     const adAccountId = String(req.query?.ad_account_id || '').trim();
     if (!adAccountId) return res.status(400).json({ error: 'Select an ad account first.' });
-    const conn = await getLatestMetaAdConnection(req.user.id);
-    const userToken = conn?.encrypted_tokens ? String(decryptJson(conn.encrypted_tokens)?.access_token || '').trim() : '';
-    if (!userToken) return res.status(400).json({ error: 'Connect Meta Ads first.' });
+    const { userToken, conn } = await getMetaAdReadContext(req, { accountId: adAccountId });
     const campaigns = await fetchMetaCampaigns({ adAccountId, userToken });
-    res.json({ campaigns, total: campaigns.length });
+    res.json({ campaigns, total: campaigns.length, connection_id: conn.id, truncated: false });
   } catch (e) {
-    res.status(502).json({ error: e?.message || 'Could not load existing Meta campaigns.' });
+    res.status(e.status || 502).json({ error: e?.message || 'Could not load existing Meta campaigns.' });
   }
 });
 
 app.get('/api/automations/meta-ads/adsets', requireUser, burstLimit, async (req, res) => {
   try {
     const adAccountId = String(req.query?.ad_account_id || '').trim();
-    if (!adAccountId) return res.json({ adsets: [] });
-    const conn = await getLatestMetaAdConnection(req.user.id);
-    const userToken = conn?.encrypted_tokens ? String(decryptJson(conn.encrypted_tokens)?.access_token || '').trim() : '';
-    if (!userToken) return res.status(400).json({ error: 'Connect Meta Ads first.' });
-    const adsets = await fetchMetaAdsets({ adAccountId, userToken });
-    res.json({ adsets });
+    if (!adAccountId) return res.status(400).json({ error: 'Select an ad account first.' });
+    const { userToken, conn } = await getMetaAdReadContext(req, { accountId: adAccountId });
+    const allAdsets = await fetchMetaAdsets({ adAccountId, userToken });
+    const campaignId = String(req.query?.campaign_id || '').trim();
+    const adsets = allAdsets.filter((adset) => !campaignId || adset.campaign_id === campaignId);
+    res.json({ adsets, total: adsets.length, connection_id: conn.id, truncated: false });
   } catch (e) {
-    res.status(502).json({ error: e?.message || 'Could not load existing Meta AdSets.' });
+    res.status(e.status || 502).json({ error: e?.message || 'Could not load existing Meta AdSets.' });
   }
 });
 
@@ -2519,7 +2625,7 @@ app.post('/api/automations/meta-ads/prepare-in-adset', requireUser, strictBurstL
   let uploadedStoragePath = null;
   let savedRow = false;
   try {
-    const conn = await getLatestMetaAdConnection(req.user.id);
+    const conn = await getLatestMetaAdConnection(req.user.id, req.body?.connection_id || null);
     const userToken = conn?.encrypted_tokens ? String(decryptJson(conn.encrypted_tokens)?.access_token || '').trim() : '';
     if (!userToken) return res.status(400).json({ error: 'Reconnect Meta Ads first.' });
 
@@ -2872,29 +2978,51 @@ app.post('/api/automations/meta-ads/:id/add-ad', requireUser, strictBurstLimit, 
 app.get('/api/automations/meta-ads/interests', requireUser, burstLimit, async (req, res) => {
   try {
     const q = String(req.query?.q || '').trim().slice(0, 80);
-    if (q.length < 2) return res.json({ interests: [] });
-    const conn = await getLatestMetaAdConnection(req.user.id);
-    const userToken = conn?.encrypted_tokens ? String(decryptJson(conn.encrypted_tokens)?.access_token || '') : '';
-    if (!userToken) return res.status(400).json({ error: 'Connect Meta Ads first.' });
+    const { userToken, conn } = await getMetaAdReadContext(req);
+    if (q.length < 2) return res.json({ interests: [], total: 0, connection_id: conn.id });
     const interests = await resolveMetaInterests([q], userToken);
-    res.json({ interests });
+    res.json({ interests, total: interests.length, connection_id: conn.id, incomplete: true, warnings: ['Existing helper returns only best matches and may suppress individual lookup errors.'] });
   } catch (e) {
-    res.status(500).json({ error: e?.message || 'Could not search Meta interests.' });
+    res.status(e.status || 500).json({ error: e?.message || 'Could not search Meta interests.' });
   }
 });
 
 app.get('/api/automations/meta-ads/posts', requireUser, burstLimit, async (req, res) => {
   try {
     const pageId = String(req.query?.page_id || '').trim();
-    const instagramActorId = String(req.query?.instagram_actor_id || '').trim();
-    if (!pageId && !instagramActorId) return res.json({ posts: [] });
-    const conn = await getLatestMetaAdConnection(req.user.id);
-    const userToken = conn?.encrypted_tokens ? String(decryptJson(conn.encrypted_tokens)?.access_token || '') : '';
-    if (!userToken) return res.status(400).json({ error: 'Connect Meta Ads first.' });
+    if (!pageId) return res.status(400).json({ error: 'Select a Facebook Page first.' });
+    const { userToken, conn, assets } = await getMetaAdReadContext(req, { pageId });
+    const instagramActorId = assets.pages.find((page) => page.id === pageId)?.instagram_actor_id || '';
+    if (req.query?.instagram_actor_id && req.query.instagram_actor_id !== instagramActorId) return res.status(403).json({ error: 'Instagram identity does not match the verified Page.' });
     const posts = await listPageRecentMedia({ pageId, instagramActorId, userToken });
-    res.json({ posts });
+    res.json({ posts, returned: posts.length, total: null, connection_id: conn.id, incomplete: true, warnings: ['Recent media is capped at 30; individual Page or Instagram lookup errors may be suppressed.'] });
   } catch (e) {
-    res.status(500).json({ error: e?.message || 'Could not load recent Reels/Videos.' });
+    res.status(e.status || 500).json({ error: e?.message || 'Could not load recent Reels/Videos.' });
+  }
+});
+
+app.get('/api/automations/meta-ads/locations', requireUser, burstLimit, async (req, res) => {
+  try {
+    const q = String(req.query?.q || '').trim();
+    if (!q || q.length > 180) return res.status(400).json({ error: 'Provide a location query of 1–180 characters.' });
+    const { userToken, conn } = await getMetaAdReadContext(req);
+    const location = await resolveMetaGeoLocation(q, userToken);
+    res.json({ location, connection_id: conn.id, warnings: location.matched ? [] : ['Unverified fallback country, not a confirmed location match.'] });
+  } catch (error) {
+    res.status(error.status || 502).json({ error: error.message || 'Could not resolve Meta location.' });
+  }
+});
+
+app.get('/api/automations/meta-ads/ad-library', requireUser, burstLimit, async (req, res) => {
+  try {
+    const q = String(req.query?.q || '').trim();
+    const countryCode = String(req.query?.country_code || '').trim().toUpperCase();
+    if (!q || q.length > 180 || !/^[A-Z]{2}$/.test(countryCode)) return res.status(400).json({ error: 'Provide a query (1–180 characters) and two-letter country_code.' });
+    const { userToken, conn } = await getMetaAdReadContext(req);
+    const result = await searchMetaAdLibrary({ searchTerms: [q], countryCode, userToken });
+    res.json({ ...result, connection_id: conn.id, incomplete: true, warnings: ['Creative examples only; no performance or winning-ad insights. Results are capped and depend on permissions.'] });
+  } catch (error) {
+    res.status(error.status || 502).json({ error: error.message || 'Could not search Meta Ad Library.' });
   }
 });
 
@@ -3226,6 +3354,7 @@ app.post('/api/assistant/turn', requireUser, requireCaptionAiAccess, async (req,
       message: req.body?.message,
       history: req.body?.history,
       currentView: req.body?.current_view,
+      pageContext: req.body?.page_context,
       onEvent: send,
     });
     send(result);
@@ -3233,6 +3362,14 @@ app.post('/api/assistant/turn', requireUser, requireCaptionAiAccess, async (req,
     send({ type: 'error', message: String(error?.message || 'Assistant could not complete that request.').slice(0, 400) });
   } finally {
     res.end();
+  }
+});
+
+app.post('/api/assistant/cancel', requireUser, requireCaptionAiAccess, (req, res) => {
+  try {
+    res.json(cancelAssistantAction({ actionId: req.body?.action_id, userId: req.user.id }));
+  } catch (error) {
+    res.status(403).json({ error: String(error?.message || 'Could not cancel that confirmation.').slice(0, 200) });
   }
 });
 
@@ -3244,6 +3381,7 @@ app.post('/api/assistant/confirm', requireUser, requireCaptionAiAccess, async (r
       actionId: req.body?.action_id,
       userId: req.user.id,
       accessToken,
+      aiGrant: String(req.get('X-Driftpost-AI-Grant') || ''),
       port,
     });
     res.json({ ok: true, ...result });
@@ -3574,6 +3712,21 @@ app.post('/api/ai/feedback', requireUser, requireAiAccess, burstLimit, async (re
 });
 
 // Brand memory — all local, zero LLM tokens.
+app.get('/api/ai/brand-context', requireUser, burstLimit, async (req, res) => {
+  if (!canUsePrivateBrandData(req.user)) {
+    return res.status(403).json({ error: 'Saved brand profiles are unavailable for this account.' });
+  }
+  try {
+    if (!await hydrateFedBrandsFromCloud()) {
+      return res.status(503).json({ error: 'Saved brand guidance could not be loaded. Please retry.' });
+    }
+    const { assistantBrandProfile } = await import('./assistant-brand-profile.js');
+    res.json(assistantBrandProfile({ query: req.query?.q, brandId: req.query?.brand_id }));
+  } catch {
+    res.status(500).json({ error: 'Saved brand context could not be loaded.' });
+  }
+});
+
 app.get('/api/ai/brands', requireUser, burstLimit, async (req, res) => {
   if (!canUsePrivateBrandData(req.user)) {
     return res.status(403).json({ error: 'Saved brand profiles are unavailable for this account.' });

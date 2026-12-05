@@ -17,6 +17,12 @@ export function normalizeMetaAdLocations(input) {
   }
 
   return value.map((item) => {
+    if (['lat', 'lng'].some((key) => item?.[key] == null || typeof item[key] === 'boolean' || String(item[key]).trim() === '')) {
+      throw new Error('A map pin has invalid coordinates. Move the pin and try again.');
+    }
+    if (item?.radius_km == null || typeof item.radius_km === 'boolean' || String(item.radius_km).trim() === '') {
+      throw new Error(`Each location radius must be between ${MIN_RADIUS_KM} and ${MAX_RADIUS_KM} km.`);
+    }
     const lat = Number(item?.lat);
     const lng = Number(item?.lng);
     const radius = Number(item?.radius_km);

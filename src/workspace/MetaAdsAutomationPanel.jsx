@@ -24,6 +24,8 @@ import {
 } from 'lucide-react';
 import { api, apiRequestUrl } from '../lib.js';
 import MetaAdsLocationMap from './MetaAdsLocationMap.jsx';
+import AssistantDock from './AssistantDock.jsx';
+import { buildMetaAdsPageContext, campaignReview, localTime, metaAdsStorageKey, preserveReviewEdits, sanitizeMetaAdsDraft } from './metaAdsAssistantContext.js';
 import './meta-ads.css';
 
 function toLocalDateTimeInput(date) {
@@ -65,13 +67,18 @@ function destLabel(dest, obj) {
   return 'WhatsApp';
 }
 
-export default function MetaAdsAutomationPanel({ session }) {
+export default function MetaAdsAutomationPanel({ session, onNavigate }) {
   const token = session?.access_token || '';
   const accountSelectionKey = `driftpost-meta-ads-account:${session?.user?.id || 'default'}`;
   const fileInputRef = useRef(null);
   const accountSelectionTouchedRef = useRef(false);
   const preparingRef = useRef(false);
   const publishingRef = useRef(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [reselectUpload, setReselectUpload] = useState('');
+  const setupKey = metaAdsStorageKey(session?.user?.id);
+  const restoredSetupRef = useRef(false);
+  const requestedParentRef = useRef(null);
 
   const [loading, setLoading] = useState(true);
   const [connected, setConnected] = useState(false);
@@ -242,8 +249,6 @@ export default function MetaAdsAutomationPanel({ session }) {
     setLoadingAdsets(true);
     setExistingCampaigns([]);
     setExistingAdsets([]);
-    setSelectedCampaignId('');
-    setSelectedAdsetId('');
     const accountQuery = `ad_account_id=${encodeURIComponent(adAccountId)}`;
     Promise.all([
       api(`/api/automations/meta-ads/campaigns?${accountQuery}`, token),
@@ -255,10 +260,13 @@ export default function MetaAdsAutomationPanel({ session }) {
         const adsets = adsetData.adsets || [];
         setExistingCampaigns(campaigns);
         setExistingAdsets(adsets);
-        const campaignId = campaigns.find((campaign) => adsets.some((adset) => adset.campaign_id === campaign.id))?.id
+        const requested = requestedParentRef.current;
+        requestedParentRef.current = null;
+        const campaignId = (campaigns.some((item) => item.id === requested?.existing_campaign_id) ? requested.existing_campaign_id : '')
+          || campaigns.find((campaign) => adsets.some((adset) => adset.campaign_id === campaign.id))?.id
           || campaigns[0]?.id
           || '';
-        const firstAdset = adsets.find((adset) => adset.campaign_id === campaignId);
+        const firstAdset = adsets.find((adset) => adset.id === requested?.existing_adset_id) || adsets.find((adset) => adset.campaign_id === campaignId);
         setSelectedCampaignId(campaignId);
         setSelectedAdsetId(firstAdset?.id || '');
         setPageId(firstAdset?.page_id || '');
@@ -650,7 +658,103 @@ export default function MetaAdsAutomationPanel({ session }) {
     }
   };
 
-  if (loading) {
+  const pageContext = buildMetaAdsPageContext({
+    selected_ad_account_id: adAccountId, selected_page_id: pageId, mode: createMode,
+    existing_campaign_id: selectedCampaignId, existing_adset_id: selectedAdsetId,
+    existing_media_url: mediaSource === 'existing' ? existingVideoUrl : '',
+    uploaded_media: mediaSource === 'upload' ? mediaFile : null,
+    objective, conversation_platform: conversationPlatform, whatsapp_number: whatsappNumber,
+    locations, budget_amount: dailyBudget, start_time: startTime, end_time: endTime, ad_note: adNote,
+    pending_campaign_id: reviewCampaign?.id || '',
+    review: { primary_text: editPrimaryText, headline: editHeadline, welcome_message: editPrefilled,
+      lead_question: editLeadQuestion, age_min: editAgeMin, age_max: editAgeMax, genders: editGender,
+      interests: editInterests, placements: editPlacements, launch_status: editLaunchStatus },
+  });
+  const reviewSetters = { primary_text: setEditPrimaryText, headline: setEditHeadline, welcome_message: setEditPrefilled,
+    lead_question: setEditLeadQuestion, age_min: setEditAgeMin, age_max: setEditAgeMax, genders: setEditGender,
+    interests: setEditInterests, placements: setEditPlacements, launch_status: setEditLaunchStatus };
+  const applyReviewFields = (review) => {
+    for (const [key, setter] of Object.entries(reviewSetters)) if (Object.hasOwn(review || {}, key)) setter(review[key]);
+  };
+  const applyAssistantDraft = (input, summary) => {
+    const fields = sanitizeMetaAdsDraft(input);
+    if (fields.pending_campaign_id) {
+      const selectedDraft = campaigns.find((item) => item.id === fields.pending_campaign_id && ['pending_approval', 'failed'].includes(item.status));
+      if (selectedDraft) hydrateReview(selectedDraft);
+    }
+    if (fields.existing_campaign_id || fields.existing_adset_id) requestedParentRef.current = fields;
+    const setters = {
+      selected_ad_account_id: selectAdAccount, selected_page_id: setPageId, mode: setCreateMode,
+      existing_campaign_id: setSelectedCampaignId, existing_adset_id: setSelectedAdsetId,
+      objective: setObjective, conversation_platform: setConversationPlatform, whatsapp_number: setWhatsappNumber,
+      locations: setLocations, budget_amount: (value) => setDailyBudget(String(value)), ad_note: setAdNote,
+      existing_media_url: (value) => { setExistingVideoUrl(value); if (value) setMediaSource('existing'); },
+      start_time: (value) => setSchedule((s) => ({ ...s, start: localTime(value) })),
+      end_time: (value) => setSchedule((s) => ({ ...s, end: localTime(value) })),
+    };
+    for (const [key, setter] of Object.entries(setters)) if (Object.hasOwn(fields, key)) setter(fields[key]);
+    applyReviewFields(fields.review);
+    if (summary) setNotice(`${summary} Review setup before preparing. No ad has been launched.`);
+  };
+  const latestReviewRef = useRef(null);
+  const latestReviewFieldsRef = useRef(null);
+  const latestReviewAccountRef = useRef('');
+  const mountedRef = useRef(true);
+  useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; }; }, []);
+  latestReviewRef.current = reviewCampaign;
+  // Keep raw display values too: an intentionally blank age input must survive a refresh.
+  latestReviewFieldsRef.current = { primary_text: editPrimaryText, headline: editHeadline, welcome_message: editPrefilled,
+    lead_question: editLeadQuestion, age_min: editAgeMin, age_max: editAgeMax, genders: editGender,
+    interests: editInterests, placements: editPlacements, launch_status: editLaunchStatus };
+  latestReviewAccountRef.current = editAdAccountId;
+  const refreshAssistantResult = async (result) => {
+    const id = result?.campaign_id || result?.result?.campaign?.id || result?.result?.campaign_id;
+    if (!id || result?.result?.ok === false) return;
+    // Refresh the exact row, not whichever pending campaign happens to be first.
+    try {
+      const data = await api(`/api/automations/meta-ads/drafts/${encodeURIComponent(id)}`, token);
+      if (!mountedRef.current) return;
+      const campaign = data.campaign;
+      if (!campaign || campaign.id !== id) return;
+      setCampaigns((current) => current.some((item) => item.id === id)
+        ? current.map((item) => item.id === id ? campaign : item)
+        : [campaign, ...current]);
+      if (!latestReviewRef.current || latestReviewRef.current.id === id) {
+        if (['pending_approval', 'failed'].includes(campaign.status)) {
+          const old = latestReviewRef.current;
+          const accountEdit = latestReviewAccountRef.current;
+          const review = old?.id === id ? preserveReviewEdits(latestReviewFieldsRef.current, campaignReview(old), campaignReview(campaign)) : null;
+          hydrateReview(campaign);
+          if (old?.id === id && accountEdit !== old.ad_account_id) setEditAdAccountId(accountEdit);
+          if (review) applyReviewFields(review);
+        }
+        else if (latestReviewRef.current?.id === id) setReviewCampaign(null);
+      }
+    } catch (refreshError) { if (mountedRef.current) setError(refreshError.message || 'Could not refresh the updated ad.'); }
+  };
+  useEffect(() => {
+    if (loading || restoredSetupRef.current) return;
+    restoredSetupRef.current = true;
+    try {
+      const saved = setupKey ? JSON.parse(localStorage.getItem(setupKey) || 'null') : null;
+      if (saved?.meta_ads) {
+        const matchingDraft = campaigns.some((item) => item.id === saved.meta_ads.pending_campaign_id && ['pending_approval', 'failed'].includes(item.status));
+        applyAssistantDraft({ ...saved.meta_ads, review: matchingDraft ? saved.meta_ads.review : undefined });
+        const uploadName = saved.upload_reselection || saved.meta_ads.uploaded_media?.name;
+        if (typeof uploadName === 'string') setReselectUpload(uploadName);
+      }
+    } catch {}
+    // Restore once after server facts load; subsequent edits remain local.
+  }, [loading, setupKey]);
+  const serializedSetup = JSON.stringify({ ...pageContext, upload_reselection: mediaFile?.name || reselectUpload });
+  const saveReadyRef = useRef(false);
+  useEffect(() => {
+    if (!setupKey || loading || !restoredSetupRef.current) return;
+    if (!saveReadyRef.current) { saveReadyRef.current = true; return; }
+    try { localStorage.setItem(setupKey, serializedSetup); } catch {}
+  }, [serializedSetup, setupKey, loading]);
+
+  if (loading && !restoredSetupRef.current) {
     return (
       <section className="ma-card ma-loading" role="status" aria-live="polite">
         <span className="ma-loading-mark"><Loader2 size={17} className="ma-spin" /></span>
@@ -663,6 +767,24 @@ export default function MetaAdsAutomationPanel({ session }) {
     <div className="ma-root">
       {error ? <div className="auto-banner is-error">{error}</div> : null}
       {notice ? <div className="auto-banner is-success">{notice}</div> : null}
+      <AssistantDock session={session} currentView="meta-ads" presentation="inline"
+        pageContext={pageContext} onNavigate={onNavigate} onMetaAdsDraft={applyAssistantDraft}
+        onActionComplete={refreshAssistantResult} />
+      <section className="ma-card ma-prompt-assets" aria-label="Ad creative">
+        <div className="ma-media-head">
+          <strong>Creative for your ad</strong>
+          <div className="ma-conn-actions">
+            <button type="button" className="ma-btn-ghost" onClick={() => { setMediaSource('upload'); document.getElementById('ma-prompt-upload')?.click(); }}><Upload size={14} /> Upload image / video</button>
+            <button type="button" className="ma-btn-ghost" onClick={() => { setMediaSource('existing'); setAdvancedOpen(true); }}><Link2 size={14} /> Use post / Reel link</button>
+          </div>
+        </div>
+        <input id="ma-prompt-upload" type="file" accept="image/*,video/*" hidden onChange={(e) => { handleFilePick(e.target.files?.[0]); setReselectUpload(''); }} />
+        {mediaSource === 'existing' ? <div className="ma-field"><label htmlFor="ma-prompt-link">Existing Instagram / Facebook creative link</label><input id="ma-prompt-link" type="url" value={existingVideoUrl} onChange={(e) => setExistingVideoUrl(e.target.value)} /></div> : null}
+        <p className="ma-muted-note">{mediaSource === 'existing' ? 'The assistant can use this link; Prepare review analyzes the existing creative without uploading a local file.' : mediaFile ? `${mediaFile.name} · selected locally, not uploaded. Click Prepare review to upload and analyze it.` : reselectUpload ? `Reselect ${reselectUpload} — saved setup does not include the file.` : 'Choose a file or paste a post link. File metadata alone is not an upload.'}</p>
+        <div className="ma-media-head"><span className="ma-muted-note">{selectedAdAccount?.name || 'Choose an ad account in Advanced setup'} · {selectedPage?.name || 'Choose a Page'} · {pageContext.meta_ads.timezone}</span>
+          <button type="button" className="ma-btn-primary" disabled={!connected || preparing} onClick={handlePrepare}>{preparing ? prepareStage || 'Preparing…' : 'Prepare review'}</button>
+        </div>
+      </section>
 
       {/* Top Connection Bar */}
       <section className="ma-card ma-conn-bar">
@@ -977,6 +1099,10 @@ export default function MetaAdsAutomationPanel({ session }) {
           ) : null}
 
           {/* Minimal Manual Creation Form */}
+          <button type="button" className="ma-btn-ghost ma-advanced-toggle" aria-expanded={advancedOpen} aria-controls="ma-advanced-setup" onClick={() => setAdvancedOpen((value) => !value)}>
+            <Pencil size={14} /> Advanced setup {advancedOpen ? '−' : '+'}
+          </button>
+          {advancedOpen ? <div id="ma-advanced-setup">
           <form className="ma-card ma-form-card" onSubmit={handlePrepare}>
             <div className="ma-form-top">
               <div>
@@ -1430,6 +1556,7 @@ export default function MetaAdsAutomationPanel({ session }) {
               </button>
             </div>
           </form>
+          </div> : null}
 
           {/* Recent Campaigns List */}
           {campaigns.length > 0 ? (
@@ -1586,6 +1713,7 @@ export default function MetaAdsAutomationPanel({ session }) {
                           className="ma-btn-ghost"
                           onClick={() => {
                             setTargetParentAdset(camp);
+                            setAdvancedOpen(true);
                             setPageId(camp.page_id || pageId);
                             window.scrollTo({ top: 0, behavior: 'smooth' });
                           }}

@@ -235,18 +235,25 @@ export default function MetaAdsLocationMap({
           <strong>Choose audience locations</strong>
           <span>Search for a place or click the map to add a pin. Drag pins to fine-tune them.</span>
         </div>
-        <form className="ma-location-search" onSubmit={searchLocation}>
+        <div className="ma-location-search" role="search" aria-label="Audience location search">
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                event.stopPropagation();
+                void searchLocation(event);
+              }
+            }}
             placeholder="Search city, neighborhood, or address"
             aria-label="Search for a location"
             maxLength={180}
           />
-          <button type="submit" disabled={searching || !query.trim() || locations.length >= 20}>
+          <button type="button" onClick={searchLocation} disabled={searching || !query.trim() || locations.length >= 20}>
             {searching ? 'Searching…' : 'Add location'}
           </button>
-        </form>
+        </div>
       </div>
 
       {searchError ? <p className="ma-location-error" role="alert">{searchError}</p> : null}

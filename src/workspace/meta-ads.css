@@ -6,6 +6,13 @@
   gap: 16px;
 }
 
+.ma-root .ma-advanced-toggle { align-self: flex-start; }
+.ma-root .ma-prompt-assets strong { color: #fafafa; font-size: 14px; }
+.ma-root .ma-prompt-assets .ma-conn-actions { flex-wrap: wrap; }
+.ma-root .ma-prompt-assets .ma-muted-note { overflow-wrap: anywhere; }
+.ma-root .ma-prompt-assets :focus-visible,
+.ma-root .ma-advanced-toggle:focus-visible { outline: 2px solid #9bb3ff; outline-offset: 3px; }
+
 .ma-card {
   background: #09090b;
   border: 1px solid rgba(255, 255, 255, 0.1);
@@ -220,6 +227,8 @@
   display: grid;
   gap: 13px;
   width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
   padding: 16px;
   border: 1px solid rgba(255, 255, 255, .1);
   border-radius: 16px;
@@ -250,7 +259,8 @@
   line-height: 1.5;
 }
 
-.ma-location-search {
+.ma-location-search,
+.ma-location-toolbar > .ma-location-search {
   display: flex;
   min-width: 0;
   gap: 8px;

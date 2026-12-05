@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
 import { MCP_SCOPES, MCP_TOKEN_TTL_MS, findMcpAccessToken, hashMcpSecret } from './mcp-auth.js';
+import { META_ADS_TOOLS, executeMetaAdsTool } from './meta-ads-agent-tools.js';
+import { META_AD_REVIEW_PROPERTIES, normalizeMetaAdReviewChanges, safeMetaAdDetail, validateMetaObject } from './meta-ads-agent-validation.js';
 
 const OAUTH_CODE_TTL_MS = 10 * 60 * 1000;
 const oauthCodes = new Map();
@@ -146,6 +148,7 @@ async function downloadSafeMedia(urlString, fallbackName = '') {
 }
 
 export const MCP_TOOLS = [
+  ...META_ADS_TOOLS,
   {
     name: 'driftpost_list_accounts',
     description:
@@ -194,6 +197,7 @@ export const MCP_TOOLS = [
           type: 'string',
           description: 'Brand name or handle to look up (e.g. "Hair Match Salon", "Devi & Co").',
         },
+        brand_id: { type: 'string', description: 'Optional exact saved profile ID, not a connection/Page ID.' },
       },
       required: ['brand_name'],
       additionalProperties: false,
@@ -569,6 +573,7 @@ export const MCP_TOOLS = [
       type: 'object',
       properties: {
         query: { type: 'string', minLength: 2, maxLength: 160, description: 'Brand or business name to find among all connected Meta ad accounts and Pages.' },
+        connection_id: { type: 'string', minLength: 1, maxLength: 80 },
       },
       additionalProperties: false,
     },
@@ -581,6 +586,10 @@ export const MCP_TOOLS = [
       properties: {
         status: { type: 'string', enum: ['all', 'published', 'paused', 'pending_approval', 'failed'] },
         limit: { type: 'integer', minimum: 1, maximum: 30 },
+        connection_id: { type: 'string', minLength: 1, maxLength: 80 },
+        ad_account_id: { type: 'string' },
+        page_id: { type: 'string' },
+        query: { type: 'string', maxLength: 180 },
       },
       additionalProperties: false,
     },
@@ -595,12 +604,13 @@ export const MCP_TOOLS = [
         objective: { type: 'string', enum: ['OUTCOME_ENGAGEMENT', 'OUTCOME_AWARENESS', 'OUTCOME_LEADS'] },
         conversation_platform: { type: 'string', enum: ['whatsapp', 'instagram', 'none', 'lead_form'] },
         ad_account_id: { type: 'string' },
+        connection_id: { type: 'string', minLength: 1, maxLength: 80 },
         page_id: { type: 'string' },
         whatsapp_number: { type: 'string', maxLength: 40 },
         locations: {
           type: 'array',
           minItems: 1,
-          maxItems: 10,
+          maxItems: 20,
           items: {
             type: 'object',
             properties: {
@@ -628,7 +638,13 @@ export const MCP_TOOLS = [
     description: 'Launch a reviewed Meta Ad draft. This publishes the campaign and may spend the configured budget, so it always requires explicit user confirmation.',
     inputSchema: {
       type: 'object',
-      properties: { campaign_id: { type: 'string' } },
+      properties: {
+        campaign_id: { type: 'string' },
+        draft_version: { type: 'string', minLength: 1, maxLength: 80 },
+        ...META_AD_REVIEW_PROPERTIES,
+        ad_account_id: { type: 'string' },
+        budget_amount: { type: 'number', minimum: 1, maximum: 1000000 },
+      },
       required: ['campaign_id'],
       additionalProperties: false,
     },
@@ -640,6 +656,7 @@ export const MCP_TOOLS = [
       type: 'object',
       properties: {
         campaign_id: { type: 'string', description: 'The Driftpost campaign row ID returned by driftpost_list_meta_ads.' },
+        draft_version: { type: 'string', minLength: 1, maxLength: 80 },
         name: { type: 'string', maxLength: 180 },
         daily_budget: { type: 'number', minimum: 1, maximum: 1000000 },
         end_time: { type: 'string', description: 'ISO-8601 campaign end time.' },
@@ -712,7 +729,19 @@ async function fetchFormattedAccounts(port, token) {
 }
 
 export async function executeMcpTool(name, args, auth, port) {
-  const safeArgs = args && typeof args === 'object' ? args : {};
+  let safeArgs = args && typeof args === 'object' ? args : {};
+  if (name.includes('_meta_') || name === 'driftpost_edit_published_ad') {
+    const schema = MCP_TOOLS.find((tool) => tool.name === name)?.inputSchema;
+    if (schema) safeArgs = validateMetaObject(safeArgs, schema);
+    for (const key of ['campaign_id', 'ad_account_id', 'page_id', 'connection_id', 'meta_adset_id', 'meta_campaign_id']) {
+      if (safeArgs[key] !== undefined && !/^[A-Za-z0-9_-]+$/.test(safeArgs[key])) throw new Error(`Invalid ${key}.`);
+    }
+  }
+  if (META_ADS_TOOLS.some((tool) => tool.name === name)) {
+    return executeMetaAdsTool(name, safeArgs, {
+      request: (path, options) => internalApi(port, path, auth.token, options),
+    });
+  }
 
   if (name === 'driftpost_list_permissions') {
     return {
@@ -746,28 +775,10 @@ export async function executeMcpTool(name, args, auth, port) {
 
   if (name === 'driftpost_get_brand_profile') {
     const brandName = String(safeArgs.brand_name || '').trim();
-    if (!brandName) throw new Error('brand_name is required.');
-    const mem = await import('./brand-memory/index.js');
-    const hit = mem.resolveBrand(brandName, 15);
-    if (!hit?.brand) {
-      return { found: false, message: `No saved brand profile matched "${brandName}".` };
-    }
-    const b = hit.brand;
-    const deep = mem.getDeepForCompact?.(b) || mem.getDeepBrand?.(b.id) || null;
-    const footer = mem.deepFooter?.(deep) || b.footer || [];
-    return {
-      found: true,
-      brand: {
-        id: b.id,
-        name: b.name,
-        category: b.cat || deep?.business?.category || null,
-        location: b.loc || deep?.business?.city || null,
-        instagram: b.ig || deep?.social_media?.instagram_handle || null,
-        footer,
-        keywords: Array.isArray(b.kw) ? b.kw.slice(0, 15) : [],
-        tone: deep?.writing_direction?.tone || null,
-      },
-    };
+    const id = String(safeArgs.brand_id || '').trim();
+    if (!brandName && !id) throw new Error('A brand name or saved profile ID is required.');
+    const query = new URLSearchParams({ q: brandName.slice(0, 3000), ...(id ? { brand_id: id.slice(0, 160) } : {}) });
+    return await internalApi(port, `/api/ai/brand-context?${query}`, auth.token);
   }
 
   if (name === 'driftpost_generate_caption') {
@@ -979,7 +990,11 @@ export async function executeMcpTool(name, args, auth, port) {
   }
 
   if (name === 'driftpost_list_meta_ads') {
-    const data = await internalApi(port, '/api/automations/meta-ads', auth.token);
+    const params = new URLSearchParams();
+    for (const key of ['connection_id', 'ad_account_id', 'page_id', 'status', 'query', 'limit']) {
+      if (safeArgs[key] !== undefined) params.set(key, String(safeArgs[key]));
+    }
+    const data = await internalApi(port, `/api/automations/meta-ads?${params}`, auth.token);
     const requestedStatus = String(safeArgs.status || 'all');
     const campaigns = (Array.isArray(data.campaigns) ? data.campaigns : [])
       .filter((item) => requestedStatus === 'all' || item.status === requestedStatus)
@@ -999,17 +1014,31 @@ export async function executeMcpTool(name, args, auth, port) {
         primary_text: item.primary_text,
         headline: item.headline,
       }));
-    return { total: campaigns.length, campaigns };
+    return {
+      total: data.campaigns_total ?? null,
+      returned: campaigns.length,
+      truncated: data.campaigns_truncated !== false || (data.campaigns_total ?? Infinity) > campaigns.length,
+      campaigns,
+    };
   }
 
   if (name === 'driftpost_get_meta_ad_assets') {
-    const data = await internalApi(port, '/api/automations/meta-ads', auth.token);
+    const suffix = safeArgs.connection_id ? `?connection_id=${encodeURIComponent(safeArgs.connection_id)}` : '';
+    const data = await internalApi(port, `/api/automations/meta-ads${suffix}`, auth.token);
     const query = String(safeArgs.query || '').trim();
     const adAccounts = data.ad_accounts || [];
     const pages = data.pages || [];
     return {
       connected: Boolean(data.connected),
+      selected_connection_id: data.selected_connection_id || null,
       connections: data.connections || [],
+      total_ad_accounts: adAccounts.length,
+      total_pages: pages.length,
+      assets_incomplete: data.assets_incomplete !== false,
+      warnings: data.asset_warnings || [],
+      campaigns: (Array.isArray(data.campaigns) ? data.campaigns : []).slice(0, 20).map(safeMetaAdDetail),
+      campaigns_total: data.campaigns_total ?? null,
+      campaigns_truncated: data.campaigns_truncated !== false || (data.campaigns_total ?? Infinity) > 20,
       ...(query ? {
         query,
         total_ad_accounts: adAccounts.length,
@@ -1031,6 +1060,7 @@ export async function executeMcpTool(name, args, auth, port) {
     form.append('conversation_platform', String(safeArgs.conversation_platform || ''));
     form.append('ad_account_id', String(safeArgs.ad_account_id || ''));
     form.append('page_id', String(safeArgs.page_id || ''));
+    if (safeArgs.connection_id) form.append('connection_id', String(safeArgs.connection_id));
     form.append('whatsapp_number', String(safeArgs.whatsapp_number || ''));
     form.append('locations', JSON.stringify(Array.isArray(safeArgs.locations) ? safeArgs.locations : []));
     form.append('location', (Array.isArray(safeArgs.locations) ? safeArgs.locations : []).map((item) => item.label).join('; ').slice(0, 1600));
@@ -1047,10 +1077,21 @@ export async function executeMcpTool(name, args, auth, port) {
   if (name === 'driftpost_approve_meta_ad') {
     const id = encodeURIComponent(String(safeArgs.campaign_id || '').trim());
     if (!id) throw new Error('campaign_id is required.');
+    const review = {};
+    for (const key of Object.keys(META_AD_REVIEW_PROPERTIES)) {
+      if (safeArgs[key] !== undefined) review[key] = safeArgs[key];
+    }
+    const body = normalizeMetaAdReviewChanges(review);
+    if (safeArgs.draft_version !== undefined) body.draft_version = safeArgs.draft_version;
+    if (safeArgs.ad_account_id !== undefined) body.ad_account_id = String(safeArgs.ad_account_id).trim();
+    if (safeArgs.budget_amount !== undefined) {
+      if (typeof safeArgs.budget_amount !== 'number' || !Number.isFinite(safeArgs.budget_amount) || safeArgs.budget_amount < 1 || safeArgs.budget_amount > 1000000) throw new Error('Invalid budget_amount.');
+      body.budget_amount = safeArgs.budget_amount;
+    }
     return await internalApi(port, `/api/automations/meta-ads/${id}/approve`, auth.token, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({}),
+      body: JSON.stringify(body),
     });
   }
 
@@ -1066,6 +1107,7 @@ export async function executeMcpTool(name, args, auth, port) {
     if (safeArgs.age_max !== undefined) updates.age_max = Number(safeArgs.age_max);
     if (safeArgs.genders !== undefined) updates.genders = String(safeArgs.genders || '').toLowerCase();
     if (!Object.keys(updates).length) throw new Error('Provide at least one supported campaign change.');
+    if (safeArgs.draft_version !== undefined) updates.draft_version = safeArgs.draft_version;
     return await internalApi(port, `/api/automations/meta-ads/${encodeURIComponent(campaignId)}`, auth.token, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
