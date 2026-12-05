@@ -179,9 +179,11 @@ export function WorkspaceNav({ page, onNavigate, email, user, onSignOut }) {
     if (!String(metadata.display_name || '').trim() || metadata.display_name === user.email) {
       defaults.display_name = getProfileDisplayName(user, email);
     }
-    if (!/^https:\/\//i.test(String(metadata.avatar_url || '').trim())) {
-      defaults.avatar_style = getProfileAvatarStyle(user);
-      defaults.avatar_url = diceBearAvatarUrl(user.id, defaults.avatar_style);
+    const avatarStyle = getProfileAvatarStyle(user);
+    const generatedAvatar = diceBearAvatarUrl(user.id, avatarStyle);
+    if (metadata.avatar_style !== avatarStyle || metadata.avatar_url !== generatedAvatar) {
+      defaults.avatar_style = avatarStyle;
+      defaults.avatar_url = generatedAvatar;
     }
     if (!Object.keys(defaults).length) return undefined;
     let active = true;
@@ -1001,10 +1003,7 @@ export function SettingsPage({ session, onNavigate, onSignOut }) {
             <div className="ws-profile-editor">
               <div className="ws-profile-editor-top">
                 <ProfileAvatar
-                  src={session?.user?.user_metadata?.avatar_url
-                    && getProfileAvatarStyle(session?.user) === avatarStyle
-                    ? session.user.user_metadata.avatar_url
-                    : diceBearAvatarUrl(session?.user?.id || email, avatarStyle)}
+                  src={diceBearAvatarUrl(session?.user?.id || email, avatarStyle)}
                   className="ws-profile-preview"
                 />
                 <div>

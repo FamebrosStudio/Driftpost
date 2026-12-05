@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useId, useState } from 'react';
 import Lenis from 'lenis';
 import 'lenis/dist/lenis.css';
 import { Facebook, Instagram, Store, Twitter, Youtube } from 'lucide-react';
@@ -6,6 +6,48 @@ import CardNav from '../components/CardNav.jsx';
 import './landing.css';
 
 const ColorBends = lazy(() => import('../components/ColorBends.jsx'));
+
+const ART_VARIANTS = [
+  {
+    paths: ['M8 50 C34 50 30 17 58 17 S82 82 108 82 S126 50 152 50', 'M8 72 C34 72 37 30 62 30 S86 66 110 66 S130 28 152 28'],
+    nodes: [[8, 50], [58, 17], [108, 82], [152, 50]],
+  },
+  {
+    paths: ['M20 50 C20 27 38 10 61 10 S102 27 102 50 84 90 61 90 20 73 20 50Z', 'M61 10 V90', 'M20 50 H102'],
+    nodes: [[61, 10], [102, 50], [61, 90], [20, 50]],
+  },
+  {
+    paths: ['M14 76 L48 24 L82 60 L120 18 L148 48', 'M14 36 L48 68 L82 28 L120 78 L148 48'],
+    nodes: [[14, 76], [48, 24], [82, 60], [120, 18], [148, 48]],
+  },
+  {
+    paths: ['M8 52 C28 52 27 24 46 24 S64 78 82 78 100 34 118 34 133 66 152 66'],
+    nodes: [[8, 52], [46, 24], [82, 78], [118, 34], [152, 66]],
+  },
+];
+
+function LandingScrollArt({ variant = 0 }) {
+  const art = ART_VARIANTS[variant % ART_VARIANTS.length];
+  const gradientId = `lp-art-gradient-${useId().replace(/:/g, '')}`;
+  return (
+    <svg className="lp-scroll-art" viewBox="0 0 160 100" fill="none" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id={gradientId} x1="8" y1="50" x2="152" y2="50" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#60a5fa" stopOpacity=".18" />
+          <stop offset=".52" stopColor="#93c5fd" />
+          <stop offset="1" stopColor="#2563eb" stopOpacity=".2" />
+        </linearGradient>
+      </defs>
+      {art.paths.map((path, index) => (
+        <path key={path} className={`lp-art-path lp-art-path-${index}`} d={path} stroke={`url(#${gradientId})`} />
+      ))}
+      {art.nodes.map(([cx, cy], index) => (
+        <circle key={`${cx}-${cy}`} className="lp-art-node" cx={cx} cy={cy} r={index % 2 ? 2 : 3} fill={`url(#${gradientId})`} />
+      ))}
+      <circle className="lp-art-orbit" cx="80" cy="50" r="39" />
+    </svg>
+  );
+}
 
 const PREVIEW_TABS = [
   {
@@ -134,6 +176,45 @@ export default function LandingPage({ onEnter, session, pubPage = 'home', pubCon
     };
   }, []);
 
+  useEffect(() => {
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const root = document.querySelector('.lp-root');
+    if (!root) return undefined;
+    const revealTargets = root.querySelectorAll('[data-scroll-reveal]');
+    if (reduceMotion || !('IntersectionObserver' in window)) {
+      revealTargets.forEach((target) => target.classList.add('is-visible'));
+      return undefined;
+    }
+
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('is-visible', 'is-in-view');
+        } else {
+          entry.target.classList.remove('is-in-view');
+        }
+      });
+    }, { threshold: 0.14, rootMargin: '0px 0px -48px 0px' });
+    revealTargets.forEach((target) => observer.observe(target));
+
+    let resetTimer = 0;
+    const onScroll = () => {
+      if (!root.classList.contains('is-scrolling')) root.classList.add('is-scrolling');
+      window.clearTimeout(resetTimer);
+      resetTimer = window.setTimeout(() => {
+        root.classList.remove('is-scrolling');
+      }, 130);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('scroll', onScroll);
+      window.clearTimeout(resetTimer);
+      root.classList.remove('is-scrolling');
+    };
+  }, [isDocPage]);
+
   const goHome = (e) => {
     if (e) e.preventDefault();
     setPubPage('home');
@@ -234,7 +315,7 @@ export default function LandingPage({ onEnter, session, pubPage = 'home', pubCon
         ) : (
           <>
         {/* Full-Width Split Hero (Hick's Law: 1 primary CTA, zero wasted margins) */}
-        <section className="lp-hero-split">
+        <section className="lp-hero-split" data-scroll-reveal>
           <div className="lp-hero-left">
             <div className="lp-live-pill">
               <span className="lp-live-dot" />
@@ -336,8 +417,10 @@ export default function LandingPage({ onEnter, session, pubPage = 'home', pubCon
             {BENTO_ITEMS.map((item) => (
               <article
                 key={item.tag}
-                className={`lp-bento-card ${item.size === 'wide' ? 'is-wide' : ''}`}
+                className={`lp-bento-card lp-reveal-card ${item.size === 'wide' ? 'is-wide' : ''}`}
+                data-scroll-reveal
               >
+                <LandingScrollArt variant={BENTO_ITEMS.indexOf(item)} />
                 <span className="lp-bento-tag">{item.tag}</span>
                 <h3>{item.title}</h3>
                 <p>{item.copy}</p>
@@ -353,7 +436,8 @@ export default function LandingPage({ onEnter, session, pubPage = 'home', pubCon
           </div>
           <div className="lp-steps">
             {STEPS.map((s) => (
-              <div key={s.num} className="lp-step-card">
+              <div key={s.num} className="lp-step-card lp-reveal-card" data-scroll-reveal>
+                <LandingScrollArt variant={Number(s.num) + 1} />
                 <span className="lp-step-num">{s.num}</span>
                 <h3>{s.title}</h3>
                 <p>{s.copy}</p>
@@ -363,7 +447,7 @@ export default function LandingPage({ onEnter, session, pubPage = 'home', pubCon
         </section>
 
         {/* Final Single-Action CTA */}
-        <section className="lp-cta-banner">
+        <section className="lp-cta-banner" data-scroll-reveal>
           <h2>Run every brand from one desk.</h2>
           <button type="button" className="lp-btn-primary lp-btn-lg" onClick={onEnter}>
             {session ? 'Open Console' : 'Start Free with Google'}

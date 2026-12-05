@@ -533,6 +533,159 @@
   letter-spacing: -0.03em;
 }
 
+/* Scroll-triggered reveals, soft velocity blur and drawn SVG signal art. */
+.lp-root [data-scroll-reveal] {
+  opacity: 0;
+  transform: translate3d(0, 28px, 0) scale(.985);
+  transition:
+    opacity 650ms cubic-bezier(.2, .7, .2, 1),
+    transform 750ms cubic-bezier(.2, .7, .2, 1);
+}
+
+.lp-root [data-scroll-reveal].is-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.lp-root.is-scrolling .lp-reveal-card.is-in-view .lp-scroll-art {
+  filter: blur(.8px);
+}
+
+.lp-reveal-card {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.lp-reveal-card > :not(.lp-scroll-art) {
+  position: relative;
+  z-index: 1;
+}
+
+.lp-scroll-art {
+  position: absolute;
+  z-index: 0;
+  top: 13px;
+  right: 14px;
+  width: clamp(92px, 16vw, 158px);
+  height: auto;
+  overflow: visible;
+  opacity: .6;
+  pointer-events: none;
+}
+
+.lp-art-path {
+  fill: none;
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 260;
+  stroke-dashoffset: 260;
+  opacity: .8;
+}
+
+.lp-art-path-1 {
+  stroke-width: .8;
+  opacity: .5;
+}
+
+.lp-art-node {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.lp-art-orbit {
+  fill: none;
+  stroke: rgba(147, 197, 253, .2);
+  stroke-width: .7;
+  stroke-dasharray: 2 5;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.lp-reveal-card.is-in-view .lp-art-path {
+  animation: lpArtTrace 850ms cubic-bezier(.4, 0, .2, 1) both;
+}
+
+.lp-reveal-card.is-in-view .lp-art-path-1 {
+  animation-delay: 120ms;
+}
+
+.lp-reveal-card.is-in-view .lp-art-node {
+  animation: lpArtNode 900ms ease-in-out both;
+}
+
+.lp-reveal-card.is-in-view .lp-art-node:nth-of-type(2n) {
+  animation-delay: 100ms;
+}
+
+.lp-reveal-card.is-in-view .lp-art-orbit {
+  animation: lpArtOrbit 1.2s ease-out both;
+}
+
+@keyframes lpArtTrace {
+  0% { stroke-dashoffset: 260; opacity: .15; }
+  100% { stroke-dashoffset: 0; opacity: .65; }
+}
+
+@keyframes lpArtNode {
+  0% { opacity: .15; transform: scale(.72); }
+  65% { opacity: 1; transform: scale(1.45); }
+  100% { opacity: .7; transform: scale(1); }
+}
+
+@keyframes lpArtOrbit {
+  from { opacity: 0; transform: rotate(-35deg) scale(.82); }
+  to { opacity: .3; transform: rotate(20deg) scale(1); }
+}
+
+.lp-bento-card .lp-scroll-art {
+  top: 20px;
+  right: 20px;
+}
+
+.lp-bento-card h3,
+.lp-bento-card p {
+  max-width: min(78%, 62ch);
+}
+
+.lp-step-card .lp-scroll-art {
+  top: 10px;
+  right: 12px;
+  width: 110px;
+}
+
+.lp-step-card h3,
+.lp-step-card p {
+  max-width: 82%;
+}
+
+.lp-cta-banner[data-scroll-reveal] {
+  transition-delay: 80ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lp-root [data-scroll-reveal] {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+
+  .lp-root.is-scrolling .lp-reveal-card.is-in-view .lp-scroll-art {
+    filter: none;
+  }
+
+  .lp-reveal-card.is-visible .lp-art-path,
+  .lp-reveal-card.is-visible .lp-art-node,
+  .lp-reveal-card.is-visible .lp-art-orbit {
+    animation: none;
+    opacity: .55;
+    stroke-dashoffset: 0;
+  }
+}
+
 /* Edge-to-Edge Full-Screen Footer */
 .lp-footer {
   position: relative;

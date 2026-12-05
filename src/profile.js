@@ -48,7 +48,7 @@ export function diceBearAvatarUrl(seed, style = PROFILE_AVATAR_STYLES[0].id) {
 }
 
 export function getProfileAvatarUrl(user) {
-  const avatarUrl = String(user?.user_metadata?.avatar_url || '').trim();
-  if (/^https:\/\//i.test(avatarUrl)) return avatarUrl;
+  // OAuth provider photos can be logos or business imagery. The profile UI
+  // offers DiceBear styles only, so always render the selected generated avatar.
   return diceBearAvatarUrl(user?.id || user?.email, getProfileAvatarStyle(user));
 }

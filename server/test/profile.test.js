@@ -29,4 +29,11 @@ test('profile avatars use a valid DiceBear style and a private, deterministic se
   assert.equal(second.pathname, '/9.x/lorelei/svg');
   assert.equal(getProfileAvatarStyle({ user_metadata: { avatar_style: 'invalid' } }), 'lorelei');
   assert.equal(getProfileAvatarUrl({ id: 'user-123' }), diceBearAvatarUrl('user-123'));
+  assert.equal(
+    getProfileAvatarUrl({
+      id: 'user-123',
+      user_metadata: { avatar_url: 'https://example.com/company-logo.png' },
+    }),
+    diceBearAvatarUrl('user-123'),
+  );
 });
