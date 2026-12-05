@@ -26,7 +26,7 @@ export const META_ADS_TOOLS = [
   tool('duplicate_meta_adset', 'Duplicate an existing Meta AdSet into a target campaign. Creates a PAUSED copy with the same targeting, optimization goal, and billing. Requires explicit user confirmation.', { meta_adset_id: id(), target_campaign_id: id(), name: { type: 'string', maxLength: 180 }, daily_budget: { type: 'number', minimum: 1, maximum: 1000000 }, ...connection }, ['meta_adset_id']),
   tool('duplicate_meta_ad', 'Duplicate an existing Meta ad into a target AdSet, reusing the same creative. Creates a PAUSED copy. Requires explicit user confirmation.', { meta_ad_id: id(), target_adset_id: id(), name: { type: 'string', maxLength: 180 }, ...connection }, ['meta_ad_id']),
   tool('duplicate_meta_chain', 'Duplicate a chain: campaign, AdSet, and/or ad in one call. For complex tasks like "go this campaign, in this adset, and duplicate this ad". Each level is re-created PAUSED. Requires explicit user confirmation.', { source_campaign_id: id(), source_adset_id: id(), source_ad_id: id(), target_campaign_id: id(), target_adset_id: id(), name: { type: 'string', maxLength: 180 }, daily_budget: { type: 'number', minimum: 1, maximum: 1000000 }, ...connection }, []),
-  tool('market_optimization', 'Get market-aware optimization guidance for ad copy and targeting based on brand genre, objective, and platform. Returns hooks, CTAs, targeting tips, and compliance rules. Use BEFORE writing ad copy.', { objective: { type: 'string', enum: ['OUTCOME_ENGAGEMENT', 'OUTCOME_AWARENESS', 'OUTCOME_LEADS'] }, platform: { type: 'string', enum: ['instagram', 'facebook', 'whatsapp'] }, brief: { type: 'string', maxLength: 500 } }, ['objective']),
+  tool('market_optimization', 'Get market-aware optimization guidance for ad copy and targeting based on brand genre, objective, and platform. Returns hooks, CTAs, targeting tips, and compliance rules. Use BEFORE writing ad copy.', { objective: { type: 'string', enum: ['OUTCOME_ENGAGEMENT', 'OUTCOME_AWARENESS', 'OUTCOME_LEADS'] }, platform: { type: 'string', enum: ['instagram', 'facebook', 'whatsapp'] }, brand_name: { type: 'string', maxLength: 160 }, brief: { type: 'string', maxLength: 500 } }, ['objective']),
 ];
 
 const schemas = new Map(META_ADS_TOOLS.map((entry) => [entry.name, entry.inputSchema]));
@@ -78,15 +78,15 @@ export async function executeMetaAdsTool(name, args, { request, auth = {} }) {
       return request(`${BASE}/prepare-in-adset`, { method: 'POST', body: form });
     }
     case 'driftpost_duplicate_meta_campaign':
-      return duplicateMetaChain({ sourceCampaignId: a.meta_campaign_id, name: a.name, userToken: auth.token });
+      return request('/api/automations/meta-ads/duplicate', json('POST', { level: 'campaign', source_id: a.meta_campaign_id, name: a.name, connection_id: a.connection_id }));
     case 'driftpost_duplicate_meta_adset':
-      return duplicateMetaChain({ sourceAdsetId: a.meta_adset_id, targetCampaignId: a.target_campaign_id, name: a.name, dailyBudget: a.daily_budget, userToken: auth.token });
+      return request('/api/automations/meta-ads/duplicate', json('POST', { level: 'adset', source_id: a.meta_adset_id, target_campaign_id: a.target_campaign_id, name: a.name, daily_budget: a.daily_budget, connection_id: a.connection_id }));
     case 'driftpost_duplicate_meta_ad':
-      return duplicateMetaChain({ sourceAdId: a.meta_ad_id, targetAdsetId: a.target_adset_id, name: a.name, userToken: auth.token });
+      return request('/api/automations/meta-ads/duplicate', json('POST', { level: 'ad', source_id: a.meta_ad_id, target_adset_id: a.target_adset_id, name: a.name, connection_id: a.connection_id }));
     case 'driftpost_duplicate_meta_chain':
-      return duplicateMetaChain({ sourceCampaignId: a.source_campaign_id, sourceAdsetId: a.source_adset_id, sourceAdId: a.source_ad_id, targetCampaignId: a.target_campaign_id, targetAdsetId: a.target_adset_id, name: a.name, dailyBudget: a.daily_budget, userToken: auth.token });
+      return request('/api/automations/meta-ads/duplicate', json('POST', { level: 'chain', source_campaign_id: a.source_campaign_id, source_adset_id: a.source_adset_id, source_ad_id: a.source_ad_id, target_campaign_id: a.target_campaign_id, target_adset_id: a.target_adset_id, name: a.name, daily_budget: a.daily_budget, connection_id: a.connection_id }));
     case 'driftpost_market_optimization': {
-      const profile = await request('/api/ai/brand-context?q=' + encodeURIComponent('selected')).catch(() => null);
+      const profile = await request('/api/ai/brand-context?q=' + encodeURIComponent(a.brand_name || 'selected')).catch(() => null);
       return marketOptimization({ brandProfile: profile?.brand || {}, objective: a.objective, platform: a.platform, brief: a.brief });
     }
     default: throw new Error(`Unsupported Meta Ads tool: ${name}`);

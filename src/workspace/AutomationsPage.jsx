@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Megaphone } from 'lucide-react';
 import BorderGlow from '../components/reactbits/BorderGlow.jsx';
 import BrandIcon from '../brand.jsx';
@@ -200,6 +200,7 @@ export default function AutomationsPage({ session, onNavigate, onSignOut, onPlat
   const [accountSearch, setAccountSearch] = useState('');
   const [enabled, setEnabled] = useState(false);
   const [rules, setRules] = useState(EMPTY);
+  const rulesDirtyRef = useRef(false);
   const [ready, setReady] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -285,6 +286,7 @@ export default function AutomationsPage({ session, onNavigate, onSignOut, onPlat
   useEffect(() => {
     const account = accounts.find((item) => item.id === selected);
     if (!account) return;
+    if (rulesDirtyRef.current) return; // don't clobber unsaved edits
     setEnabled(Boolean(account.enabled));
     const savedRules = account.rules || {};
     const loadedRules = { ...EMPTY, ...savedRules };
@@ -303,7 +305,7 @@ export default function AutomationsPage({ session, onNavigate, onSignOut, onPlat
     setReplyDrafts({});
   }, [selected]);
 
-  const set = (key, value) => setRules((current) => ({ ...current, [key]: value }));
+  const set = (key, value) => { rulesDirtyRef.current = true; setRules((current) => ({ ...current, [key]: value })); };
 
   const sortedAccounts = [...accounts].sort((a, b) =>
     String(a.name || '').localeCompare(String(b.name || ''), undefined, {
@@ -323,6 +325,7 @@ export default function AutomationsPage({ session, onNavigate, onSignOut, onPlat
     !matchingAccounts.some((account) => account.id === selected);
 
   const save = async () => {
+    rulesDirtyRef.current = false;
     if (!selected || saving) return;
     setSaving(true);
     setError('');
@@ -379,12 +382,15 @@ export default function AutomationsPage({ session, onNavigate, onSignOut, onPlat
 
   const loadLocationReviews = async (locationId = selected) => {
     if (!locationId || platform !== 'google-business') return;
+    const requestKey = `${locationId}-${Date.now()}`;
+    loadLocationReviews._active = requestKey;
     setLoadingReviews(true);
     try {
       const data = await api(
         `/api/automations/google-business/${encodeURIComponent(locationId)}/reviews`,
         session?.access_token
       );
+      if (loadLocationReviews._active !== requestKey) return;
       const list = Array.isArray(data.reviews) ? data.reviews : [];
       setReviews(list);
       const drafts = {};
@@ -393,9 +399,10 @@ export default function AutomationsPage({ session, onNavigate, onSignOut, onPlat
       }
       setReplyDrafts(drafts);
     } catch (e) {
+      if (loadLocationReviews._active !== requestKey) return;
       setError(e.message || 'Could not load Google reviews.');
     } finally {
-      setLoadingReviews(false);
+      if (loadLocationReviews._active === requestKey) setLoadingReviews(false);
     }
   };
 

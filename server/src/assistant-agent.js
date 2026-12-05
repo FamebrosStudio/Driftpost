@@ -9,6 +9,7 @@ import {
   formatMetaAdsTurnContext, META_ADS_AGENT_RULES, META_ADS_FORM_TOOL,
   redactAssistantSecrets, sanitizeMetaAdsFormChanges, sanitizeMetaAdsPageContext,
 } from './meta-ads-assistant-context.js';
+import { formatUserContext, loadUserContextData, USER_CONTEXT_RULES } from './assistant-user-context.js';
 
 const APPROVAL_TOOLS = new Set([
   'driftpost_publish_post',
@@ -222,6 +223,21 @@ async function loadTurnContext({ userId, accessToken, aiGrant, port, message, me
     }
   }
   const context = { workspace: formatWorkspaceBrief(accountResult, groupResult) };
+  // Load comprehensive user context
+  try {
+    const userData = await loadUserContextData({ executeTool, auth, port, metaMode });
+    context.user = formatUserContext({
+      profile: { name: '', email: '' },
+      accounts: accountResult,
+      groups: groupResult,
+      brands: brandResult?.found ? { brands: [brandResult.brand] } : { brands: [] },
+      history: { posts: [] },
+      analytics: { available: false },
+      automations: {},
+      metaAds: metaResult,
+      preferences: { timezone: pageContext?.timezone },
+    });
+  } catch { /* context is optional */ }
   if (effectiveBrand?.found && effectiveBrand.brand) {
     context.mentioned_brand = redactAssistantSecrets(effectiveBrand.brand);
   } else {
@@ -533,6 +549,7 @@ export async function runAssistantTurn({
         'Use the exact account and post IDs returned by tools. If a target is ambiguous, ask a short clarification instead of guessing.',
         'Publishing, scheduling, canceling, public review replies, account disconnections, automatic customer-reply automation changes, paid campaign launches, and live ad changes must be proposed for explicit user confirmation. Never imply those actions happen before confirmation.',
         'Routine read-only tasks and reversible preparation can run directly. Be concise but useful: summarize results, include relevant account/campaign names and dates, cite research sources, and distinguish completed actions from proposed actions.',
+        USER_CONTEXT_RULES,
         ...(metaMode ? [META_ADS_AGENT_RULES] : []),
       ].join('\n'),
     },
@@ -681,6 +698,10 @@ export async function runAssistantTurn({
         let snapshot = null;
         let review;
         if (META_APPROVAL_TOOLS.has(name)) {
+          // Duplication tools don't have a local campaign_id; they use Meta IDs.
+          // Skip the detail-fetch fingerprint check for them.
+          const isDuplication = name.startsWith('driftpost_duplicate_');
+          if (!isDuplication) {
           try {
             const detail = await executeTool('driftpost_get_meta_ad_details', { campaign_id: args.campaign_id }, auth, port);
             if (!detail?.campaign?.id) throw new Error('Load a user-owned campaign draft before confirming this action.');
@@ -708,6 +729,10 @@ export async function runAssistantTurn({
             onEvent({ type: 'tool_error', tool: name, summary: error.message });
             messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify({ error: error.message }) });
             continue;
+          }
+          } else {
+            // Duplication: build review from args directly, no local campaign
+            review = metaActionReview(name, args, {});
           }
         }
         const actionId = savePendingAction({ userId, name, args, snapshot });
@@ -776,9 +801,12 @@ export async function confirmAssistantAction({ actionId, userId, accessToken, ai
   if (pending.userId !== userId) throw new Error('That action belongs to a different workspace user.');
   pendingActions.delete(id);
   if (pending.snapshot) {
-    const detail = await executeTool('driftpost_get_meta_ad_details', { campaign_id: pending.args.campaign_id }, { userId, token: accessToken, aiGrant }, port);
-    if (!detail?.campaign || metaActionFingerprint(detail.campaign) !== pending.snapshot) {
-      throw new Error('The campaign changed after this review. Ask the assistant to prepare a fresh confirmation.');
+    const campaignId = pending.args.campaign_id;
+    if (campaignId) {
+      const detail = await executeTool('driftpost_get_meta_ad_details', { campaign_id: campaignId }, { userId, token: accessToken, aiGrant }, port);
+      if (!detail?.campaign || metaActionFingerprint(detail.campaign) !== pending.snapshot) {
+        throw new Error('The campaign changed after this review. Ask the assistant to prepare a fresh confirmation.');
+      }
     }
   }
   const result = await executeTool(

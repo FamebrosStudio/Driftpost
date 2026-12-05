@@ -119,7 +119,17 @@ async function downloadSafeMedia(urlString, fallbackName = '') {
   ) {
     throw new Error('Media URL cannot point to a private or local network address.');
   }
-  const mediaRes = await fetch(mediaUrl, { signal: AbortSignal.timeout(45000) });
+  const mediaRes = await fetch(mediaUrl, { signal: AbortSignal.timeout(45000), redirect: 'manual' });
+  if ([301, 302, 303, 307, 308].includes(mediaRes.status)) {
+    const location = mediaRes.headers.get('location') || '';
+    let redirectHost = '';
+    try { redirectHost = new URL(location, mediaUrl).hostname.toLowerCase(); } catch { throw new Error('Media URL redirected to an invalid location.'); }
+    if (redirectHost === 'localhost' || redirectHost.endsWith('.local') || redirectHost.endsWith('.internal')
+      || /^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.)/.test(redirectHost)) {
+      throw new Error('Media URL cannot point to a private or local network address.');
+    }
+    throw new Error('Media URL redirects are not allowed. Use the final direct URL.');
+  }
   if (!mediaRes.ok) {
     throw new Error(`Could not download media URL (HTTP ${mediaRes.status}).`);
   }
@@ -690,7 +700,7 @@ async function resolveMcpUser(req, supabase) {
   if (token.startsWith('dpm_')) {
     const found = await findMcpAccessToken(supabase, token);
     if (!found) return null;
-    return { userId: found.userId, token, scopes: found.scopes || [...MCP_SCOPES] };
+    return { userId: found.user_id || found.userId, token, scopes: found.scopes || [...MCP_SCOPES] };
   }
 
   const { data, error } = await supabase.auth.getUser(token);

@@ -214,7 +214,7 @@ export default function MetaAdsLocationMap({
         radius_km: 25,
         country_code: String(result.address?.country_code || '').toUpperCase(),
       };
-      onChange([...locations, next]);
+      onChange((prev) => [...(Array.isArray(prev) ? prev : locations), next]);
       onSelect(next.id);
       setQuery('');
       mapRef.current?.setView([lat, lng], Math.max(mapRef.current.getZoom(), 11), { animate: true });

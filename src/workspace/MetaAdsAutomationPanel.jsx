@@ -881,7 +881,7 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
                           min={18}
                           max={60}
                           value={editAgeMin}
-                          onChange={(e) => setEditAgeMin(e.target.value)}
+                          onChange={(e) => setEditAgeMin(e.target.value === '' ? '' : String(Math.max(18, Math.min(65, Number(e.target.value) || 18))))}
                           aria-label="Minimum age"
                         />
                         <span>to</span>
@@ -890,7 +890,7 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
                           min={18}
                           max={65}
                           value={editAgeMax}
-                          onChange={(e) => setEditAgeMax(e.target.value)}
+                          onChange={(e) => setEditAgeMax(e.target.value === '' ? '' : String(Math.max(18, Math.min(65, Number(e.target.value) || 55))))}
                           aria-label="Maximum age"
                         />
                       </div>

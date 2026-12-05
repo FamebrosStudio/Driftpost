@@ -83,6 +83,8 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
   const storageKey = inline ? metaAdsStorageKey(userId, 'prompt') : null;
   const restoredKeyRef = useRef(null);
   const skipSaveRef = useRef(false);
+  const callbacksRef = useRef({ onMetaAdsDraft, onActionComplete, onNavigate, pageContext });
+  callbacksRef.current = { onMetaAdsDraft, onActionComplete, onNavigate, pageContext };
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState('');
@@ -114,12 +116,12 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
 
   useEffect(() => {
     if (hidden || (!open && !inline)) return undefined;
+    // Only steal focus on initial open or first message, not every stream event
     const frame = requestAnimationFrame(() => {
       listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' });
-      inputRef.current?.focus();
     });
     return () => cancelAnimationFrame(frame);
-  }, [messages, open, inline, hidden]);
+  }, [messages.length > 0, open, inline, hidden]);
 
   const updateMessage = (id, updater) => {
     setMessages((current) => current.map((item) => item.id === id ? updater(item) : item));
@@ -176,10 +178,10 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
         let eventData;
         try { eventData = JSON.parse(line); } catch { return; }
         if (eventData.type === 'meta_ads_form') {
-          onMetaAdsDraft?.(eventData.fields, eventData.summary);
+          callbacksRef.current.onMetaAdsDraft?.(eventData.fields, eventData.summary);
           updateMessage(assistantMessage.id, (item) => ({ ...item, content: eventData.summary || 'Setup updated. Review the fields before preparing your ad.' }));
         } else if (eventData.type === 'meta_ads_result') {
-          onActionComplete?.(eventData);
+          callbacksRef.current.onActionComplete?.(eventData);
         } else if (eventData.type === 'tool_start') {
           updateMessage(assistantMessage.id, (item) => ({
             ...item,
@@ -190,7 +192,7 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
             }],
           }));
         } else if (eventData.type === 'navigate') {
-          onNavigate(eventData.page);
+          callbacksRef.current.onNavigate?.(eventData.page);
         } else if (eventData.type === 'tool_result' || eventData.type === 'tool_error') {
           updateMessage(assistantMessage.id, (item) => {
             const activities = [...item.activities];

@@ -1803,6 +1803,43 @@ async function getMetaAdReadContext(req, { accountId = '', pageId = '' } = {}) {
   return { conn, userToken, assets };
 }
 
+app.post('/api/automations/meta-ads/duplicate', requireUser, strictBurstLimit, async (req, res) => {
+  try {
+    const level = String(req.body?.level || '');
+    const sourceId = String(req.body?.source_id || '').trim();
+    const connectionId = String(req.body?.connection_id || '').trim();
+    const conn = await getLatestMetaAdConnection(req.user.id, connectionId || null);
+    if (!conn?.encrypted_tokens) return res.status(400).json({ error: 'Connect Meta Ads first.' });
+    const userToken = String(decryptJson(conn.encrypted_tokens)?.access_token || '').trim();
+    if (!userToken) return res.status(400).json({ error: 'Reconnect Meta Ads first.' });
+    const { duplicateMetaChain } = await import('./meta-ads-duplicate.js');
+    const name = String(req.body?.name || '').slice(0, 180);
+    const dailyBudget = req.body?.daily_budget;
+    let result;
+    if (level === 'campaign') {
+      result = await duplicateMetaChain({ sourceCampaignId: sourceId, name, userToken });
+    } else if (level === 'adset') {
+      result = await duplicateMetaChain({ sourceAdsetId: sourceId, targetCampaignId: String(req.body?.target_campaign_id || ''), name, dailyBudget, userToken });
+    } else if (level === 'ad') {
+      result = await duplicateMetaChain({ sourceAdId: sourceId, targetAdsetId: String(req.body?.target_adset_id || ''), name, userToken });
+    } else if (level === 'chain') {
+      result = await duplicateMetaChain({
+        sourceCampaignId: String(req.body?.source_campaign_id || ''),
+        sourceAdsetId: String(req.body?.source_adset_id || ''),
+        sourceAdId: String(req.body?.source_ad_id || ''),
+        targetCampaignId: String(req.body?.target_campaign_id || ''),
+        targetAdsetId: String(req.body?.target_adset_id || ''),
+        name, dailyBudget, userToken,
+      });
+    } else {
+      return res.status(400).json({ error: 'Invalid duplication level.' });
+    }
+    res.json(result);
+  } catch (error) {
+    res.status(502).json({ error: String(error?.message || 'Duplication failed.').slice(0, 300) });
+  }
+});
+
 app.get('/api/automations/meta-ads/drafts/:id', requireUser, burstLimit, async (req, res) => {
   try {
     const { data: row, error } = await supabase.from('meta_ad_campaigns')
