@@ -1112,6 +1112,7 @@ async function uploadAdVideo({ adAccountId, buffer, filename, mimeType, userToke
   const videoId = String(data.id);
 
   // Wait for Meta video transcoding to finish so /adcreatives doesn't reject with "video not ready"
+  let isReady = false;
   for (let attempt = 0; attempt < 18; attempt++) {
     try {
       const statusData = await graphFetchJson(
@@ -1120,7 +1121,10 @@ async function uploadAdVideo({ adAccountId, buffer, filename, mimeType, userToke
         10000
       );
       const vStatus = String(statusData?.status?.video_status || '').toLowerCase();
-      if (vStatus === 'ready') break;
+      if (vStatus === 'ready') {
+        isReady = true;
+        break;
+      }
       if (vStatus === 'error') {
         throw new Error('Meta rejected this video during ad processing. Check aspect ratio/codec and retry.');
       }
@@ -1128,6 +1132,9 @@ async function uploadAdVideo({ adAccountId, buffer, filename, mimeType, userToke
       if (/Meta rejected this video/i.test(String(pollErr?.message || ''))) throw pollErr;
     }
     await new Promise((r) => setTimeout(r, 2500));
+  }
+  if (!isReady) {
+    throw new Error('Meta is still processing this video. Wait a few minutes, then retry publishing.');
   }
 
   return { video_id: videoId };
@@ -1161,8 +1168,14 @@ export function buildTargetingSpec(row) {
     ? t.placements.map((p) => String(p).toLowerCase())
     : DEFAULT_PLACEMENTS;
   const includeReels = requestedPlacements.includes('reels');
-  const includeFb = requestedPlacements.includes('facebook') && row.conversation_platform !== 'instagram';
-  const includeIg = requestedPlacements.includes('instagram') || row.conversation_platform === 'instagram';
+  let includeFb = requestedPlacements.includes('facebook') && row.conversation_platform !== 'instagram';
+  let includeIg = requestedPlacements.includes('instagram') || row.conversation_platform === 'instagram';
+  // Reels is a placement on both publishers, not a publisher itself. If the
+  // user selects Reels alone, don't silently fall back to all placements.
+  if (includeReels && !includeFb && !includeIg) {
+    includeFb = row.conversation_platform !== 'instagram';
+    includeIg = true;
+  }
 
   const publisherPlatforms = [];
   if (includeFb) {

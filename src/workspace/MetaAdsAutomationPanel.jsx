@@ -652,9 +652,9 @@ export default function MetaAdsAutomationPanel({ session }) {
 
   if (loading) {
     return (
-      <section className="ma-card ma-loading">
-        <Loader2 size={18} className="ma-spin" />
-        <span>Loading Meta Ad Automation…</span>
+      <section className="ma-card ma-loading" role="status" aria-live="polite">
+        <span className="ma-loading-mark"><Loader2 size={17} className="ma-spin" /></span>
+        <span><b>Loading Meta Ads</b><small>Checking your connection, ad accounts, and drafts…</small></span>
       </section>
     );
   }

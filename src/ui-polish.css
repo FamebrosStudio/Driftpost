@@ -1,0 +1,274 @@
+/* Focused polish for the review, analytics, history and preference screens. */
+
+#root .ws-settings-toggle {
+  position: relative !important;
+  display: inline-flex !important;
+  width: 46px !important;
+  min-width: 46px !important;
+  height: 26px !important;
+  min-height: 26px !important;
+  flex: 0 0 46px !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  padding: 2px !important;
+  border: 1px solid var(--mono-border-strong) !important;
+  border-radius: 999px !important;
+  background: var(--mono-surface-3) !important;
+  color: transparent !important;
+  box-shadow: none !important;
+}
+
+#root .ws-settings-toggle > span {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  overflow: hidden !important;
+  clip-path: inset(50%) !important;
+  white-space: nowrap !important;
+}
+
+#root .ws-settings-toggle::after {
+  content: "";
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 28%);
+  transform: translateX(0);
+  transition: transform 160ms ease;
+}
+
+#root .ws-settings-toggle.on {
+  border-color: var(--mono-primary-bg) !important;
+  background: var(--mono-primary-bg) !important;
+}
+
+#root .ws-settings-toggle.on::after {
+  transform: translateX(20px);
+}
+
+#root .ws-settings-toggle:focus-visible {
+  outline: 2px solid var(--mono-primary-bg) !important;
+  outline-offset: 3px !important;
+}
+
+#root .team-video-review-page > .team-review-main {
+  box-sizing: border-box;
+  width: min(1560px, calc(100% - 250px));
+  margin-left: 250px;
+  padding: 40px clamp(24px, 3.5vw, 56px) 110px;
+}
+
+#root .team-video-review-page .team-review-summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  min-height: 76px;
+  margin: 0 0 24px;
+  padding: 15px 18px;
+  border: 1px solid var(--mono-border);
+  border-radius: 16px;
+  background: var(--mono-surface);
+}
+
+#root .team-video-review-page .team-review-summary > span {
+  color: var(--mono-primary-bg);
+  font-size: 22px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+#root .team-video-review-page .team-review-summary > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+#root .team-video-review-page .team-review-summary small {
+  overflow: hidden;
+  color: var(--mono-ink-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#root .team-review-layout {
+  grid-template-columns: minmax(260px, .78fr) minmax(0, 1.7fr);
+  gap: 20px;
+}
+
+#root .team-review-list {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  min-height: 220px;
+  max-height: calc(100vh - 240px);
+  padding: 12px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  align-content: start;
+}
+
+#root .team-review-job {
+  display: grid !important;
+  flex: 0 0 auto;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px !important;
+  width: 100% !important;
+  height: auto !important;
+  min-height: max-content !important;
+  max-height: none !important;
+  padding: 13px !important;
+  overflow: visible !important;
+  border-radius: 12px !important;
+  text-align: left !important;
+  white-space: normal !important;
+}
+
+#root .team-review-job b,
+#root .team-review-job small {
+  display: block;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: normal !important;
+  line-height: 1.5;
+}
+
+#root .team-review-detail {
+  min-height: 300px;
+  gap: 16px;
+  padding: clamp(18px, 2.2vw, 28px);
+  border-radius: 16px !important;
+}
+
+#root .team-review-empty {
+  min-height: 260px;
+  gap: 10px;
+  padding: 24px;
+}
+
+#root .team-review-loading {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-height: 88px;
+  padding: 18px 20px;
+  border: 1px solid var(--mono-border);
+  border-radius: 16px;
+  background: var(--mono-surface);
+}
+
+#root .team-review-loading > div {
+  display: grid;
+  gap: 5px;
+}
+
+#root .team-review-loading small {
+  color: var(--mono-ink-2);
+  font-size: 12px;
+}
+
+#root .team-review-loading-mark {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  border: 2px solid var(--mono-border-strong);
+  border-top-color: var(--mono-primary-bg);
+  border-radius: 50%;
+  animation: ui-polish-spin .8s linear infinite;
+}
+
+@keyframes ui-polish-spin {
+  to { transform: rotate(360deg); }
+}
+
+#root .team-review-accounts input[type="checkbox"] {
+  accent-color: var(--mono-primary-bg);
+}
+
+#root .ws-main > .border-glow-card:has(.ws-account-picker) {
+  margin-bottom: 18px;
+}
+
+#root .ws-main > .border-glow-card:has(.ws-account-prompt) {
+  margin-top: 0;
+}
+
+#root .ws-platform-analytics-grid {
+  gap: 20px;
+}
+
+#root .ma-loading {
+  flex-direction: row;
+  align-items: center;
+  min-height: 84px;
+  gap: 13px;
+  border-color: var(--mono-border);
+  background: var(--mono-surface);
+  color: var(--mono-ink);
+}
+
+#root .ma-loading > span:last-child {
+  display: grid;
+  gap: 5px;
+}
+
+#root .ma-loading small {
+  color: var(--mono-ink-2);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+#root .ma-loading-mark {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--mono-primary-bg) 34%, var(--mono-border));
+  border-radius: 11px;
+  color: var(--mono-primary-bg);
+  background: color-mix(in srgb, var(--mono-primary-bg) 12%, var(--mono-surface));
+}
+
+#root .ma-loading .ma-spin {
+  animation: maSpin 1s linear infinite;
+}
+
+#root .ws-cursor-preview img {
+  filter: drop-shadow(0 1px 2px color-mix(in srgb, var(--mono-primary-bg) 55%, transparent));
+}
+
+@media (max-width: 760px) {
+  #root .team-video-review-page > .team-review-main {
+    width: 100%;
+    margin: 0;
+    padding: 24px 15px calc(100px + env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 760px) {
+  #root .team-video-review-page > .team-review-main,
+  #root .ws:has(> .ws-topbar[data-collapsed="true"]) > .team-review-main {
+    width: 100%;
+    margin: 0;
+    padding: 24px 15px calc(100px + env(safe-area-inset-bottom));
+  }
+
+  #root .team-review-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  #root .team-review-list {
+    min-height: 0;
+    max-height: 260px;
+  }
+
+  #root .team-review-summary {
+    margin-bottom: 16px;
+  }
+}

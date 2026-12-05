@@ -28,12 +28,12 @@ body,
   --mono-ink: #f3f5fa;
   --mono-ink-2: #a6adbd;
   --mono-ink-3: #788194;
-  --mono-primary-bg: #625bf1;
+  --mono-primary-bg: #2563eb;
   --mono-primary-ink: #ffffff;
-  --mono-accent-soft: rgba(98, 91, 241, 0.14);
-  --mono-accent-border: rgba(125, 137, 255, 0.4);
+  --mono-accent-soft: rgba(37, 99, 235, 0.16);
+  --mono-accent-border: rgba(96, 165, 250, 0.42);
   --mono-accent-cool: #43cdbd;
-  --mono-ring: rgba(125, 137, 255, 0.74);
+  --mono-ring: rgba(96, 165, 250, 0.76);
   --mono-radius-sm: 6px;
   --mono-radius-md: 8px;
   --mono-radius-lg: 12px;
@@ -103,13 +103,13 @@ html[data-theme="light"] #root .hist-shell {
   --mono-ink: #171a22;
   --mono-ink-2: #555e70;
   --mono-ink-3: #778094;
-  --mono-primary-bg: #5146e5;
+  --mono-primary-bg: #1d4ed8;
   --mono-primary-ink: #ffffff;
-  --mono-accent-soft: rgba(81, 70, 229, 0.08);
-  --mono-accent-border: rgba(81, 70, 229, 0.26);
+  --mono-accent-soft: rgba(29, 78, 216, 0.09);
+  --mono-accent-border: rgba(29, 78, 216, 0.28);
   --mono-accent-cool: #128b80;
-  --mono-ring: rgba(81, 70, 229, 0.56);
-  --hover: rgba(81, 70, 229, 0.05) !important;
+  --mono-ring: rgba(29, 78, 216, 0.58);
+  --hover: rgba(29, 78, 216, 0.05) !important;
   --acc-soft: var(--mono-accent-soft) !important;
 }
 
@@ -486,9 +486,9 @@ html[data-theme="light"] body {
 
 #root .auto-switch {
   box-sizing: border-box;
-  width: 52px;
-  height: 30px;
-  flex: 0 0 52px;
+  width: 46px;
+  height: 26px;
+  flex: 0 0 46px;
   overflow: hidden;
 }
 
@@ -507,8 +507,8 @@ html[data-theme="light"] body {
   box-sizing: border-box;
   top: 2px;
   left: 2px;
-  width: 24px;
-  height: 24px;
+  width: 20px;
+  height: 20px;
   border-radius: 50% !important;
   pointer-events: none;
   transition: transform 180ms cubic-bezier(.2, .8, .2, 1);
@@ -531,7 +531,7 @@ html[data-theme="light"] body {
 
 #root .auto-switch.is-on .auto-switch-thumb {
   background: var(--mono-primary-ink) !important;
-  transform: translateX(22px);
+  transform: translateX(20px);
 }
 
 /* Assistant dock: keep global button treatment from shifting its launcher,
@@ -549,7 +549,7 @@ html body #root .assistant-launcher {
   border: 1px solid var(--mono-border-strong) !important;
   border-radius: 50% !important;
   color: #fafafa !important;
-  background: linear-gradient(145deg, #6f6bfa, #4777ed 58%, #30a6bd) !important;
+  background: linear-gradient(145deg, #3b82f6, #1d4ed8 58%, #0f52ba) !important;
   box-shadow: 0 8px 24px rgba(35, 57, 130, .38), inset 0 1px 0 rgba(255, 255, 255, .22) !important;
 }
 
@@ -559,13 +559,13 @@ html body #root .assistant-launcher > svg {
   height: 22px !important;
   flex: 0 0 auto !important;
   margin: 0 !important;
-  transform: none !important;
+  transform: translate(2px, 1px) !important;
 }
 
 html body #root .assistant-launcher:hover,
 html body #root .assistant-launcher:active {
   color: #fafafa !important;
-  background: linear-gradient(145deg, #817cff, #588aff 58%, #40b8cf) !important;
+  background: linear-gradient(145deg, #3b82f6, #1d4ed8 58%, #0f52ba) !important;
   transform: none !important;
 }
 
@@ -1048,7 +1048,7 @@ html body #root .ws-nav-group-label {
 /* Console surfaces — distinct, layered graphite instead of one black slab. */
 html body #root .ws .ws-welcome {
   background:
-    radial-gradient(ellipse at 82% 8%, rgba(98, 91, 241, .18), transparent 38%),
+    radial-gradient(ellipse at 82% 8%, rgba(37, 99, 235, .18), transparent 38%),
     linear-gradient(130deg, color-mix(in srgb, var(--mono-surface-2) 74%, var(--mono-surface)), var(--mono-surface) 68%) !important;
 }
 

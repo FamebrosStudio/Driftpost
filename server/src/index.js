@@ -26,6 +26,7 @@ import { setVideoThumbnail, uploadVideoResumable, validAccessToken } from './you
 import { deleteFacebookPost, discoverInstagramAccount, exchangeMetaCode, facebookAuthorizationUrl, getMetaPages, longLivedToken, metaAuthorizationUrl, metaBusinessLoginUrl, metaConnectionErrorMessage, publishFacebook, publishInstagram, subscribeInstagramWebhooks, sendInstagramPrivateReply, subscribeFacebookWebhooks } from './meta.js';
 import { ALLOWED_OBJECTIVES, analyzeAdMedia, analyzeExistingMetaPost, CONVERSATION_PLATFORMS, DEFAULT_PLACEMENTS, extractVideoThumbnailBuffer, fetchMetaAdAssets, fetchMetaAdsets, fetchMetaCampaigns, fetchMetaMe, generateEngagementAdCopy, listPageRecentMedia, metaAdsAuthorizationUrl, pauseMetaAdCampaign, publishWithFundingCascade, resolveExistingMetaVideoLink, resolveMetaGeoLocation, resolveMetaInterests, searchMetaAdLibrary, updatePublishedMetaAd } from './meta-ads.js';
 import { normalizeMetaAdLocations, toMetaCustomGeoLocations } from './meta-ad-locations.js';
+import { requireSelectedMetaAdAccount, requireSelectedMetaAdset, validateMetaAdBudget } from './meta-ad-account-selection.js';
 import { createPkcePair, exchangeXCode, getXUser, xAuthorizationUrl } from './x.js';
 import { createXPost, deleteXPost, uploadXMedia, validXAccessToken } from './x-publish.js';
 import { assessVideoBrandMatch, chooseVideoCoverFrame, generateCaptions, inferLikelyVideoBrands } from './ai.js';
@@ -1899,6 +1900,11 @@ app.post('/api/automations/meta-ads/prepare', requireUser, strictBurstLimit, upl
     if (!verifiedAdAccount) {
       return res.status(403).json({ error: 'That Ad Account is not available to the connected Meta account. Refresh the account list and choose an accessible account.' });
     }
+    try {
+      requireSelectedMetaAdAccount(verifiedAssets.adAccounts, adAccountId);
+    } catch (error) {
+      return res.status(400).json({ error: error.message });
+    }
     const verifiedPage = verifiedAssets.pages.find((page) => page.id === pageId);
     if (!verifiedPage) {
       return res.status(403).json({ error: 'That Facebook Page is not available to the connected Meta account. Refresh the Page list and choose an accessible Page.' });
@@ -1938,9 +1944,11 @@ app.post('/api/automations/meta-ads/prepare', requireUser, strictBurstLimit, upl
     };
 
     const budgetType = 'daily';
-    const budgetAmount = Number.parseFloat(String(req.body?.budget_amount || ''));
-    if (!Number.isFinite(budgetAmount) || budgetAmount <= 0) {
-      return res.status(400).json({ error: 'Enter a valid positive daily budget.' });
+    let budgetAmount;
+    try {
+      budgetAmount = validateMetaAdBudget(req.body?.budget_amount, verifiedAdAccount);
+    } catch (error) {
+      return res.status(400).json({ error: error.message });
     }
 
     const startTime = new Date(String(req.body?.start_time || ''));
@@ -1973,8 +1981,11 @@ app.post('/api/automations/meta-ads/prepare', requireUser, strictBurstLimit, upl
           userToken,
         }),
           resolveMetaGeoLocation(locationSearchQuery, userToken),
-        ]);
+      ]);
       locationResolved = applyRequestedLocations(geo);
+      if (!requestedLocations.length && !geo.matched) {
+        return res.status(400).json({ error: `Meta could not verify “${locationQuery}” as a specific audience location. Choose a location from the map instead of targeting a broader country.` });
+      }
       finalMediaType = resolvedPost.media_type === 'image' ? 'image' : 'video';
       storagePath = `external:${resolvedPost.kind}:${resolvedPost.id}`;
       finalFilename = resolvedPost.permalink.slice(0, 180);
@@ -2014,6 +2025,9 @@ app.post('/api/automations/meta-ads/prepare', requireUser, strictBurstLimit, upl
         resolveMetaGeoLocation(locationSearchQuery, userToken),
       ]);
       locationResolved = applyRequestedLocations(locationResolved);
+      if (!requestedLocations.length && !locationResolved.matched) {
+        return res.status(400).json({ error: `Meta could not verify “${locationQuery}” as a specific audience location. Choose a location from the map instead of targeting a broader country.` });
+      }
     }
 
     // 3. Search Meta Ad Library + resolve real Meta Interest IDs in parallel
@@ -2141,13 +2155,40 @@ app.post('/api/automations/meta-ads/:id/approve', requireUser, strictBurstLimit,
 
     // Apply user's final approval edits cleanly
     const requestedAdAccountId = String(req.body?.ad_account_id ?? existing.ad_account_id ?? '').trim();
+    const isExistingAdsetDraft = Boolean(
+      existing.meta_adset_id
+      && (existing.parent_campaign_row_id || existing.media_analysis?.use_existing_adset)
+    );
+    if (isExistingAdsetDraft) {
+      const storedAccountId = String(existing.ad_account_id || '').replace(/^act_/, '');
+      const requestedAccountId = requestedAdAccountId.replace(/^act_/, '');
+      if (!storedAccountId || requestedAccountId !== storedAccountId) {
+        return res.status(400).json({ error: 'An ad added to an existing AdSet must stay in that AdSet’s original Ad Account.' });
+      }
+    }
     const approvedAssets = await fetchMetaAdAssets(userToken);
     const verifiedAdAccount = approvedAssets.adAccounts.find((account) => account.id === requestedAdAccountId);
     if (!verifiedAdAccount) {
       return res.status(403).json({ error: 'The selected Ad Account is not accessible through this Meta connection. Choose one of the available accounts and retry.' });
     }
+    try {
+      requireSelectedMetaAdAccount(approvedAssets.adAccounts, requestedAdAccountId);
+    } catch (error) {
+      return res.status(400).json({ error: error.message });
+    }
     if (existing.page_id && !approvedAssets.pages.some((page) => page.id === existing.page_id)) {
       return res.status(403).json({ error: 'The Facebook Page saved on this draft is no longer available to the connected Meta account. Reconnect Meta and prepare the ad again.' });
+    }
+    if (isExistingAdsetDraft) {
+      const adsets = await fetchMetaAdsets({ adAccountId: verifiedAdAccount.id, userToken });
+      try {
+        const verifiedAdset = requireSelectedMetaAdset(adsets, existing.meta_adset_id, existing.meta_campaign_id || '');
+        if (verifiedAdset.page_id && verifiedAdset.page_id !== existing.page_id) {
+          return res.status(403).json({ error: 'The saved Facebook Page does not match the selected AdSet identity. Prepare this ad again from the AdSet list.' });
+        }
+      } catch (error) {
+        return res.status(403).json({ error: error.message });
+      }
     }
     const nextAdAccountId = verifiedAdAccount.id;
     const nextAdAccountName = verifiedAdAccount.name;
@@ -2156,15 +2197,22 @@ app.post('/api/automations/meta-ads/:id/approve', requireUser, strictBurstLimit,
     const nextHeadline = String(req.body?.headline ?? existing.headline ?? '').trim().slice(0, 80);
     const nextPrefilled = String(req.body?.prefilled_message ?? existing.prefilled_message ?? '').trim().slice(0, 300);
     const nextLaunchStatus = req.body?.launch_status === 'PAUSED' ? 'PAUSED' : 'ACTIVE';
-    const nextBudget = req.body?.budget_amount !== undefined
-      ? Number.parseFloat(String(req.body.budget_amount))
-      : Number(existing.budget_amount);
+    let nextBudget = Number(existing.budget_amount);
     if (!nextPrimaryText) return res.status(400).json({ error: 'Primary text cannot be empty.' });
     if (!nextHeadline) return res.status(400).json({ error: 'Headline cannot be empty.' });
     if (existing.objective !== 'OUTCOME_AWARENESS' && !nextPrefilled) {
       return res.status(400).json({ error: existing.conversation_platform === 'lead_form' ? 'Lead form intro cannot be empty.' : 'Default pre-filled message cannot be empty.' });
     }
-    if (!Number.isFinite(nextBudget) || nextBudget <= 0) return res.status(400).json({ error: 'Budget must be a positive number.' });
+    if (!isExistingAdsetDraft) {
+      try {
+        nextBudget = validateMetaAdBudget(
+          req.body?.budget_amount !== undefined ? req.body.budget_amount : nextBudget,
+          verifiedAdAccount
+        );
+      } catch (error) {
+        return res.status(400).json({ error: error.message });
+      }
+    }
 
     const existingTargeting = existing.targeting || {};
     const nextAgeMin = Math.max(18, Math.min(60, Number(req.body?.age_min ?? existingTargeting.age_min) || 21));
@@ -2244,10 +2292,11 @@ app.post('/api/automations/meta-ads/:id/approve', requireUser, strictBurstLimit,
         thumbnailBuffer,
       });
 
-      const { data: updated } = await supabase
+      const finalStatus = published.launch_status === 'PAUSED' ? 'paused' : 'published';
+      const { data: updated, error: publishSaveError } = await supabase
         .from('meta_ad_campaigns')
         .update({
-          status: published.launch_status === 'PAUSED' ? 'paused' : 'published',
+          status: finalStatus,
           ad_account_id: published.ad_account_id || locked.ad_account_id,
           ad_account_name: published.ad_account_name || locked.ad_account_name,
           currency: published.currency || locked.currency,
@@ -2263,7 +2312,13 @@ app.post('/api/automations/meta-ads/:id/approve', requireUser, strictBurstLimit,
         .select('*')
         .single();
 
-      res.json({ campaign: updated || { ...locked, ...published, status: 'published' } });
+      if (publishSaveError || !updated) {
+        console.error('[meta-ads] Meta accepted ad but Driftpost could not save publish confirmation:', campaignRowId, publishSaveError?.message || 'No updated row returned');
+        return res.status(502).json({
+          error: `Meta accepted this ad (Campaign ID: ${published.meta_campaign_id || 'unknown'}), but Driftpost could not save its confirmation. Do not retry publishing; refresh Ads Manager and contact support to reconcile this draft.`,
+        });
+      }
+      res.json({ campaign: updated });
     } catch (metaErr) {
       const msg = String(metaErr?.message || 'Meta Marketing API rejected this ad.').slice(0, 600);
       await supabase
@@ -2291,11 +2346,16 @@ app.post('/api/automations/meta-ads/:id/reject', requireUser, strictBurstLimit, 
   if (row.status === 'published' || row.status === 'publishing') {
     return res.status(400).json({ error: 'Cannot reject an already published ad.' });
   }
-  await supabase
+  const { data: rejected, error: rejectError } = await supabase
     .from('meta_ad_campaigns')
     .update({ status: 'rejected' })
     .eq('id', id)
-    .eq('user_id', req.user.id);
+    .eq('user_id', req.user.id)
+    .in('status', ['pending_approval', 'failed'])
+    .select('id')
+    .maybeSingle();
+  if (rejectError) return res.status(500).json({ error: 'Could not discard this Meta ad draft.' });
+  if (!rejected) return res.status(409).json({ error: 'This ad changed state while you were discarding it. Refresh and try again.' });
   if (row.media_storage_path && !String(row.media_storage_path).startsWith('external:')) {
     await supabase.storage.from(BUCKET).remove([row.media_storage_path]).catch(() => {});
   }
@@ -2400,6 +2460,16 @@ app.patch('/api/automations/meta-ads/:id', requireUser, strictBurstLimit, async 
     const conn = await getLatestMetaAdConnection(req.user.id, row.connection_id || null);
     const userToken = conn?.encrypted_tokens ? String(decryptJson(conn.encrypted_tokens)?.access_token || '').trim() : '';
     if (!userToken) return res.status(400).json({ error: 'Reconnect Meta Ads to edit this campaign.' });
+    if (updates.daily_budget !== undefined) {
+      const assets = await fetchMetaAdAssets(userToken);
+      try {
+        const account = requireSelectedMetaAdAccount(assets.adAccounts, row.ad_account_id);
+        updates.daily_budget = validateMetaAdBudget(updates.daily_budget, account);
+        dbUpdates.budget_amount = updates.daily_budget;
+      } catch (error) {
+        return res.status(400).json({ error: error.message });
+      }
+    }
     const metaResult = await updatePublishedMetaAd({ row, userToken, updates });
     const { data: updated, error: saveError } = await supabase
       .from('meta_ad_campaigns')
@@ -2453,22 +2523,58 @@ app.post('/api/automations/meta-ads/prepare-in-adset', requireUser, strictBurstL
     if (!userToken) return res.status(400).json({ error: 'Reconnect Meta Ads first.' });
 
     const metaAdsetId = String(req.body?.meta_adset_id || '').trim();
-    const metaAdsetName = String(req.body?.meta_adset_name || '').trim();
-    const metaCampaignId = String(req.body?.meta_campaign_id || '').trim();
+    let metaAdsetName = String(req.body?.meta_adset_name || '').trim();
+    let metaCampaignId = String(req.body?.meta_campaign_id || '').trim();
     const adAccountId = String(req.body?.ad_account_id || '').trim();
-    const adAccountName = String(req.body?.ad_account_name || '').trim();
-    const currency = String(req.body?.currency || 'INR').trim().toUpperCase().slice(0, 8);
-    const pageId = String(req.body?.page_id || '').trim();
-    const pageName = String(req.body?.page_name || '').trim();
-    const instagramActorId = String(req.body?.instagram_actor_id || '').trim();
-    const whatsappNumber = String(req.body?.whatsapp_number || '').trim();
+    let adAccountName = String(req.body?.ad_account_name || '').trim();
+    let currency = String(req.body?.currency || 'INR').trim().toUpperCase().slice(0, 8);
+    let pageId = String(req.body?.page_id || '').trim();
+    let pageName = String(req.body?.page_name || '').trim();
+    let instagramActorId = String(req.body?.instagram_actor_id || '').trim();
+    let whatsappNumber = String(req.body?.whatsapp_number || '').trim();
 
     if (!metaAdsetId || !adAccountId) return res.status(400).json({ error: 'Select an existing Meta AdSet first.' });
     if (!pageId) return res.status(400).json({ error: 'Select the Facebook Page for this AdSet.' });
 
-    const rawObj = String(req.body?.objective || 'OUTCOME_ENGAGEMENT').trim().toUpperCase();
-    const objective = ALLOWED_OBJECTIVES.includes(rawObj) ? rawObj : 'OUTCOME_ENGAGEMENT';
-    const rawDestType = String(req.body?.destination_type || '').trim().toUpperCase();
+    const verifiedAssets = await fetchMetaAdAssets(userToken);
+    const verifiedAdAccount = verifiedAssets.adAccounts.find((account) => account.id === adAccountId);
+    if (!verifiedAdAccount) return res.status(403).json({ error: 'That Ad Account is not available to the connected Meta account.' });
+    try {
+      requireSelectedMetaAdAccount(verifiedAssets.adAccounts, adAccountId);
+    } catch (error) {
+      return res.status(400).json({ error: error.message });
+    }
+    const verifiedAdsets = await fetchMetaAdsets({ adAccountId: verifiedAdAccount.id, userToken });
+    let verifiedAdset;
+    try {
+      verifiedAdset = requireSelectedMetaAdset(verifiedAdsets, metaAdsetId, metaCampaignId);
+    } catch (error) {
+      return res.status(403).json({ error: error.message });
+    }
+    const selectedPageId = verifiedAdset.page_id || pageId;
+    if (verifiedAdset.page_id && pageId !== verifiedAdset.page_id) {
+      return res.status(400).json({ error: 'The selected Facebook Page does not match the Page identity configured on this AdSet.' });
+    }
+    const verifiedPage = verifiedAssets.pages.find((page) => page.id === selectedPageId);
+    if (!verifiedPage) return res.status(403).json({ error: 'The Page identity for this AdSet is not available to the connected Meta account.' });
+
+    // Treat browser-supplied account, campaign, AdSet, and Page metadata as
+    // display hints only; persist authoritative values returned by Meta.
+    metaAdsetName = verifiedAdset.name;
+    metaCampaignId = verifiedAdset.campaign_id;
+    adAccountName = verifiedAdAccount.name;
+    currency = String(verifiedAdAccount.currency || 'INR').trim().toUpperCase().slice(0, 8);
+    pageId = verifiedPage.id;
+    pageName = verifiedPage.name;
+    instagramActorId = verifiedPage.instagram_actor_id;
+    whatsappNumber = verifiedAdset.whatsapp_number || verifiedPage.whatsapp_number || '';
+
+    const rawObj = String(verifiedAdset.objective || 'OUTCOME_ENGAGEMENT').trim().toUpperCase();
+    if (!ALLOWED_OBJECTIVES.includes(rawObj)) {
+      return res.status(400).json({ error: `Adding an ad for the existing ${rawObj} objective is not supported.` });
+    }
+    const objective = rawObj;
+    const rawDestType = String(verifiedAdset.destination_type || '').trim().toUpperCase();
     const conversationPlatform = objective === 'OUTCOME_AWARENESS'
       ? 'none'
       : rawDestType === 'ON_AD'

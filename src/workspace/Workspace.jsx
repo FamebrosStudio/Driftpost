@@ -61,6 +61,7 @@ const MOOD_THEMES = [
   { id: 'sea', label: 'Sea', note: 'Deep Pelagic', bg: '#000000', panel: '#111113', color: '#a1a1aa' },
   { id: 'perfect', label: 'Perfect', note: 'Titanium Pro', bg: '#09090b', panel: '#111114', color: '#fafafa' },
 ];
+const CURSOR_STYLE_OPTIONS = CURSOR_STYLES.filter(({ id }) => ['precision', 'reticle', 'system'].includes(id));
 
 function getActiveAccentColor() {
   try {
@@ -237,7 +238,7 @@ export function WorkspaceNav({ page, onNavigate, email, onSignOut }) {
       run: () => applyMoodSelection(m.id, { clientX: window.innerWidth / 2, clientY: window.innerHeight / 2 }, () => setMood(m.id)),
     }));
     const cursorActions = !isMobileDevice
-      ? CURSOR_STYLES.map((c) => ({
+      ? CURSOR_STYLE_OPTIONS.map((c) => ({
           key: `cursor:${c.id}`,
           group: 'Cursor',
           label: `Cursor: ${c.label}`,
@@ -774,26 +775,17 @@ export function SettingsPage({ session, onNavigate, onSignOut }) {
   const showCursorSettings = !isMobile
     && (typeof window === 'undefined' || typeof window.matchMedia !== 'function' || window.matchMedia('(pointer: fine)').matches);
   const [tab, setTab] = useState('appearance');
-  const [mood, setMood] = useState(() => {
-    try {
-      const saved = localStorage.getItem('driftpost-console-mood');
-      if (saved && MOOD_THEMES.some((m) => m.id === saved)) return saved;
-      return localStorage.getItem('driftpost-console-theme') === 'light' ? 'light' : 'dark';
-    } catch {
-      return 'dark';
-    }
+  const [cursorStyle, setCursorStyleState] = useState(() => {
+    const savedStyle = getCursorStyle();
+    return CURSOR_STYLE_OPTIONS.some((item) => item.id === savedStyle)
+      ? savedStyle
+      : setCursorStyle('precision');
   });
-  const [cursorStyle, setCursorStyleState] = useState(() => getCursorStyle());
   const [sfxOn, setSfxOn] = useState(() => isSfxEnabled());
   const [reducedMotion, setReducedMotion] = useState(() => {
     try { return localStorage.getItem('driftpost-reduced-motion') === 'true'; }
     catch { return false; }
   });
-
-  const selectMood = (id, event = null) => {
-    const origin = event ? { clientX: event.clientX, clientY: event.clientY } : { clientX: window.innerWidth / 2, clientY: window.innerHeight / 2 };
-    applyMoodSelection(id, origin, () => setMood(id));
-  };
 
   const selectCursor = (id, event = null) => {
     const origin = event ? { clientX: event.clientX, clientY: event.clientY } : null;
@@ -840,38 +832,6 @@ export function SettingsPage({ session, onNavigate, onSignOut }) {
 
         {tab === 'appearance' && (
           <>
-            <section className="ws-panel ws-settings-section">
-              <div className="ws-settings-section-head">
-                <div>
-                  <span className="ws-eyebrow">Theme Studio</span>
-                  <h2>Color Themes & Moods</h2>
-                </div>
-                <span className="ws-settings-pill">{MOOD_THEMES.find((m) => m.id === mood)?.label || 'Midnight'}</span>
-              </div>
-              <div className="ws-mood-studio-grid" role="radiogroup" aria-label="Color theme mood">
-                {MOOD_THEMES.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={mood === item.id}
-                    className={mood === item.id ? 'ws-mood-card active' : 'ws-mood-card'}
-                    onClick={(e) => selectMood(item.id, e)}
-                  >
-                    <span className="ws-mood-swatches" aria-hidden="true">
-                      <i style={{ background: item.bg }} />
-                      <i style={{ background: item.panel }} />
-                      <i style={{ background: item.color }} />
-                    </span>
-                    <span className="ws-mood-card-copy">
-                      <b>{item.label}</b>
-                      <small>{item.note}</small>
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </section>
-
             {showCursorSettings && (
               <section className="ws-panel ws-settings-section">
                 <div className="ws-settings-section-head">
@@ -879,10 +839,10 @@ export function SettingsPage({ session, onNavigate, onSignOut }) {
                     <span className="ws-eyebrow">Pointer Studio</span>
                     <h2>Cursor Varieties</h2>
                   </div>
-                  <span className="ws-settings-pill">{CURSOR_STYLES.find((c) => c.id === cursorStyle)?.label || 'Precision Vector'}</span>
+                  <span className="ws-settings-pill">{CURSOR_STYLE_OPTIONS.find((c) => c.id === cursorStyle)?.label || 'Precision Vector'}</span>
                 </div>
                 <div className="ws-cursor-grid" role="radiogroup" aria-label="Cursor style">
-                  {CURSOR_STYLES.map((item) => (
+                  {CURSOR_STYLE_OPTIONS.map((item) => (
                     <button
                       key={item.id}
                       type="button"
@@ -891,7 +851,7 @@ export function SettingsPage({ session, onNavigate, onSignOut }) {
                       className={cursorStyle === item.id ? 'ws-cursor-card active' : 'ws-cursor-card'}
                       onClick={(e) => selectCursor(item.id, e)}
                     >
-                      <span className="ws-cursor-preview" aria-hidden="true"><img alt="" src={`data:image/svg+xml,${encodeURIComponent(item.svg.replaceAll('__ACCENT__', '#fafafa'))}`} /></span>
+                      <span className="ws-cursor-preview" aria-hidden="true"><img alt="" src={`data:image/svg+xml,${encodeURIComponent(item.svg.replaceAll('__ACCENT__', '#2563eb'))}`} /></span>
                       <span className="ws-mood-card-copy">
                         <b>{item.label}</b>
                         <small>{item.note}</small>

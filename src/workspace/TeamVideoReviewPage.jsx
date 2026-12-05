@@ -213,7 +213,7 @@ export default function TeamVideoReviewPage({ session, onNavigate, onSignOut, on
       {error && <p className="team-review-error" role="alert">{error}</p>}
       {notice && <p className="team-review-notice" role="status">{notice}</p>}
       {!loading && <section className="team-review-summary" aria-live="polite"><span>{String(jobs.length).padStart(2, '0')}</span><div><b>{jobs.length ? `${jobs.length} video${jobs.length === 1 ? '' : 's'} need a decision` : 'Inbox clear'}</b><small>{selectedJob ? `Reviewing ${selectedJob.file_name}` : 'Select a stopped video to inspect its evidence.'}</small></div><i className={jobs.length ? 'has-work' : ''} /></section>}
-      {loading ? <p className="team-video-empty">Loading stopped videos…</p> : <div className="team-review-layout">
+      {loading ? <section className="team-review-loading" role="status"><span className="team-review-loading-mark" aria-hidden="true" /><div><b>Loading review inbox</b><small>Checking held videos and destination accounts…</small></div></section> : <div className="team-review-layout">
         <MineralSurface className="bg-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.12} glowRadius={22}><aside className="team-review-list" aria-label="Stopped videos">
           {!jobs.length && <p className="team-video-empty">No videos are waiting for a brand decision.</p>}
           {jobs.map((job) => <button type="button" key={job.id} className={`team-review-job${selectedId === job.id ? ' active' : ''}`} onClick={() => setSelectedId(job.id)}>

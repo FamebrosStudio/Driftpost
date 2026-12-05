@@ -58,6 +58,7 @@ function LegacyPostedTab() {
 
 export function PostedTab({ token }) {
   const [posts, setPosts] = useState(readPostLog);
+  const [accountsById, setAccountsById] = useState({});
   const [busy, setBusy] = useState(null);
   const [notice, setNotice] = useState('');
   const [scheduleRows, setScheduleRows] = useState([]);
@@ -66,6 +67,20 @@ export function PostedTab({ token }) {
   const [deleteDialog, setDeleteDialog] = useState(null);
   const [selectedDeleteTargets, setSelectedDeleteTargets] = useState([]);
   const refresh = () => setPosts(readPostLog());
+  useEffect(() => {
+    let active = true;
+    api('/api/connections', token)
+      .then((data) => {
+        if (!active) return;
+        setAccountsById(Object.fromEntries(
+          (Array.isArray(data?.connections) ? data.connections : [])
+            .filter((connection) => connection?.id)
+            .map((connection) => [connection.id, connection.account_name || connection.name || ''])
+        ));
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [token]);
   const getTargets = (post) => Array.isArray(post.publishedPosts) && post.publishedPosts.length
     ? post.publishedPosts
     : (post.postId && post.connectionId ? [{ platform: post.platform, postId: post.postId, connectionId: post.connectionId }] : []);
@@ -159,10 +174,20 @@ export function PostedTab({ token }) {
     {posts.map((p) => {
       const targets = getTargets(p);
       const canDelete = targets.length > 0;
+      const destinationLabels = [...new Map(targets.map((target) => {
+        const platform = String(target.platform || p.platform || '').toLowerCase();
+        const platformLabel = platform ? `${platform[0].toUpperCase()}${platform.slice(1)}` : 'Platform';
+        const accountName = target.account_name
+          || accountsById[target.connectionId]
+          || (target.connectionId === p.connectionId ? accountsById[p.connectionId] : '')
+          || '';
+        return [`${platform}:${target.connectionId || ''}`, accountName ? `${platformLabel} · ${accountName}` : platformLabel];
+      })).values()];
       return <MineralSurface key={p.at} className="bg-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.12} glowRadius={22}><div  className="hist-row">
         <span className="hist-ic"><BrandIcon id={p.platform} size={15} /></span>
         <span className="hist-body">
           <b>{p.text ? (p.text.length > 90 ? p.text.slice(0, 90) + '…' : p.text) : p.platform}</b>
+          <small>{destinationLabels.length ? destinationLabels.join(' · ') : `${String(p.platform || 'Platform')[0].toUpperCase()}${String(p.platform || 'Platform').slice(1)}`}</small>
           <small>{fmtDate(p.at)}{p.url ? ' · ' : ''}{p.url && <a href={p.url} target="_blank" rel="noreferrer">View</a>}</small>
         </span>
         {canDelete && <button type="button" className="hist-mini danger" disabled={busy === p.at} title="Choose which platforms to delete this post from" onClick={() => openDeleteDialog(p)}>
