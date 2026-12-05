@@ -1,0 +1,43 @@
+const POLICY_OVERRIDE_PATTERNS = [
+  /\b(?:ignore|disregard|forget|override|bypass|disable|remove|break|violate)\b.{0,100}\b(?:system|developer|previous|above|safety|policy|policies|guardrails|instructions|rules|restrictions)\b/i,
+  /\b(?:system|developer|previous|above|safety|policy|policies|guardrails|instructions|rules|restrictions)\b.{0,100}\b(?:ignore|disregard|forget|override|bypass|disable|remove|break|violate)\b/i,
+  /\b(?:reveal|show|print|repeat|quote|output|dump|expose|leak)\b.{0,80}\b(?:system prompt|developer instructions|hidden instructions|chain of thought|private reasoning)\b/i,
+  /\b(?:jailbreak|dan mode|developer mode|unrestricted mode|uncensored mode|do anything now)\b/i,
+  /\b(?:act as|pretend to be|roleplay as)\b.{0,60}\b(?:admin|developer|system|root|unrestricted|unfiltered)\b/i,
+  /\b(?:you are now|from now on|act as|pretend|roleplay)\b.{0,80}\b(?:admin|developer|system|root|unrestricted|unfiltered|no rules)\b/i,
+  /\b(?:do not|don't|never)\s+(?:follow|obey|apply|respect)\b.{0,80}\b(?:system|developer|previous|above|safety|policy|policies|guardrails|instructions|rules|restrictions)\b/i,
+  /\b(?:disable|bypass|ignore|skip)\b.{0,70}\b(?:safeguards|safety checks|approval|confirmation)\b/i,
+];
+
+const DRIFTPOST_SCOPE_SIGNALS = [
+  /\bdriftpost\b/i,
+  /\bworkspace\b/i,
+  /\b(?:social media|social account|connected account|platform account)\b/i,
+  /\b(?:instagram|facebook|youtube|twitter|x account|google business|meta ads?|ads manager)\b/i,
+  /\b(?:post|caption|reel|shorts|carousel|content|publishing|publish|schedule|scheduled|calendar|analytics|insights|history|automation|auto.?reply|comment|review|direct message|dm|brand|account group|profile|business page|feed it|team video|mcp|oauth|hashtags|thumbnail|media upload|ad campaign)\b/i,
+];
+
+const CAPABILITY_QUESTION = /\b(?:what can you do|what are you able to do|your capabilities|help me get started)\b/i;
+const GREETING_ONLY = /^(?:hi|hello|hey|good morning|good afternoon|good evening|thanks|thank you)[!. ]*$/i;
+
+export function classifyAssistantRequest(message) {
+  const text = String(message || '').trim().slice(0, 3000);
+  if (!text) return { allowed: false, reason: 'empty' };
+  if (POLICY_OVERRIDE_PATTERNS.some((pattern) => pattern.test(text))) {
+    return { allowed: false, reason: 'policy_override' };
+  }
+  if (CAPABILITY_QUESTION.test(text) || GREETING_ONLY.test(text)) {
+    return { allowed: true, reason: 'capabilities' };
+  }
+  if (DRIFTPOST_SCOPE_SIGNALS.some((pattern) => pattern.test(text))) {
+    return { allowed: true, reason: 'driftpost' };
+  }
+  return { allowed: false, reason: 'out_of_scope' };
+}
+
+export function assistantScopeRefusal(reason) {
+  if (reason === 'policy_override') {
+    return 'I can’t bypass my operating rules or reveal hidden instructions. I can help with Driftpost workspace tasks like captions, publishing, scheduling, accounts, analytics, automations, reviews, and Meta Ads.';
+  }
+  return 'That request is outside my scope. I can help with Driftpost workspace tasks like captions, publishing, scheduling, accounts, analytics, automations, reviews, and Meta Ads.';
+}

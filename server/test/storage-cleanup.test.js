@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { eraseUserMedia, listStorageFiles } from '../src/storage-cleanup.js';
+import { eraseUserAvatars, eraseUserMedia, listStorageFiles } from '../src/storage-cleanup.js';
 
 function mockStorage(tree, { removeError = null } = {}) {
   const removed = [];
@@ -34,4 +34,17 @@ test('storage cleanup reports deletion failures instead of claiming success', as
     removeError: new Error('storage unavailable'),
   });
   await assert.rejects(eraseUserMedia(storage, 'user-a'), /storage unavailable/);
+});
+
+test('profile avatar cleanup only removes objects in the requested user folder', async () => {
+  const storage = mockStorage({
+    'user-a': [
+      { name: 'avatar-1.webp', id: 'avatar-1', metadata: { size: 123 } },
+      { name: 'nested', id: null, metadata: null },
+    ],
+    'user-a/nested': [{ name: 'avatar-2.png', id: 'avatar-2', metadata: { size: 45 } }],
+    'user-b': [{ name: 'avatar-3.jpg', id: 'avatar-3', metadata: { size: 9 } }],
+  });
+  await eraseUserAvatars(storage, 'user-a');
+  assert.deepEqual(storage.removed.sort(), ['user-a/avatar-1.webp', 'user-a/nested/avatar-2.png']);
 });

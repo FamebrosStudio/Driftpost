@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import BrandIcon from '../brand.jsx';
 import { api, listSchedules, cancelSchedule, moveSchedule, matchesSearchText, PLATFORMS } from '../lib.js';
 import CampaignComposer from './CampaignComposer.jsx';
@@ -11,10 +11,15 @@ import { getSupabase } from '../session.js';
 import {
   createDefaultDisplayName,
   diceBearAvatarUrl,
+  getProfileCustomAvatar,
   getProfileAvatarStyle,
   getProfileAvatarUrl,
   getProfileDisplayName,
+  MAX_PROFILE_AVATAR_BYTES,
+  profileAvatarExtension,
+  PROFILE_AVATAR_BUCKET,
   PROFILE_AVATAR_STYLES,
+  validateProfileAvatarFile,
 } from '../profile.js';
 import { useDevice } from '../utils/device.js';
 import { isSfxEnabled, setSfxEnabled } from '../utils/sfx.js';
@@ -179,11 +184,23 @@ export function WorkspaceNav({ page, onNavigate, email, user, onSignOut }) {
     if (!String(metadata.display_name || '').trim() || metadata.display_name === user.email) {
       defaults.display_name = getProfileDisplayName(user, email);
     }
-    const avatarStyle = getProfileAvatarStyle(user);
-    const generatedAvatar = diceBearAvatarUrl(user.id, avatarStyle);
-    if (metadata.avatar_style !== avatarStyle || metadata.avatar_url !== generatedAvatar) {
-      defaults.avatar_style = avatarStyle;
-      defaults.avatar_url = generatedAvatar;
+    const customAvatar = getProfileCustomAvatar(user);
+    if (customAvatar) {
+      if (metadata.avatar_type !== 'custom') defaults.avatar_type = 'custom';
+    } else {
+      const avatarStyle = getProfileAvatarStyle(user);
+      const generatedAvatar = diceBearAvatarUrl(user.id, avatarStyle);
+      if (
+        metadata.avatar_type !== 'dicebear'
+        || metadata.avatar_style !== avatarStyle
+        || metadata.avatar_url !== generatedAvatar
+        || metadata.avatar_path
+      ) {
+        defaults.avatar_type = 'dicebear';
+        defaults.avatar_style = avatarStyle;
+        defaults.avatar_url = generatedAvatar;
+        defaults.avatar_path = null;
+      }
     }
     if (!Object.keys(defaults).length) return undefined;
     let active = true;
@@ -830,6 +847,11 @@ export function SettingsPage({ session, onNavigate, onSignOut }) {
   });
   const [profileName, setProfileName] = useState(() => getProfileDisplayName(session?.user, email));
   const [avatarStyle, setAvatarStyle] = useState(() => getProfileAvatarStyle(session?.user));
+  const [avatarMode, setAvatarMode] = useState(() => getProfileCustomAvatar(session?.user) ? 'custom' : 'dicebear');
+  const [customAvatar, setCustomAvatar] = useState(() => getProfileCustomAvatar(session?.user));
+  const [avatarFile, setAvatarFile] = useState(null);
+  const [avatarFilePreview, setAvatarFilePreview] = useState('');
+  const avatarFileInput = useRef(null);
   const [profileBusy, setProfileBusy] = useState(false);
   const [profileError, setProfileError] = useState('');
   const [profileNotice, setProfileNotice] = useState('');
@@ -848,7 +870,27 @@ export function SettingsPage({ session, onNavigate, onSignOut }) {
   useEffect(() => {
     setProfileName(getProfileDisplayName(session?.user, email));
     setAvatarStyle(getProfileAvatarStyle(session?.user));
-  }, [session?.user?.id, session?.user?.user_metadata?.display_name, session?.user?.user_metadata?.avatar_style]);
+    const uploaded = getProfileCustomAvatar(session?.user);
+    setCustomAvatar(uploaded);
+    setAvatarMode(uploaded ? 'custom' : 'dicebear');
+  }, [
+    session?.user?.id,
+    session?.user?.user_metadata?.display_name,
+    session?.user?.user_metadata?.avatar_style,
+    session?.user?.user_metadata?.avatar_type,
+    session?.user?.user_metadata?.avatar_url,
+    session?.user?.user_metadata?.avatar_path,
+  ]);
+
+  useEffect(() => {
+    if (!avatarFile) {
+      setAvatarFilePreview('');
+      return undefined;
+    }
+    const preview = URL.createObjectURL(avatarFile);
+    setAvatarFilePreview(preview);
+    return () => URL.revokeObjectURL(preview);
+  }, [avatarFile]);
 
   const selectCursor = (id, event = null) => {
     const origin = event ? { clientX: event.clientX, clientY: event.clientY } : null;
@@ -860,23 +902,67 @@ export function SettingsPage({ session, onNavigate, onSignOut }) {
     setProfileBusy(true);
     setProfileError('');
     setProfileNotice('');
+    let uploadedPath = '';
     try {
       const client = await getSupabase();
       if (!client) throw new Error('Account settings are unavailable. Refresh and try again.');
       const displayName = profileName.trim().slice(0, 64) || createDefaultDisplayName(session?.user?.id, email);
-      const avatarUrl = diceBearAvatarUrl(session?.user?.id || email, avatarStyle);
+      const previousAvatar = getProfileCustomAvatar(session?.user);
+      let avatarUrl = diceBearAvatarUrl(session?.user?.id || email, avatarStyle);
+      let avatarPath = '';
+      if (avatarMode === 'custom') {
+        if (avatarFile) {
+          const validationError = validateProfileAvatarFile(avatarFile);
+          if (validationError) throw new Error(validationError);
+          const extension = profileAvatarExtension(avatarFile);
+          uploadedPath = `${session.user.id}/${crypto.randomUUID()}.${extension}`;
+          const bucket = client.storage.from(PROFILE_AVATAR_BUCKET);
+          const { error: uploadError } = await bucket.upload(uploadedPath, avatarFile, {
+            cacheControl: '31536000',
+            contentType: avatarFile.type,
+            upsert: false,
+          });
+          if (uploadError) throw uploadError;
+          avatarPath = uploadedPath;
+          avatarUrl = bucket.getPublicUrl(avatarPath).data.publicUrl;
+        } else if (customAvatar?.url && customAvatar?.path) {
+          avatarUrl = customAvatar.url;
+          avatarPath = customAvatar.path;
+        } else {
+          throw new Error('Choose an avatar style or upload your photo first.');
+        }
+      }
       const { error } = await client.auth.updateUser({
-        data: { display_name: displayName, avatar_style: avatarStyle, avatar_url: avatarUrl },
+        data: {
+          display_name: displayName,
+          avatar_type: avatarMode,
+          avatar_style: avatarMode === 'dicebear' ? avatarStyle : null,
+          avatar_url: avatarUrl,
+          avatar_path: avatarPath || null,
+        },
       });
       if (error) throw error;
       setProfileName(displayName);
+      setCustomAvatar(avatarMode === 'custom' ? { url: avatarUrl, path: avatarPath } : null);
+      setAvatarFile(null);
       setProfileNotice('Your profile was saved.');
+      if (previousAvatar?.path && previousAvatar.path !== avatarPath) {
+        await client.storage.from(PROFILE_AVATAR_BUCKET).remove([previousAvatar.path]).catch(() => {});
+      }
     } catch (error) {
+      if (uploadedPath) {
+        const client = await getSupabase().catch(() => null);
+        if (client) await client.storage.from(PROFILE_AVATAR_BUCKET).remove([uploadedPath]).catch(() => {});
+      }
       setProfileError(error?.message || 'Could not save your profile.');
     } finally {
       setProfileBusy(false);
     }
   };
+
+  const profileAvatarPreview = avatarMode === 'custom'
+    ? avatarFilePreview || customAvatar?.url || diceBearAvatarUrl(session?.user?.id || email, avatarStyle)
+    : diceBearAvatarUrl(session?.user?.id || email, avatarStyle);
 
   useEffect(() => {
     document.documentElement.dataset.motion = reducedMotion ? 'reduced' : 'full';
@@ -1003,7 +1089,7 @@ export function SettingsPage({ session, onNavigate, onSignOut }) {
             <div className="ws-profile-editor">
               <div className="ws-profile-editor-top">
                 <ProfileAvatar
-                  src={diceBearAvatarUrl(session?.user?.id || email, avatarStyle)}
+                  src={profileAvatarPreview}
                   className="ws-profile-preview"
                 />
                 <div>
@@ -1025,23 +1111,69 @@ export function SettingsPage({ session, onNavigate, onSignOut }) {
               <div className="ws-profile-avatar-field">
                 <div>
                   <b>Choose an avatar</b>
-                  <small>Illustrated avatars from the open-source DiceBear library.</small>
+                  <small>Choose a style or upload your own JPG, PNG, WebP, or AVIF image (up to 3 MB).</small>
                 </div>
                 <div className="ws-profile-avatar-options" role="radiogroup" aria-label="Profile avatar style">
                   {PROFILE_AVATAR_STYLES.map((style) => (
                     <button
                       type="button"
                       key={style.id}
-                      className={avatarStyle === style.id ? 'ws-avatar-choice active' : 'ws-avatar-choice'}
+                      className={avatarMode === 'dicebear' && avatarStyle === style.id ? 'ws-avatar-choice active' : 'ws-avatar-choice'}
                       role="radio"
-                      aria-checked={avatarStyle === style.id}
-                      onClick={() => setAvatarStyle(style.id)}
+                      aria-checked={avatarMode === 'dicebear' && avatarStyle === style.id}
+                      onClick={() => {
+                        setAvatarStyle(style.id);
+                        setAvatarMode('dicebear');
+                        setAvatarFile(null);
+                      }}
                     >
                       <img src={diceBearAvatarUrl(session?.user?.id || email, style.id)} alt="" />
                       <span>{style.label}</span>
                     </button>
                   ))}
+                  {(customAvatar || avatarFile) && (
+                    <button
+                      type="button"
+                      className={avatarMode === 'custom' ? 'ws-avatar-choice active' : 'ws-avatar-choice'}
+                      role="radio"
+                      aria-checked={avatarMode === 'custom'}
+                      onClick={() => setAvatarMode('custom')}
+                    >
+                      <img src={avatarFilePreview || customAvatar?.url} alt="" />
+                      <span>My photo</span>
+                    </button>
+                  )}
                 </div>
+                <input
+                  ref={avatarFileInput}
+                  className="ws-avatar-file-input"
+                  type="file"
+                  accept=".jpg,.jpeg,.png,.webp,.avif,image/jpeg,image/png,image/webp,image/avif"
+                  aria-label="Upload your profile picture"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = '';
+                    if (!file) return;
+                    const error = validateProfileAvatarFile(file);
+                    if (error) {
+                      setProfileError(error);
+                      setProfileNotice('');
+                      return;
+                    }
+                    setProfileError('');
+                    setAvatarFile(file);
+                    setAvatarMode('custom');
+                    setProfileNotice('Photo selected. Save your profile to apply it.');
+                  }}
+                />
+                <button
+                  type="button"
+                  className="ws-avatar-upload-action"
+                  onClick={() => avatarFileInput.current?.click()}
+                >
+                  <Icon name="upload" size={15} />
+                  <span>{avatarFile || customAvatar ? 'Choose a different photo' : 'Upload your photo'}</span>
+                </button>
               </div>
               {profileError && <p className="ws-profile-message is-error" role="alert">{profileError}</p>}
               {profileNotice && <p className="ws-profile-message" role="status">{profileNotice}</p>}

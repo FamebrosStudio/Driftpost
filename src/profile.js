@@ -1,9 +1,33 @@
 export const PROFILE_AVATAR_STYLES = [
-  { id: 'lorelei', label: 'Illustrated' },
-  { id: 'notionists', label: 'Minimal' },
-  { id: 'avataaars', label: 'Classic' },
-  { id: 'adventurer', label: 'Playful' },
+  { id: 'micah', label: 'Portrait' },
+  { id: 'thumbs', label: 'Friendly' },
+  { id: 'shapes', label: 'Abstract' },
+  { id: 'bottts-neutral', label: 'Tech' },
 ];
+
+export const PROFILE_AVATAR_BUCKET = 'driftpost-avatars';
+export const MAX_PROFILE_AVATAR_BYTES = 3 * 1024 * 1024;
+
+const PROFILE_AVATAR_TYPES = new Map([
+  ['image/jpeg', 'jpg'],
+  ['image/png', 'png'],
+  ['image/webp', 'webp'],
+  ['image/avif', 'avif'],
+]);
+
+export function validateProfileAvatarFile(file) {
+  if (!file || typeof file !== 'object') return 'Choose an image to upload.';
+  if (!PROFILE_AVATAR_TYPES.has(String(file.type || '').toLowerCase())) {
+    return 'Use a JPG, PNG, WebP, or AVIF image.';
+  }
+  if (!Number.isFinite(file.size) || file.size <= 0) return 'The selected image is empty.';
+  if (file.size > MAX_PROFILE_AVATAR_BYTES) return 'Profile images must be 3 MB or smaller.';
+  return '';
+}
+
+export function profileAvatarExtension(file) {
+  return PROFILE_AVATAR_TYPES.get(String(file?.type || '').toLowerCase()) || '';
+}
 
 function stableHash(value) {
   let hash = 2166136261;
@@ -36,6 +60,22 @@ export function getProfileAvatarStyle(user) {
   return PROFILE_AVATAR_STYLES.some((item) => item.id === style) ? style : PROFILE_AVATAR_STYLES[0].id;
 }
 
+export function getProfileCustomAvatar(user) {
+  const metadata = user?.user_metadata || {};
+  const userId = String(user?.id || '');
+  const path = String(metadata.avatar_path || '');
+  const prefix = `${userId}/`;
+  const fileName = path.startsWith(prefix) ? path.slice(prefix.length) : '';
+  const url = String(metadata.avatar_url || '');
+  if (
+    metadata.avatar_type !== 'custom'
+    || !userId
+    || !/^[a-z0-9-]{36}\.(?:jpg|png|webp|avif)$/i.test(fileName)
+    || !/^https:\/\//i.test(url)
+  ) return null;
+  return { url, path };
+}
+
 export function diceBearAvatarUrl(seed, style = PROFILE_AVATAR_STYLES[0].id) {
   const safeStyle = PROFILE_AVATAR_STYLES.some((item) => item.id === style) ? style : PROFILE_AVATAR_STYLES[0].id;
   const avatarSeed = stableHash(seed || 'driftpost');
@@ -48,7 +88,9 @@ export function diceBearAvatarUrl(seed, style = PROFILE_AVATAR_STYLES[0].id) {
 }
 
 export function getProfileAvatarUrl(user) {
-  // OAuth provider photos can be logos or business imagery. The profile UI
-  // offers DiceBear styles only, so always render the selected generated avatar.
+  const customAvatar = getProfileCustomAvatar(user);
+  if (customAvatar) return customAvatar.url;
+  // OAuth provider photos can be logos or business imagery. Use a generated
+  // avatar unless the user explicitly uploaded a profile image.
   return diceBearAvatarUrl(user?.id || user?.email, getProfileAvatarStyle(user));
 }

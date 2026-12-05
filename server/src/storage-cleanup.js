@@ -31,3 +31,11 @@ export async function eraseUserMedia(storage, userId) {
     if (error) throw error;
   }
 }
+
+export async function eraseUserAvatars(storage, userId) {
+  const files = await listStorageFiles(storage, userId);
+  for (let offset = 0; offset < files.length; offset += 100) {
+    const { error } = await storage.remove(files.slice(offset, offset + 100));
+    if (error) throw error;
+  }
+}

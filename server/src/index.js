@@ -36,7 +36,7 @@ import { scheduleIdentity } from './schedule-fields.js';
 import { deleteResultsStatus } from './delete-results.js';
 import { runAutomationAction } from './automation-events.js';
 import { automationComment, automationWebhookSubscriptions, commentAutomationDecision, commentReplyEdge, commentReplyModes, incomingMessageReply, incomingMessageReplyText, matchesAutomationKeyword, validateAutomationRules } from './meta-automation-payloads.js';
-import { eraseUserMedia } from './storage-cleanup.js';
+import { eraseUserAvatars, eraseUserMedia } from './storage-cleanup.js';
 import { enabledInstagramCollaborators, instagramCaptionRequiredError, nonEmptyCaption } from './caption-guards.js';
 import { createTemporaryMediaUrl, isOwnedMediaPath, isValidPreuploadedMedia } from './media-links.js';
 import { canUsePrivateBrandData } from './brand-access.js';
@@ -3176,6 +3176,7 @@ app.delete('/api/account', requireUser, limit({ windowMs: 60 * 1000, max: 5, key
   try {
     const uid = req.user.id;
     await eraseUserMedia(supabase.storage.from(BUCKET), uid);
+    await eraseUserAvatars(supabase.storage.from('driftpost-avatars'), uid);
     await forgetUser(supabase, uid);
     const c = await supabase.from('platform_connections').delete().eq('user_id', uid);
     if (c.error) throw c.error;

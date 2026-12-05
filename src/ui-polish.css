@@ -239,7 +239,7 @@
 
 #root .ws-profile-avatar-options {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
   min-width: 0;
   gap: 8px;
 }
@@ -282,6 +282,44 @@
   border-color: var(--mono-primary-bg) !important;
   color: var(--mono-ink) !important;
   background: color-mix(in srgb, var(--mono-primary-bg) 10%, var(--mono-surface)) !important;
+}
+
+#root .ws-avatar-file-input {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  overflow: hidden !important;
+  clip-path: inset(50%) !important;
+  white-space: nowrap !important;
+}
+
+#root .ws-avatar-upload-action {
+  display: inline-flex;
+  width: fit-content;
+  min-height: 38px !important;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 12px !important;
+  border: 1px dashed var(--mono-primary-bg) !important;
+  border-radius: 10px !important;
+  color: var(--mono-primary-bg) !important;
+  background: color-mix(in srgb, var(--mono-primary-bg) 7%, var(--mono-surface)) !important;
+  font-size: 11px !important;
+  font-weight: 650;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, transform 140ms ease !important;
+}
+
+#root .ws-avatar-upload-action:hover {
+  border-style: solid !important;
+  background: color-mix(in srgb, var(--mono-primary-bg) 14%, var(--mono-surface)) !important;
+  transform: translateY(-1px);
+}
+
+#root .ws-avatar-upload-action:focus-visible {
+  outline: 2px solid var(--mono-primary-bg) !important;
+  outline-offset: 3px !important;
 }
 
 #root .ws-profile-save {
@@ -341,6 +379,10 @@
   #root .ws-profile-save {
     width: 100%;
     justify-self: stretch;
+  }
+
+  #root .ws-avatar-upload-action {
+    width: 100%;
   }
 }
 
