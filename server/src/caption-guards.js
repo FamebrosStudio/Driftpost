@@ -278,6 +278,10 @@ export function captionFillerIssues(text, { platform = '' } = {}) {
   return issues;
 }
 
+export function captionValidationMatch(message) {
+  return /^caption quality check:\s*(instagram|facebook|youtube|x)(?: and (?:instagram|facebook|youtube|x))?(?: caption)? (has no useful caption body|mentions another brand|title is missing or too long|footer and metadata exceed \d+ characters|exceeds \d+ characters|uses filler phrase|captions are nearly identical)/i.exec(String(message || ''));
+}
+
 const normalizedBody = (value) => String(value || '')
   .normalize('NFKC')
   .toLowerCase()

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   captionBodiesNearlyIdentical,
   captionFillerIssues,
+  captionValidationMatch,
   enabledInstagramCollaborators,
   formatKeywordBracket,
   instagramCaptionRequiredError,
@@ -173,6 +174,12 @@ test('the filler gate names the platform and the banned phrase', () => {
       'instagram caption uses filler phrase "transformation journey"',
     ],
   );
+});
+
+test('filler validation errors with the caption word map to user-fixable validation', () => {
+  assert.equal(captionValidationMatch('caption quality check: instagram caption uses filler phrase "generic discover opening"')?.[1], 'instagram');
+  assert.equal(captionValidationMatch('caption quality check: facebook uses filler phrase "delve"')?.[1], 'facebook');
+  assert.equal(captionValidationMatch('caption quality check: instagram and facebook captions are nearly identical')?.[2], 'captions are nearly identical');
 });
 
 test('the filler gate leaves ordinary business vocabulary and clean copy alone', () => {
