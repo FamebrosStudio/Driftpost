@@ -3285,6 +3285,13 @@ app.post('/api/ai/captions', requireUser, requireCaptionAiAccess, (req, res, nex
     // Non-team users may use a supplied brand/project name as a plain label,
     // but cannot resolve private catalogue IDs, facts, contacts or voice data.
     const brandLabel = privateBrandAccess ? submittedBrandLabel : '';
+    // Feed It records live in object storage so a fresh API instance can read
+    // them. Hydrate before resolving the selected brand or assembling its RAG
+    // prompt; otherwise manual captions silently fall back to generic copy.
+    const fedBrandsReady = privateBrandAccess ? await hydrateFedBrandsFromCloud() : true;
+    if (!fedBrandsReady && (requestedBrandId || brandLabel.trim())) {
+      return res.status(503).json({ error: 'Saved brand guidance could not be loaded. Retry caption generation so the correct brand data is applied.' });
+    }
     // Resolved once and reused: the brand's confirmed contacts are the
     // allow-list that stops PII scrubbing from deleting a public business
     // phone number out of a caption footer.
@@ -3538,6 +3545,9 @@ app.post('/api/ai/consent/revoke', requireUser, burstLimit, async (req, res) => 
 // The user approved or published a caption: promote it to a future example.
 app.post('/api/ai/feedback', requireUser, requireAiAccess, burstLimit, async (req, res) => {
   try {
+    if (canUsePrivateBrandData(req.user) && !await hydrateFedBrandsFromCloud()) {
+      return res.status(503).json({ error: 'Saved brand guidance could not be loaded. Please retry.' });
+    }
     if (!(await hasPersonalisationConsent(supabase, req.user.id))) {
       // No consent means no storage, so there is nothing to approve. This is a
       // normal outcome, not an error the user needs to see.
@@ -3568,6 +3578,9 @@ app.get('/api/ai/brands', requireUser, burstLimit, async (req, res) => {
     return res.status(403).json({ error: 'Saved brand profiles are unavailable for this account.' });
   }
   try {
+    if (!await hydrateFedBrandsFromCloud()) {
+      return res.status(503).json({ error: 'Saved brand profiles could not be loaded. Please retry.' });
+    }
     const { searchBrands } = await import('./brand-memory/index.js');
     const requested = Number.parseInt(String(req.query?.limit || '8'), 10);
     const count = Number.isFinite(requested) ? Math.max(1, Math.min(200, requested)) : 8;
@@ -3580,6 +3593,9 @@ app.get('/api/ai/brands', requireUser, burstLimit, async (req, res) => {
 // Save an approved caption / correction into memory (no LLM call, file append).
 app.post('/api/ai/learn', requireUser, requireAiAccess, burstLimit, async (req, res) => {
   try {
+    if (canUsePrivateBrandData(req.user) && !await hydrateFedBrandsFromCloud()) {
+      return res.status(503).json({ error: 'Saved brand guidance could not be loaded. Please retry.' });
+    }
     const { resolveBrand, learnBrand } = await import('./brand-memory/index.js');
     const q = String(req.body?.brand || '').slice(0, 160);
     const hit = resolveBrand(q);
@@ -3601,22 +3617,26 @@ let fedBrandsHydrated = false;
 let fedBrandsHydratePromise = null;
 
 async function hydrateFedBrandsFromCloud() {
-  if (fedBrandsHydrated) return;
+  if (fedBrandsHydrated) return true;
   if (fedBrandsHydratePromise) return fedBrandsHydratePromise;
   fedBrandsHydratePromise = (async () => {
     try {
       const { data, error } = await supabase.storage.from(BUCKET).download(FED_BRANDS_STORAGE_KEY);
       if (error || !data) {
+        const status = Number(error?.statusCode || error?.status || 0);
+        if (error && status !== 404) throw error;
         fedBrandsHydrated = true;
-        return;
+        return true;
       }
       const text = await data.text();
       const bundle = JSON.parse(text);
       const { hydrateFedBrandsBundle } = await import('./brand-memory/index.js');
       hydrateFedBrandsBundle(bundle);
       fedBrandsHydrated = true;
+      return true;
     } catch (e) {
       console.warn('[feed-it] cloud hydrate skipped:', e?.message || e);
+      return false;
     } finally {
       fedBrandsHydratePromise = null;
     }
@@ -4012,6 +4032,9 @@ app.post('/api/intake/drive/jobs/:jobId/review', requireUser, async (req, res) =
   }
   if (action !== 'send') return res.status(400).json({ error: 'Choose Send or Stop.' });
 
+  if (!await hydrateFedBrandsFromCloud()) {
+    return res.status(503).json({ error: 'Saved brand profiles could not be loaded. Please retry before sending.' });
+  }
   const brandId = String(req.body?.brand_id || '').slice(0, 160);
   const connectionIds = [...new Set((Array.isArray(req.body?.connection_ids) ? req.body.connection_ids : []).map((id) => String(id || '')).filter(Boolean))];
   if (!brandId || !connectionIds.length || connectionIds.length > 25) return res.status(400).json({ error: 'Choose a saved brand and at least one connected destination.' });

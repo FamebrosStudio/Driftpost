@@ -62,8 +62,11 @@ test('Feed It preserves product, audience, rules, and the approved footer in cap
   ].join('\n');
   const saved = feedBrand({ rawText: sampleText });
   try {
-    const profile = getBrandById(saved.id);
-    const prompt = fullPack(profile);
+    const bundle = exportFedBrandsBundle();
+    assert.ok(bundle.deepFiles[`auto-${saved.id}.json`]);
+    assert.equal(deleteFedBrand(saved.id), true);
+    assert.ok(hydrateFedBrandsBundle(bundle) >= 1);
+    const prompt = fullPack(getBrandById(saved.id));
     assert.match(prompt, /Custom solid-wood dining tables made to order/);
     assert.match(prompt, /Homeowners furnishing a new home/);
     assert.match(prompt, /Never claim a wood species unless it is confirmed/);
