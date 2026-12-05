@@ -21,6 +21,10 @@ const APPROVAL_TOOLS = new Set([
   'driftpost_approve_meta_ad',
   'driftpost_delete_published_post',
   'driftpost_reject_meta_ad',
+  'driftpost_duplicate_meta_campaign',
+  'driftpost_duplicate_meta_adset',
+  'driftpost_duplicate_meta_ad',
+  'driftpost_duplicate_meta_chain',
 ]);
 const MAX_TOOL_STEPS = 8;
 const PENDING_TTL_MS = 10 * 60 * 1000;
@@ -43,6 +47,7 @@ const PARALLEL_SAFE_TOOLS = new Set([
   'driftpost_list_business_reviews',
   'driftpost_list_permissions',
   'driftpost_search_web',
+  'driftpost_market_optimization',
   'driftpost_list_meta_campaigns',
   'driftpost_list_meta_adsets',
   'driftpost_search_meta_locations',
@@ -55,7 +60,8 @@ const META_ONLY_TOOLS = new Set([
   'driftpost_list_meta_campaigns', 'driftpost_list_meta_adsets', 'driftpost_search_meta_locations',
   'driftpost_search_meta_interests', 'driftpost_list_meta_page_posts', 'driftpost_get_meta_ad_details',
   'driftpost_search_meta_ad_library', 'driftpost_update_meta_ad_draft', 'driftpost_reject_meta_ad',
-  'driftpost_prepare_meta_ad_in_adset',
+  'driftpost_prepare_meta_ad_in_adset', 'driftpost_duplicate_meta_campaign', 'driftpost_duplicate_meta_adset',
+  'driftpost_duplicate_meta_ad', 'driftpost_duplicate_meta_chain', 'driftpost_market_optimization',
 ]);
 const META_OPERATOR_TOOLS = new Set([
   ...META_ONLY_TOOLS, 'driftpost_get_meta_ad_assets', 'driftpost_list_meta_ads',
@@ -63,7 +69,7 @@ const META_OPERATOR_TOOLS = new Set([
   'driftpost_list_accounts', 'driftpost_search_accounts', 'driftpost_get_brand_profile',
   'driftpost_list_account_groups', 'driftpost_list_permissions',
 ]);
-const META_APPROVAL_TOOLS = new Set(['driftpost_approve_meta_ad', 'driftpost_edit_published_ad', 'driftpost_reject_meta_ad']);
+const META_APPROVAL_TOOLS = new Set(['driftpost_approve_meta_ad', 'driftpost_edit_published_ad', 'driftpost_reject_meta_ad', 'driftpost_duplicate_meta_campaign', 'driftpost_duplicate_meta_adset', 'driftpost_duplicate_meta_ad', 'driftpost_duplicate_meta_chain']);
 
 const webSearchTool = {
   type: 'function',
@@ -269,6 +275,21 @@ export function metaActionReview(name, args, campaign) {
     review.push({ label: 'Shared-object impact', value: `Budget, schedule and targeting affect every ad in AdSet ${campaign?.meta_adset_id || '(unknown)'}. Status/name can affect campaign ${campaign?.meta_campaign_id || '(unknown)'} and sibling ads. Activation does not guarantee a paused child ad resumes.` });
   }
   if (name === 'driftpost_approve_meta_ad') review.push({ label: 'Spending', value: launch === 'PAUSED' ? 'Creates Meta objects paused; does not request active delivery.' : 'ACTIVE delivery may begin spending. No automatic retry after an uncertain outcome.' });
+  if (name.startsWith('driftpost_duplicate_')) {
+    review.length = 0;
+    const dupLevel = name.includes('campaign') ? 'Campaign' : name.includes('adset') ? 'AdSet' : name.includes('chain') ? 'Campaign chain' : 'Ad';
+    review.push({ label: 'Action', value: `Duplicate ${dupLevel} as PAUSED copy` });
+    if (args.meta_campaign_id || args.source_campaign_id) review.push({ label: 'Source campaign', value: String(args.meta_campaign_id || args.source_campaign_id) });
+    if (args.meta_adset_id || args.source_adset_id) review.push({ label: 'Source AdSet', value: String(args.meta_adset_id || args.source_adset_id) });
+    if (args.meta_ad_id || args.source_ad_id) review.push({ label: 'Source ad', value: String(args.meta_ad_id || args.source_ad_id) });
+    if (args.target_campaign_id) review.push({ label: 'Target campaign', value: String(args.target_campaign_id) });
+    if (args.target_adset_id) review.push({ label: 'Target AdSet', value: String(args.target_adset_id) });
+    if (args.name) review.push({ label: 'New name', value: String(args.name) });
+    if (args.daily_budget) review.push({ label: 'Daily budget', value: String(args.daily_budget) });
+    review.push({ label: 'Delivery', value: 'All copies are created PAUSED. No spending until you activate them.' });
+    review.push({ label: 'Shared-object note', value: 'Duplicating into an existing campaign/AdSet adds a new sibling. Existing ads in that object are not affected.' });
+    return redactAssistantSecrets(review);
+  }
   return redactAssistantSecrets(review);
 }
 
@@ -311,6 +332,13 @@ function summarizeAction(name, args) {
       args.genders ? `gender targeting to ${args.genders}` : '',
     ].filter(Boolean);
     return `Update the published Meta ad ${changes.join(', ') || 'as requested'}`;
+  }
+  if (name === 'driftpost_duplicate_meta_campaign') return `Duplicate Meta campaign ${String(args.meta_campaign_id || '').slice(0, 80)} as a PAUSED copy`;
+  if (name === 'driftpost_duplicate_meta_adset') return `Duplicate Meta AdSet ${String(args.meta_adset_id || '').slice(0, 80)}${args.target_campaign_id ? ` into campaign ${args.target_campaign_id}` : ''} as a PAUSED copy`;
+  if (name === 'driftpost_duplicate_meta_ad') return `Duplicate Meta ad ${String(args.meta_ad_id || '').slice(0, 80)}${args.target_adset_id ? ` into AdSet ${args.target_adset_id}` : ''} as a PAUSED copy`;
+  if (name === 'driftpost_duplicate_meta_chain') {
+    const levels = [args.source_campaign_id && 'campaign', args.source_adset_id && 'AdSet', args.source_ad_id && 'ad'].filter(Boolean).join(' → ');
+    return `Duplicate ${levels || 'campaign chain'} as PAUSED copies`;
   }
   return 'Run this Driftpost action';
 }

@@ -1,4 +1,6 @@
 import { META_AD_DRAFT_DELIVERY_PROPERTIES, META_AD_REVIEW_PROPERTIES, normalizeMetaAdDraftChanges, validateExistingMetaMediaUrl, validateMetaObject } from './meta-ads-agent-validation.js';
+import { duplicateMetaChain } from './meta-ads-duplicate.js';
+import { marketOptimization, MARKET_OPTIMIZATION_TOOL } from './meta-ads-market.js';
 
 const BASE = '/api/automations/meta-ads';
 const text = (maxLength = 180) => ({ type: 'string', minLength: 1, maxLength });
@@ -20,6 +22,11 @@ export const META_ADS_TOOLS = [
   tool('reject_meta_ad', 'Discard a pending/failed local ad draft. Requires explicit user confirmation.', { campaign_id: id() }, ['campaign_id']),
   tool('prepare_meta_ad_in_adset', 'Prepare an ad in a verified existing AdSet, without publishing. Delivery is inherited; local placeholder budget is not authoritative.', { ad_account_id: id(), meta_adset_id: id(), meta_campaign_id: id(), page_id: id(), existing_media_url: text(2000), ad_note: { type: 'string', maxLength: 800 }, ...connection }, ['ad_account_id', 'meta_adset_id', 'page_id', 'existing_media_url']),
   tool('search_meta_ad_library', 'Read active creative examples via the existing Ad Library helper. Not evidence of winning ads or performance; availability depends on permissions.', { query: text(180), country_code: { type: 'string', pattern: '^[A-Z]{2}$' }, ...connection }, ['query', 'country_code']),
+  tool('duplicate_meta_campaign', 'Duplicate an existing Meta campaign. Creates a PAUSED copy with the same objective and settings. Requires explicit user confirmation before execution.', { meta_campaign_id: id(), name: { type: 'string', maxLength: 180 }, ...connection }, ['meta_campaign_id']),
+  tool('duplicate_meta_adset', 'Duplicate an existing Meta AdSet into a target campaign. Creates a PAUSED copy with the same targeting, optimization goal, and billing. Requires explicit user confirmation.', { meta_adset_id: id(), target_campaign_id: id(), name: { type: 'string', maxLength: 180 }, daily_budget: { type: 'number', minimum: 1, maximum: 1000000 }, ...connection }, ['meta_adset_id']),
+  tool('duplicate_meta_ad', 'Duplicate an existing Meta ad into a target AdSet, reusing the same creative. Creates a PAUSED copy. Requires explicit user confirmation.', { meta_ad_id: id(), target_adset_id: id(), name: { type: 'string', maxLength: 180 }, ...connection }, ['meta_ad_id']),
+  tool('duplicate_meta_chain', 'Duplicate a chain: campaign, AdSet, and/or ad in one call. For complex tasks like "go this campaign, in this adset, and duplicate this ad". Each level is re-created PAUSED. Requires explicit user confirmation.', { source_campaign_id: id(), source_adset_id: id(), source_ad_id: id(), target_campaign_id: id(), target_adset_id: id(), name: { type: 'string', maxLength: 180 }, daily_budget: { type: 'number', minimum: 1, maximum: 1000000 }, ...connection }, []),
+  tool('market_optimization', 'Get market-aware optimization guidance for ad copy and targeting based on brand genre, objective, and platform. Returns hooks, CTAs, targeting tips, and compliance rules. Use BEFORE writing ad copy.', { objective: { type: 'string', enum: ['OUTCOME_ENGAGEMENT', 'OUTCOME_AWARENESS', 'OUTCOME_LEADS'] }, platform: { type: 'string', enum: ['instagram', 'facebook', 'whatsapp'] }, brief: { type: 'string', maxLength: 500 } }, ['objective']),
 ];
 
 const schemas = new Map(META_ADS_TOOLS.map((entry) => [entry.name, entry.inputSchema]));
@@ -32,7 +39,7 @@ function json(method, body) {
   return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
 }
 
-export async function executeMetaAdsTool(name, args, { request }) {
+export async function executeMetaAdsTool(name, args, { request, auth = {} }) {
   const schema = schemas.get(name);
   if (!schema) throw new Error(`Unsupported Meta Ads tool: ${name}`);
   const a = validateMetaObject(args || {}, schema);
@@ -69,6 +76,18 @@ export async function executeMetaAdsTool(name, args, { request }) {
       }
       form.append('existing_video_url', mediaUrl);
       return request(`${BASE}/prepare-in-adset`, { method: 'POST', body: form });
+    }
+    case 'driftpost_duplicate_meta_campaign':
+      return duplicateMetaChain({ sourceCampaignId: a.meta_campaign_id, name: a.name, userToken: auth.token });
+    case 'driftpost_duplicate_meta_adset':
+      return duplicateMetaChain({ sourceAdsetId: a.meta_adset_id, targetCampaignId: a.target_campaign_id, name: a.name, dailyBudget: a.daily_budget, userToken: auth.token });
+    case 'driftpost_duplicate_meta_ad':
+      return duplicateMetaChain({ sourceAdId: a.meta_ad_id, targetAdsetId: a.target_adset_id, name: a.name, userToken: auth.token });
+    case 'driftpost_duplicate_meta_chain':
+      return duplicateMetaChain({ sourceCampaignId: a.source_campaign_id, sourceAdsetId: a.source_adset_id, sourceAdId: a.source_ad_id, targetCampaignId: a.target_campaign_id, targetAdsetId: a.target_adset_id, name: a.name, dailyBudget: a.daily_budget, userToken: auth.token });
+    case 'driftpost_market_optimization': {
+      const profile = await request('/api/ai/brand-context?q=' + encodeURIComponent('selected')).catch(() => null);
+      return marketOptimization({ brandProfile: profile?.brand || {}, objective: a.objective, platform: a.platform, brief: a.brief });
     }
     default: throw new Error(`Unsupported Meta Ads tool: ${name}`);
   }

@@ -195,6 +195,39 @@ test('review explains inherited budget uncertainty and shared-object impact', ()
   assert.match(JSON.stringify(metaActionReview('driftpost_approve_meta_ad', {}, { ...draft(), launch_status: 'PAUSED' })), /does not request active delivery/);
 });
 
+test('duplication tools require confirmation and show PAUSED delivery in review', () => {
+  const review = metaActionReview('driftpost_duplicate_meta_chain', { source_campaign_id: 'camp_1', source_adset_id: 'adset_1', source_ad_id: 'ad_1', target_campaign_id: 'camp_2' }, {});
+  assert.match(JSON.stringify(review), /PAUSED/);
+  assert.match(JSON.stringify(review), /camp_1/);
+  assert.match(JSON.stringify(review), /adset_1/);
+  assert.match(JSON.stringify(review), /ad_1/);
+  assert.match(JSON.stringify(review), /camp_2/);
+  assert.match(JSON.stringify(review), /No spending/);
+});
+
+test('market optimization returns genre-specific hooks, CTAs, and compliance rules', async () => {
+  const { marketOptimization, detectGenre } = await import('../src/meta-ads-market.js');
+  assert.equal(detectGenre({ category: 'Skin clinic', name: 'Reshine' }), 'clinic');
+  assert.equal(detectGenre({ category: 'Jewellery store', name: 'KMJ' }), 'jewellery');
+  assert.equal(detectGenre({ category: 'Unknown' }), 'default');
+  const result = marketOptimization({ brandProfile: { category: 'Skin clinic' }, objective: 'OUTCOME_ENGAGEMENT', platform: 'instagram', brief: 'promote consultation' });
+  assert.equal(result.genre, 'clinic');
+  assert.ok(result.hooks.length > 0);
+  assert.ok(result.ctas.length > 0);
+  assert.ok(result.compliance_rules.length > 0);
+  assert.ok(result.targeting_tips.length > 0);
+  assert.match(result.objective_guidance, /conversations/i);
+});
+
+test('duplication chain tool is in Meta-only tools and approval set', () => {
+  const metaNames = assistantToolsForView(true).map((t) => t.function.name);
+  assert.ok(metaNames.includes('driftpost_duplicate_meta_chain'));
+  assert.ok(metaNames.includes('driftpost_market_optimization'));
+  const generalNames = assistantToolsForView(false).map((t) => t.function.name);
+  assert.ok(!generalNames.includes('driftpost_duplicate_meta_chain'));
+  assert.ok(!generalNames.includes('driftpost_market_optimization'));
+});
+
 test('assistant cannot show one account in review while launching on another', async () => {
   const h = harness(call('driftpost_approve_meta_ad', { campaign_id: 'local-draft', ad_account_id: 'act_other' }));
   const result = await h.run();
