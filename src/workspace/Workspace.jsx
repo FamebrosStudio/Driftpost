@@ -553,7 +553,7 @@ export function DashboardPage({ session, onNavigate, onCreate, onSignOut }) {
             ? 'Connect the accounts you publish to. We will guide you through choosing destinations and preparing your first post.'
             : 'Choose your destinations, shape each platform version, then publish now or schedule it for later.'}</p>
         <div className="ws-welcome-actions">
-          <button className="ws-primary" disabled={loadingConnections} onClick={() => firstRun ? onNavigate('accounts') : onCreate}>
+          <button className="ws-primary" disabled={loadingConnections} onClick={() => firstRun ? onNavigate('accounts') : onCreate()}>
             {loadingConnections ? 'Checking accounts…' : firstRun ? 'Connect accounts' : 'Create a post'} {!loadingConnections && <Icon name="arrowRight" size={15} />}
           </button>
           {isAiAccount(session.user?.email) && <button className="ws-secondary ws-team-entry" onClick={() => onNavigate('team-video')}>Team video <Icon name="arrowRight" size={15} /></button>}

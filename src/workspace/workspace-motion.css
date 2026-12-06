@@ -1,0 +1,188 @@
+/* Shared, restrained motion language for the workspace and Meta Ads surfaces. */
+
+@keyframes workspace-page-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+    filter: blur(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    filter: blur(0);
+  }
+}
+
+@keyframes workspace-item-enter {
+  from { opacity: 0; transform: translate3d(0, 9px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes workspace-view-enter {
+  from { opacity: 0; transform: translateX(18px) scale(.99); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+@keyframes workspace-view-exit {
+  to { opacity: 0; transform: translateX(-12px) scale(.99); }
+}
+
+@keyframes workspace-status-pulse {
+  50% { opacity: .55; box-shadow: 0 0 0 5px color-mix(in srgb, currentColor 8%, transparent); }
+}
+
+@keyframes workspace-sheen {
+  from { transform: translateX(-110%); }
+  to { transform: translateX(110%); }
+}
+
+#root .ws > .ws-main,
+#root .ws > .connect,
+#root .ws > .team-video-main,
+#root .ws > .team-review-main {
+  animation: workspace-page-enter 460ms cubic-bezier(.2, .75, .25, 1) both;
+}
+
+#root .ws-main > .ws-heading {
+  animation: workspace-item-enter 440ms cubic-bezier(.2, .75, .25, 1) both;
+}
+
+#root .ws-main > :nth-child(2) { animation-delay: 45ms; }
+#root .ws-main > :nth-child(3) { animation-delay: 90ms; }
+#root .ws-main > :nth-child(4) { animation-delay: 135ms; }
+#root .ws-main > :nth-child(5) { animation-delay: 180ms; }
+
+#root .ws .ws-welcome,
+#root .ws .ws-stat,
+#root .ws .ws-panel,
+#root .ws .ws-metric-card,
+#root .ws .automation-account,
+#root .ws .team-account-group,
+#root .ws .team-video-panel,
+#root .ws .team-option,
+#root .ma-root > .ma-card,
+#root .ma-root > .ma-prompt-assets {
+  transition:
+    transform 240ms cubic-bezier(.2, .75, .25, 1),
+    border-color 220ms ease,
+    box-shadow 240ms ease,
+    background-color 220ms ease,
+    opacity 220ms ease;
+}
+
+#root .ws .ws-stat,
+#root .ws .ws-metric-card,
+#root .ma-root > .ma-card {
+  animation: workspace-item-enter 460ms cubic-bezier(.2, .75, .25, 1) both;
+}
+
+#root .ws .ws-stat:nth-child(2),
+#root .ws .ws-metric-card:nth-child(2),
+#root .ma-root > .ma-card:nth-child(2) { animation-delay: 65ms; }
+#root .ws .ws-stat:nth-child(3),
+#root .ws .ws-metric-card:nth-child(3),
+#root .ma-root > .ma-card:nth-child(3) { animation-delay: 120ms; }
+
+@media (hover: hover) and (pointer: fine) {
+  #root .ws .ws-stat:hover,
+  #root .ws .ws-panel:hover,
+  #root .ws .ws-metric-card:hover,
+  #root .ma-root > .ma-card:hover {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--go, #e4e4e7) 32%, var(--line, #27272a));
+    box-shadow: 0 12px 28px rgba(0, 0, 0, .14);
+  }
+}
+
+#root .ws :is(button, a, [role="button"]),
+#root .ma-root :is(button, a, [role="button"]) {
+  transition:
+    transform 180ms cubic-bezier(.2, .75, .25, 1),
+    box-shadow 200ms ease,
+    border-color 180ms ease,
+    background-color 180ms ease,
+    color 180ms ease,
+    opacity 180ms ease;
+}
+
+#root .ws :is(button, a, [role="button"]):active:not(:disabled),
+#root .ma-root :is(button, a, [role="button"]):active:not(:disabled) {
+  transform: scale(.975);
+}
+
+#root .ws button:disabled,
+#root .ma-root button:disabled {
+  cursor: not-allowed;
+}
+
+#root .ws > .ws-topbar .ws-nav button::after {
+  transform: scaleX(0);
+  transform-origin: center;
+  transition: transform 220ms cubic-bezier(.2, .75, .25, 1);
+}
+
+#root .ws > .ws-topbar .ws-nav button.active::after {
+  transform: scaleX(1);
+}
+
+#root .ws .ws-live-status > span.is-refreshing,
+#root .ws .ws-live-status > i.is-refreshing {
+  animation: workspace-status-pulse 1.5s ease-in-out infinite;
+}
+
+#root .ma-loading {
+  position: relative;
+  overflow: hidden;
+  animation: workspace-item-enter 350ms ease-out both;
+}
+
+#root .ma-loading::after {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 42%;
+  content: "";
+  pointer-events: none;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .045), transparent);
+  animation: workspace-sheen 1.8s ease-in-out infinite;
+}
+
+#root .ma-loading .ma-spin {
+  animation: maSpin .9s linear infinite;
+}
+
+::view-transition-old(root) {
+  animation: workspace-view-exit 180ms ease-in both;
+}
+
+::view-transition-new(root) {
+  animation: workspace-view-enter 300ms cubic-bezier(.2, .75, .25, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #root .ws > .ws-main,
+  #root .ws > .connect,
+  #root .ws > .team-video-main,
+  #root .ws > .team-review-main,
+  #root .ws-main > .ws-heading,
+  #root .ws .ws-stat,
+  #root .ws .ws-metric-card,
+  #root .ws .ws-live-status > span.is-refreshing,
+  #root .ws .ws-live-status > i.is-refreshing,
+  #root .ma-root > .ma-card,
+  #root .ma-loading,
+  #root .ma-loading::after,
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none !important;
+  }
+
+  #root .ws *,
+  #root .ws *::before,
+  #root .ws *::after,
+  #root .ma-root *,
+  #root .ma-root *::before,
+  #root .ma-root *::after {
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -9,6 +9,7 @@ import { enterManualWorkflow } from './stage2/captionDraftScope.js';
 // nested lazy import's CSS preload, which can leave the page unstyled when
 // users open its deep link directly.
 import './workspace/team-video.css';
+import './workspace/workspace-motion.css';
 
 const ConnectPage = lazy(() => import('./connect/ConnectPage.jsx'));
 const StageOnePage = lazy(() => import('./stage1/StageOnePage.jsx'));
