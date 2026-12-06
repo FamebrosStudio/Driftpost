@@ -606,7 +606,7 @@ export const MCP_TOOLS = [
   },
   {
     name: 'driftpost_prepare_meta_ad',
-    description: 'Analyze an existing public Instagram/Facebook post or Reel and prepare a Meta ad draft for review. Preparation does not publish or spend money.',
+    description: 'Analyze an existing public Instagram/Facebook post or Reel and prepare a Meta ad draft for review. To create a NEW AdSet under an existing campaign, first verify that campaign with driftpost_list_meta_campaigns, then pass its exact ID as existing_campaign_id. This creates a new AdSet, not an ad in an existing AdSet. Preparation does not publish or spend money.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -616,6 +616,7 @@ export const MCP_TOOLS = [
         ad_account_id: { type: 'string' },
         connection_id: { type: 'string', minLength: 1, maxLength: 80 },
         page_id: { type: 'string' },
+        existing_campaign_id: { type: 'string', pattern: '^[A-Za-z0-9_-]+$' },
         whatsapp_number: { type: 'string', maxLength: 40 },
         locations: {
           type: 'array',
@@ -1070,6 +1071,7 @@ export async function executeMcpTool(name, args, auth, port) {
     form.append('conversation_platform', String(safeArgs.conversation_platform || ''));
     form.append('ad_account_id', String(safeArgs.ad_account_id || ''));
     form.append('page_id', String(safeArgs.page_id || ''));
+    if (safeArgs.existing_campaign_id) form.append('create_adset_under_campaign', String(safeArgs.existing_campaign_id));
     if (safeArgs.connection_id) form.append('connection_id', String(safeArgs.connection_id));
     form.append('whatsapp_number', String(safeArgs.whatsapp_number || ''));
     form.append('locations', JSON.stringify(Array.isArray(safeArgs.locations) ? safeArgs.locations : []));

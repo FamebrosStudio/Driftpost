@@ -128,6 +128,26 @@
   padding: 0 18px;
   border-bottom: 1px solid rgba(157, 171, 203, .12);
 }
+.assistant-header-actions { display: flex; align-items: center; gap: 6px; }
+.assistant-chat-new,
+.assistant-chat-history {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid rgba(157, 171, 203, .2);
+  border-radius: 9px;
+  color: #d8def0;
+  background: rgba(255,255,255,.035);
+  font: inherit;
+  font-size: 11px;
+}
+.assistant-chat-new { padding: 0 9px; cursor: pointer; white-space: nowrap; }
+.assistant-chat-history { max-width: 150px; padding: 0 7px; }
+.assistant-chat-new:hover:not(:disabled) { border-color: rgba(159, 169, 255, .5); background: rgba(125, 99, 255, .12); }
+.assistant-chat-new:disabled,
+.assistant-chat-history:disabled { opacity: .55; cursor: not-allowed; }
+.assistant-chat-history option { color: #171923; }
 
 .assistant-header-brand { display: flex; align-items: center; gap: 11px; }
 .assistant-brand-icon {

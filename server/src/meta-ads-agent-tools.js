@@ -12,7 +12,7 @@ const tool = (name, description, properties, required = []) => ({
 });
 
 export const META_ADS_TOOLS = [
-  tool('list_meta_campaigns', 'Read all campaigns in a verified connected Meta ad account. No performance insights.', { ad_account_id: id(), ...connection }, ['ad_account_id']),
+  tool('list_meta_campaigns', 'Read all campaigns in a verified connected Meta ad account. Use this to resolve campaign names against live candidates, including closest-match requests. No performance insights.', { ad_account_id: id(), ...connection }, ['ad_account_id']),
   tool('list_meta_adsets', 'Read all AdSets in a verified account; optionally filter by campaign.', { ad_account_id: id(), campaign_id: id(), ...connection }, ['ad_account_id']),
   tool('search_meta_locations', 'Resolve a location using the existing Meta geo helper. Inspect matched=false: fallback is not verified targeting.', { query: text(180), ...connection }, ['query']),
   tool('search_meta_interests', 'Look up real Meta interest IDs using the existing helper; empty results may reflect lookup failure.', { query: { ...text(80), minLength: 2 }, ...connection }, ['query']),

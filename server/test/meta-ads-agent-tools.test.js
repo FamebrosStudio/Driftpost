@@ -398,12 +398,14 @@ test('prepare accepts 20 map locations and rejects null coordinates before any n
   const args = {
     existing_media_url: 'https://www.instagram.com/reel/example/', objective: 'OUTCOME_AWARENESS',
     conversation_platform: 'none', ad_account_id: 'act_1', page_id: 'page', connection_id: 'conn',
+    existing_campaign_id: 'campaign_123',
     locations: Array.from({ length: 20 }, (_, index) => ({ label: `Pin ${index}`, lat: 0, lng: 0, radius_km: 25 })),
     budget_amount: 100, start_time: '2027-01-01T00:00:00Z', end_time: '2027-01-02T00:00:00Z',
   };
   await executeMcpTool('driftpost_prepare_meta_ad', args, { token: 'auth' }, 3001);
   assert.equal(JSON.parse(calls[0].options.body.get('locations')).length, 20);
   assert.equal(calls[0].options.body.get('connection_id'), 'conn');
+  assert.equal(calls[0].options.body.get('create_adset_under_campaign'), 'campaign_123');
   await assert.rejects(executeMcpTool('driftpost_prepare_meta_ad', {
     ...args, locations: [{ label: 'Invalid', lat: null, lng: 0, radius_km: 25 }],
   }, { token: 'auth' }, 3001));

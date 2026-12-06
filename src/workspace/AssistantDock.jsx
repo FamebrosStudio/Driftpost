@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUp, Check, CircleAlert, ExternalLink, Globe2, LoaderCircle, ShieldCheck, Sparkles, X } from 'lucide-react';
+import { ArrowUp, Check, CircleAlert, ExternalLink, Globe2, LoaderCircle, MessageSquarePlus, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { api, apiRequestUrl } from '../lib.js';
 import { AI_ACCESS_HEADER, readAiGrantForAccessToken } from '../ai-access.js';
 import './assistant-dock.css';
 import { metaAdsStorageKey } from './metaAdsAssistantContext.js';
+import { buildAssistantHistory, MAX_ASSISTANT_CHATS, normalizeAssistantChats } from './assistantChatHistory.js';
 
 const TOOL_LABELS = {
   driftpost_list_meta_campaigns: 'Loading Meta campaigns',
@@ -81,8 +82,12 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
   const generationRef = useRef(0);
   const userId = session?.user?.id || '';
   const storageKey = inline ? metaAdsStorageKey(userId, 'prompt') : null;
+  const chatsStorageKey = userId ? metaAdsStorageKey(userId, `assistant-chats-${inline ? 'meta-ads' : 'workspace'}`) : null;
   const restoredKeyRef = useRef(null);
   const skipSaveRef = useRef(false);
+  const [chats, setChats] = useState([]);
+  const [activeChatId, setActiveChatId] = useState('');
+  const [hydratedChatKey, setHydratedChatKey] = useState('');
   const callbacksRef = useRef({ onMetaAdsDraft, onActionComplete, onNavigate, pageContext });
   callbacksRef.current = { onMetaAdsDraft, onActionComplete, onNavigate, pageContext };
   const [open, setOpen] = useState(false);
@@ -107,6 +112,53 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
     skipSaveRef.current = true;
     return () => { generationRef.current += 1; requestRef.current?.abort(); };
   }, [userId, storageKey]);
+
+  useEffect(() => {
+    setMessages([]);
+    setChats([]);
+    setActiveChatId('');
+    setHydratedChatKey('');
+    let savedChats = [];
+    try {
+      savedChats = normalizeAssistantChats(JSON.parse(chatsStorageKey ? localStorage.getItem(chatsStorageKey) || '[]' : '[]'));
+    } catch {}
+    const active = savedChats[0] || {
+      id: makeId(), title: 'New chat',
+      createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), messages: [],
+    };
+    if (!savedChats.length && chatsStorageKey) savedChats = [active];
+    setChats(savedChats);
+    setActiveChatId(active?.id || '');
+    setMessages(active?.messages || []);
+    setHydratedChatKey(chatsStorageKey || '');
+  }, [userId, chatsStorageKey]);
+
+  useEffect(() => {
+    if (!chatsStorageKey || hydratedChatKey !== chatsStorageKey) return;
+    const stamp = new Date().toISOString();
+    setChats((current) => {
+      const index = current.findIndex((chat) => chat.id === activeChatId);
+      if (index < 0) return current;
+      const messagesForChat = messages.slice(-60);
+      const firstPrompt = messagesForChat.find((item) => item.role === 'user')?.content?.trim() || '';
+      const updated = {
+        ...current[index],
+        title: current[index].title === 'New chat' && firstPrompt ? firstPrompt.slice(0, 56) : current[index].title,
+        updatedAt: stamp,
+        messages: messagesForChat,
+      };
+      if (current[index].messages === messagesForChat && current[index].title === updated.title) return current;
+      return current.map((chat, chatIndex) => chatIndex === index ? updated : chat);
+    });
+  }, [messages, activeChatId, chatsStorageKey, hydratedChatKey]);
+
+  useEffect(() => {
+    if (!chatsStorageKey || hydratedChatKey !== chatsStorageKey) return;
+    try {
+      const serializable = normalizeAssistantChats(chats).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+      localStorage.setItem(chatsStorageKey, JSON.stringify(serializable.slice(0, MAX_ASSISTANT_CHATS)));
+    } catch {}
+  }, [chats, chatsStorageKey, hydratedChatKey]);
 
   useEffect(() => {
     if (!storageKey || restoredKeyRef.current !== storageKey) return;
@@ -144,10 +196,7 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
       sources: [],
       busy: true,
     };
-    const history = messages
-      .filter((item) => ['user', 'assistant'].includes(item.role) && item.content)
-      .slice(-8)
-      .map(({ role, content }) => ({ role, content }));
+    const history = buildAssistantHistory(messages);
     setMessages((current) => [...current, userMessage, assistantMessage]);
     setDraft('');
     setBusy(true);
@@ -307,6 +356,26 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
     requestAnimationFrame(() => inputRef.current?.focus());
   };
 
+  const startNewChat = () => {
+    if (busyRef.current) return;
+    const now = new Date().toISOString();
+    const chat = { id: makeId(), title: 'New chat', createdAt: now, updatedAt: now, messages: [] };
+    setChats((current) => [chat, ...current].slice(0, MAX_ASSISTANT_CHATS));
+    setActiveChatId(chat.id);
+    setMessages([]);
+    setDraft('');
+    setError('');
+  };
+
+  const openChat = (id) => {
+    if (busyRef.current || id === activeChatId) return;
+    const chat = chats.find((item) => item.id === id);
+    if (!chat) return;
+    setActiveChatId(chat.id);
+    setMessages(chat.messages || []);
+    setError('');
+  };
+
   if (hidden) return null;
   return (
     <>
@@ -327,7 +396,16 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
             <span className="assistant-brand-icon"><Sparkles size={17} /></span>
             <div><strong>{inline ? 'Build your Meta ad with a prompt' : 'Driftpost assistant'}</strong><small>{inline ? 'Research · audience · creative · review · campaign management' : 'Workspace operator · live tools'}</small></div>
           </div>
-          {!inline && <button type="button" className="assistant-close" onClick={() => setOpen(false)} aria-label="Close assistant"><X size={19} /></button>}
+          <div className="assistant-header-actions">
+            <button type="button" className="assistant-chat-new" onClick={startNewChat} disabled={busy} aria-label="Start a new chat">
+              <MessageSquarePlus size={14} /><span>New chat</span>
+            </button>
+            <select className="assistant-chat-history" aria-label="Chat history" value={activeChatId} onChange={(event) => openChat(event.target.value)} disabled={busy || !chats.length}>
+              {!chats.length ? <option value="">Chat history</option> : null}
+              {chats.map((chat) => <option key={chat.id} value={chat.id}>{chat.title || 'New chat'}</option>)}
+            </select>
+            {!inline && <button type="button" className="assistant-close" onClick={() => setOpen(false)} aria-label="Close assistant"><X size={19} /></button>}
+          </div>
         </header>
 
         <div className="assistant-trust-note">

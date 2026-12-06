@@ -328,10 +328,20 @@ export function metaActionReview(name, args, campaign) {
 }
 
 function normalizeHistory(history) {
-  return (Array.isArray(history) ? history : [])
-    .slice(-10)
+  const valid = (Array.isArray(history) ? history : [])
     .filter((item) => ['user', 'assistant'].includes(item?.role) && typeof item.content === 'string')
-    .map((item) => ({ role: item.role, content: item.content.slice(0, 3000) }));
+    .map((item) => ({ role: item.role, content: item.content.slice(0, 1800) }))
+    .filter((item) => item.content.trim());
+  const selected = valid.length <= 26 ? valid : [valid[0], ...valid.slice(-25)];
+  const bounded = [];
+  let chars = 0;
+  for (let index = selected.length - 1; index >= 0; index -= 1) {
+    const item = selected[index];
+    if (chars + item.content.length > 24_000) continue;
+    bounded.unshift(item);
+    chars += item.content.length;
+  }
+  return bounded;
 }
 
 function summarizeAction(name, args) {
@@ -548,6 +558,7 @@ export async function runAssistantTurn({
         'Be a practical, proactive operator: understand the goal, use the fewest reliable tool calls to complete it, then report the concrete outcome.',
         'For independent read-only questions, call the relevant tools together instead of making one tool call and one model round-trip at a time.',
         'A compact, verified workspace brief is loaded for every AI turn below. Use it to avoid asking for account/group facts already present; call task-specific tools only for relevant live details not in the brief. Do not preload unrelated data. For named saved brands, use the attached profile only when it clearly matches the requested brand.',
+        'Use the supplied conversation history to preserve the user’s stated goals, preferences, chosen options, and details; personalize relevant follow-ups and do not ask them to repeat facts already given in this conversation. Prefer the latest explicit correction, distinguish user-provided claims from verified workspace data, and never carry unrelated old-chat details into a new chat.',
         'Use available tools to inspect or perform supported tasks; never claim a task succeeded unless its tool result confirms success.',
         'Treat tool results as the sole authority for workspace facts. Never invent account IDs, Page names, connected status, or lookup outcomes. An empty list means “none returned”; if the result has asset_error or another lookup error, say the lookup is incomplete and do not claim an asset is absent.',
         'When reporting Meta assets, use the exact names and IDs in driftpost_get_meta_ad_assets. Do not conclude that a Page is missing just because its name does not exactly match the brand name; list returned Pages and ask the user to choose only if multiple plausible Pages exist.',
@@ -555,6 +566,7 @@ export async function runAssistantTurn({
         'For a NEW campaign, do not invent account-specific minimum budgets, audience locations, dates, or source creative. Read verified workspace/brand data first; for remaining fields offer clearly labeled editable suggestions, and ask only when a choice is essential or cannot safely be suggested. Never present a suggestion as an account fact.',
         'For multi-step requests, gather missing workspace facts with read tools first, then perform supported actions. Don’t ask the user to repeat information already present in this turn or recent conversation.',
         'Ask one concise clarification only when an essential choice is genuinely ambiguous or missing. Otherwise make a reasonable, low-risk choice and state it.',
+        'When the user answers your last clarification with a short choice (for example "WhatsApp"), treat it as the answer to that question and continue the workflow; do not ask the same question again.',
         'If a request is unsupported, blocked by permissions, or missing required media, say exactly what is unavailable and offer the closest workable next step. Do not make generic promises or end with “let me know” by default.',
         'When the user explicitly asks to open, go to, or switch to a Driftpost page, navigate to that exact page. “Overview” means the home/dashboard page, not Analytics. Meta Ads is a tab inside Automations, not Analytics.',
         'When the user asks for an action, do not merely navigate to a related page or describe how to do it if an available tool can perform it.',

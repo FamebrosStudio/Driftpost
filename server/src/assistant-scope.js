@@ -37,6 +37,7 @@ export function classifyAssistantRequest(message, { currentView = '' } = {}) {
   }
   if (currentView === 'meta-ads' && (
     /^(?:yes|no|ok(?:ay)?|proceed|not now)[.! ]*$/i.test(text)
+    || /\b(?:pick|choose|use|select)\s+(?:the\s+)?(?:closest|best|nearest|top)\s+(?:match|option|campaign)\b/i.test(text)
     || /\b(?:first|second|third|same|that|this)\s+(?:one|account|page|adset|campaign|option)\b/i.test(text)
     || /\b\d+(?:\.\d+)?\s*(?:\/\s*day|per\s+day|days?|weeks?|km|kilomet(?:er|re)s?)\b/i.test(text)
   )) return { allowed: true, reason: 'meta_ads_followup' };

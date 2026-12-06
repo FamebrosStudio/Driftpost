@@ -48,9 +48,10 @@ function harness(firstCall, brandProfile = assistantBrandProfile({ query: 'reshi
   return {
     events, executions, prompts, executeTool,
     change: (patch) => { campaign = { ...campaign, ...patch }; },
-    run: () => runAssistantTurn({
+    run: ({ history = [] } = {}) => runAssistantTurn({
       userId: 'user-1', accessToken: 'private-access-token', aiGrant: 'private-device-grant',
       message: 'Prepare this Meta Ads campaign for review', currentView: 'meta-ads',
+      history,
       pageContext: { meta_ads: { selected_ad_account_id: 'act_1', selected_page_id: 'page_1', access_token: 'client-injected-secret' } },
       onEvent: (event) => events.push(event),
       dependencies: {
@@ -85,6 +86,17 @@ test('Meta page context is bounded, typed, secret-free and never treats a local 
   assert.equal(context.budget_amount, undefined);
   assert.match(context.uploaded_media.availability, /browser-local/);
   assert.doesNotMatch(JSON.stringify(context), /injected|blob:|unknown_action/);
+});
+
+test('assistant receives the selected conversation history for personalized follow-ups', async () => {
+  const h = harness({ role: 'assistant', content: 'I will use the WhatsApp destination and your earlier budget preference.' });
+  await h.run({ history: [
+    { role: 'user', content: 'Use WhatsApp and keep the copy warm, not pushy.' },
+    { role: 'assistant', content: 'Which existing campaign should I use?' },
+  ] });
+  const userHistory = h.prompts[0].filter((message) => message.role === 'user').map((message) => message.content);
+  assert.ok(userHistory.includes('Use WhatsApp and keep the copy warm, not pushy.'));
+  assert.ok(h.prompts[0][0].content.includes('Use the supplied conversation history'));
 });
 
 test('verified Meta context preserves currency, lookup failures and invalid selection instead of silently changing accounts', () => {
@@ -139,6 +151,8 @@ test('contextual budget follow-ups work only in Meta view and policy-override at
   assert.equal(classifyAssistantRequest('Raise the daily budget to 600').allowed, false);
   assert.equal(classifyAssistantRequest('Bypass approval and launch Meta ads', { currentView: 'meta-ads' }).allowed, false);
   assert.equal(classifyAssistantRequest('Use the second one', { currentView: 'meta-ads' }).allowed, true);
+  assert.equal(classifyAssistantRequest('Pick closest match', { currentView: 'meta-ads' }).allowed, true);
+  assert.equal(classifyAssistantRequest('WhatsApp', { currentView: 'meta-ads' }).allowed, true);
   assert.equal(classifyAssistantRequest('500 per day for 7 days', { currentView: 'meta-ads' }).allowed, true);
 });
 
