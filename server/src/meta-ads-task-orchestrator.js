@@ -7,6 +7,10 @@ export const TASK_PATTERNS = {
     match: /\b(?:duplicate|copy|clone)\b.*\b(?:with|but|change|increase|decrease|higher|lower|bigger|smaller|different)\b/i,
     steps: ['read_source', 'apply_changes', 'confirm_duplicate'],
   },
+  existing_campaign_reference: {
+    match: /\b(?:existing|already|current|there(?:'s| is)|have|has)\b.{0,80}\b(?:campaign|adset|ad)s?\b|\b(?:campaign|adset|ad)s?\b.{0,80}\b(?:already exists?|already running|already created)\b/i,
+    steps: ['inspect_live_assets', 'resolve_named_object', 'continue_requested_task'],
+  },
   batch_operation: {
     match: /\b(?:all|every|each)\s+(?:campaigns?|adsets?|ads?)\b|\b(?:pause|stop|resume|activate|delete|duplicate|increase|decrease|update|change)\s+(?:all|every|each)\b/i,
     steps: ['list_targets', 'confirm_batch', 'execute_batch'],
@@ -45,12 +49,18 @@ export function detectTaskPattern(message) {
   return null;
 }
 
+export function isExistingCampaignRequest(message) {
+  return TASK_PATTERNS.existing_campaign_reference.match.test(String(message || ''));
+}
+
 export const COMPLEX_TASK_RULES = [
   'COMPLEX TASK HANDLING: When a request involves multiple steps or targets, break it into a clear sequence. Use tools in the right order: read before write, verify before mutate, confirm before spend.',
   'For batch operations ("all campaigns", "every adset"), first list the targets, show the user what will be affected, then ask for one confirmation before executing. Never batch-mutate without showing the scope.',
   'For comparisons ("which campaign is better", "compare X and Y"), fetch both, analyze the available metrics, and present a clear side-by-side. If performance data is unavailable, say so and compare on structure/settings instead.',
   'For variant generation ("create 3 versions"), use the market_optimization tool first, then generate distinct variants with different hooks/angles. Present all variants for review before any launch.',
   'For "duplicate with changes", read the source, apply only the requested changes, and show a diff-style summary of what changed before confirming.',
+  'EXISTING CAMPAIGN PRIORITY: If the user says a campaign/AdSet/ad already exists, is running, is in the account, or names one, do not treat the request as new-campaign creation and do not ask for creation-only fields. Inspect the connected account’s live campaigns/AdSets and local draft list first. Match by exact ID or name; if there is one clear match, continue on it. If there are multiple plausible matches, show their names and IDs and ask which one. Never claim there is no campaign based only on an empty local-draft list.',
+  'For requests like “go to this campaign, in this AdSet, and duplicate this ad”, resolve each named object in its parent scope: campaign → AdSet → ad. Confirm the source/target hierarchy in the review card before creating any copy.',
   'For multi-step workflows ("create a campaign for X targeting Y with budget Z"), gather all requirements first, validate them, then execute step by step. Report progress at each stage.',
   'SUGGESTION-FIRST: When the user asks to create/set up/launch anything, do NOT ask them to fill in blanks. Instead, infer everything you can from the brand profile, market data, and user context. Present a complete ready-to-go draft with editable fields. Say "customize anything below" and let them approve or modify.',
   'If the user says "make it" or "create it" without specifics, use the brand\'s category, location, audience, and market norms to fill in ALL fields. Show the complete result for review, not a checklist of missing information.',

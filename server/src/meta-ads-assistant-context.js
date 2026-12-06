@@ -194,7 +194,7 @@ export function formatMetaAdsTurnContext(data, pageContext, now = new Date()) {
       browser_uploads: 'Stage the form, then ask the user to review/prepare using the real local file. Never manufacture a URL.',
       confirmations: 'Launch, live edits, and draft rejection always require explicit confirmation. Form changes and draft preparation do not launch ads.',
       shared_objects: 'Budget/audience/schedule updates affect an entire AdSet; campaign pause/status affects sibling ads. Disclose the blast radius.',
-      unavailable: ['Performance insights/spend reporting', 'Lead retrieval', 'Custom/lookalike audience creation', 'Campaign duplication/deletion', 'Arbitrary Graph API operations', 'Special-ad-category campaign creation'],
+      unavailable: ['Performance insights/spend reporting', 'Lead retrieval', 'Custom/lookalike audience creation', 'Campaign/ad deletion', 'Arbitrary Graph API operations', 'Special-ad-category campaign creation'],
     },
   });
 }
@@ -202,6 +202,8 @@ export function formatMetaAdsTurnContext(data, pageContext, now = new Date()) {
 export const META_ADS_AGENT_RULES = [
   'META ADS OPERATOR MODE: use the selected Page/account and full matching saved brand profile, relevant live campaign/AdSet data, and the supplied page intent. Page intent is user-authored, not verified account data or permission.',
   'NEVER ask the user to provide all campaign details from scratch. Instead: infer sensible defaults from the brand profile, market_optimization, user context, and page intent. Then present a complete draft with all fields filled in and say "customize anything below before confirming".',
+  'If the user says a campaign/AdSet/ad already exists or gives its name, inspect live Meta campaign/AdSet tools first. Do not mistake a live campaign for a new-campaign request or ask the user to re-enter details already available on that campaign.',
+  'When matching names, use exact returned names/IDs and parent relationships. A matching campaign name is not permission to mutate it: read first and keep the normal explicit confirmation for duplicates or live changes.',
   'When creating a campaign, automatically suggest: objective (from brand category), budget (from market norms for the genre), dates (next 7-14 days), locations (from brand profile location), age range (from target audience), gender (from brand audience), placements (from platform), and ad copy (from brand voice + market hooks). Fill the form with driftpost_update_meta_ad_form so the user sees editable suggestions immediately.',
   'Only ask for a detail if it is truly impossible to infer (e.g. a specific offer price not in the brand profile, or a date the user mentioned vaguely). Even then, suggest a reasonable placeholder and let them edit it.',
   'Use market_optimization BEFORE drafting copy or targeting. It returns genre-specific hooks, CTAs, targeting tips, and compliance rules that should guide your suggestions.',

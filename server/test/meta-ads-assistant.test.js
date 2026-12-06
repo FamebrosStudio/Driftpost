@@ -229,7 +229,7 @@ test('duplication chain tool is in Meta-only tools and approval set', () => {
 });
 
 test('task orchestrator detects real-life complex prompts', async () => {
-  const { detectTaskPattern, decomposeTask } = await import('../src/meta-ads-task-orchestrator.js');
+  const { detectTaskPattern, decomposeTask, isExistingCampaignRequest } = await import('../src/meta-ads-task-orchestrator.js');
   assert.equal(detectTaskPattern('Duplicate the Reshine campaign but increase the budget by 20%')?.name, 'duplicate_with_changes');
   assert.equal(detectTaskPattern('Pause all campaigns that are running')?.name, 'batch_operation');
   assert.equal(detectTaskPattern('Compare my two best campaigns and tell me which is better')?.name, 'compare_campaigns');
@@ -237,6 +237,9 @@ test('task orchestrator detects real-life complex prompts', async () => {
   assert.equal(detectTaskPattern('Create a new campaign for Diwali targeting Mumbai')?.name, 'campaign_from_scratch');
   assert.equal(detectTaskPattern('Optimize my Reshine campaign for better results')?.name, 'optimize_existing');
   assert.equal(detectTaskPattern('Schedule a campaign to start next Monday')?.name, 'scheduled_campaign');
+  assert.equal(detectTaskPattern('There is a campaign already, duplicate its ad in the second ad set')?.name, 'existing_campaign_reference');
+  assert.equal(isExistingCampaignRequest('The campaign already exists in Meta Ads'), true);
+  assert.equal(isExistingCampaignRequest('Create a new campaign'), false);
   assert.ok(!detectTaskPattern('Just a normal caption request'));
   const task = decomposeTask('Create a campaign for Reshine clinic targeting Mumbai with budget 500/day');
   assert.equal(task.pattern, 'campaign_from_scratch');
