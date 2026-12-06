@@ -75,8 +75,7 @@
 #root .ws .ws-recent-row small { overflow: hidden; color: var(--dp-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 #root .ws .ws-recent-row time { color: var(--dp-faint); font-size: 10px; white-space: nowrap; }
 #root .ws .ws-recent-empty { display: grid; justify-items: start; align-content: center; flex: 1; min-height: 180px; padding: 18px 0 4px; }
-#root .ws .ws-recent-mark { color: var(--dp-lavender); font-size: 23px; }
-#root .ws .ws-recent-empty b { margin-top: 10px; color: var(--dp-ink); font-size: 14px; }
+#root .ws .ws-recent-empty b { margin-top: 0; color: var(--dp-ink); font-size: 14px; }
 #root .ws .ws-recent-empty small { max-width: 34ch; margin-top: 5px; color: var(--dp-muted); line-height: 1.55; }
 #root .ws .ws-recent-empty button { display: inline-flex; align-items: center; gap: 7px; margin-top: 14px; padding: 0; border: 0; background: transparent; color: var(--dp-accent); font-size: 11px; font-weight: 650; cursor: pointer; }
 @media (max-width: 900px) {

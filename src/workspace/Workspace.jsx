@@ -580,7 +580,7 @@ export function DashboardPage({ session, onNavigate, onCreate, onSignOut }) {
           <span className="ws-recent-platform"><BrandIcon id={post.platform} size={17} /></span>
           <div><b>{platformName(post.platform)}</b><small>{post.text || 'Published post'}</small></div>
           <time>{Number(post.at) ? new Date(Number(post.at)).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '—'}</time>
-        </article>)}</div> : <div className="ws-recent-empty"><span className="ws-recent-mark" aria-hidden="true">✳</span><b>Your next post starts here.</b><small>Published posts will appear here, with a shortcut to the full history.</small><button onClick={onCreate}>Create your first post <Icon name="arrowRight" size={13} /></button></div>}
+        </article>)}</div> : <div className="ws-recent-empty"><b>Your next post starts here.</b><small>Published posts will appear here, with a shortcut to the full history.</small><button onClick={onCreate}>Create your first post <Icon name="arrowRight" size={13} /></button></div>}
       </section>
     </div>
     <footer className="ws-footnote">Your publishing details stay in your account. Overview metrics reflect the post history saved in this browser.</footer>
