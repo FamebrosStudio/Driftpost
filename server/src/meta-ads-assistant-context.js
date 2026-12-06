@@ -8,7 +8,7 @@ const numeric = (value, min, max, integer = false) => {
 };
 const objectives = ['OUTCOME_ENGAGEMENT', 'OUTCOME_AWARENESS', 'OUTCOME_LEADS'];
 const destinations = ['whatsapp', 'instagram', 'none', 'lead_form'];
-const modes = ['new', 'existing_campaign', 'existing_adset'];
+const modes = ['new', 'existing_campaign', 'existing_adset', 'new_adset'];
 const placements = ['facebook', 'instagram', 'reels'];
 
 export function redactAssistantSecrets(value, depth = 0) {
@@ -95,7 +95,7 @@ export const META_ADS_FORM_TOOL = {
   type: 'function',
   function: {
     name: 'driftpost_update_meta_ad_form',
-    description: 'Stage changes in the open Meta Ads setup/review form. Does not prepare, publish, spend, or upload a local file. Use this handoff for browser-local creative; the user reviews the form and clicks Prepare. All IDs must come from verified tools. Never invent budgets, locations or dates.',
+    description: 'Stage changes in the open Meta Ads setup/review form. The form supports creating a new AdSet under a verified existing campaign, with the chosen Page identity and a separate review/approval gate. Staging does not prepare, publish, spend, or upload a local file. The user reviews the form and clicks Prepare, then explicitly approves. All IDs must come from verified tools. Never invent budgets, locations or dates.',
     parameters: {
       type: 'object',
       properties: {
@@ -205,7 +205,9 @@ export const META_ADS_AGENT_RULES = [
   'If the user says a campaign/AdSet/ad already exists or gives its name, inspect live Meta campaign/AdSet tools first. Do not mistake a live campaign for a new-campaign request or ask the user to re-enter details already available on that campaign.',
   'When matching names, use exact returned names/IDs and parent relationships. A matching campaign name is not permission to mutate it: read first and keep the normal explicit confirmation for duplicates or live changes.',
   'Brand identity must come only from an explicit brand_id/brand_name match in the saved brand lookup. Never guess a brand from a Facebook Page name, account name, or a weak/ambiguous text match; if no unique profile matched, say so and ask which saved brand to use.',
-  'The form mode "existing_campaign" means adding an ad to an existing AdSet in that campaign; it does not create a new AdSet. Require the user to choose the exact AdSet. Never silently pick the first AdSet. Creating a brand-new AdSet inside an existing campaign is not supported by this form; do not pretend that selecting an existing AdSet does that.',
+  'When the user requests a new AdSet inside a verified existing campaign, stage mode "new_adset" and its exact campaign ID. This creates a distinct, PAUSED AdSet under that campaign for review; it does not reuse an existing AdSet. Keep the selected Page identity and campaign objective compatible, and do not ask to confirm an operation that the form cannot stage.',
+  'If the selected Page differs from an existing AdSet Page and the user wants a new AdSet, do not call prepare_meta_ad_in_adset or ask them to switch identity. Stage mode "new_adset" with the exact verified parent campaign and selected Page. If the user confirms this supported plan, continue the form handoff instead of refusing it as out of scope.',
+  'The form mode "existing_campaign" means adding an ad to an explicitly selected existing AdSet in that campaign. Never silently pick the first AdSet or reinterpret a Page mismatch as permission to use another identity.',
   'When creating a campaign, automatically suggest: objective (from brand category), budget (from market norms for the genre), dates (next 7-14 days), locations (from brand profile location), age range (from target audience), gender (from brand audience), placements (from platform), and ad copy (from brand voice + market hooks). Fill the form with driftpost_update_meta_ad_form so the user sees editable suggestions immediately.',
   'Only ask for a detail if it is truly impossible to infer (e.g. a specific offer price not in the brand profile, or a date the user mentioned vaguely). Even then, suggest a reasonable placeholder and let them edit it.',
   'Use market_optimization BEFORE drafting copy or targeting. It returns genre-specific hooks, CTAs, targeting tips, and compliance rules that should guide your suggestions.',

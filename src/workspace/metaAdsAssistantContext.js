@@ -1,7 +1,7 @@
 // Only form intent crosses the assistant boundary, never connected assets or credentials.
 const TEXT_FIELDS = ['selected_ad_account_id', 'selected_page_id', 'existing_campaign_id', 'existing_adset_id', 'whatsapp_number', 'ad_note', 'pending_campaign_id'];
 const ENUMS = {
-  mode: ['new', 'existing_campaign', 'existing_adset'],
+  mode: ['new', 'existing_campaign', 'existing_adset', 'new_adset'],
   objective: ['OUTCOME_ENGAGEMENT', 'OUTCOME_AWARENESS', 'OUTCOME_LEADS'],
   conversation_platform: ['whatsapp', 'instagram', 'lead_form', 'none'],
 };

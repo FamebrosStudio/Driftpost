@@ -271,15 +271,24 @@ export function metaActionFingerprint(campaign) {
 
 export function metaActionReview(name, args, campaign) {
   const inherited = Boolean(campaign?.targeting?.inherited_adset || campaign?.media_analysis?.use_existing_adset || campaign?.inherited_adset);
+  const campaignBudgetManaged = Boolean(campaign?.media_analysis?.campaign_budget_managed);
   const budget = args.daily_budget ?? args.budget_amount ?? campaign?.budget_amount;
   const launch = args.launch_status || campaign?.launch_status || 'ACTIVE';
   const review = [
-    { label: 'Action', value: name === 'driftpost_approve_meta_ad' ? `Publish with delivery ${launch}` : name === 'driftpost_reject_meta_ad' ? 'Reject this local draft' : 'Change live campaign / AdSet' },
+    { label: 'Action', value: name === 'driftpost_approve_meta_ad'
+      ? campaign?.media_analysis?.create_adset_under_existing_campaign
+        ? `Create a new AdSet in campaign ${campaign.media_analysis.parent_campaign_name || campaign.meta_campaign_id} and publish with delivery ${launch}`
+        : `Publish with delivery ${launch}`
+      : name === 'driftpost_reject_meta_ad' ? 'Reject this local draft' : 'Change live campaign / AdSet' },
     { label: 'Draft', value: String(campaign?.id || args.campaign_id || '') },
     { label: 'Ad account', value: `${campaign?.ad_account_name || ''} (${campaign?.ad_account_id || 'unknown'})` },
     { label: 'Page', value: String(campaign?.page_name || campaign?.page_id || 'unknown') },
     { label: 'Objective / destination', value: `${campaign?.objective || 'unknown'} / ${campaign?.conversation_platform || 'unknown'}` },
-    { label: 'Daily budget', value: inherited && name === 'driftpost_approve_meta_ad' ? 'Inherited from existing AdSet; stored draft budget may be a placeholder. No budget change.' : `${campaign?.currency || 'UNKNOWN CURRENCY'} ${budget ?? 'unknown'}` },
+    { label: 'Daily budget', value: campaignBudgetManaged && name === 'driftpost_approve_meta_ad'
+      ? 'Managed by the existing parent campaign; no separate AdSet budget will be set.'
+      : inherited && name === 'driftpost_approve_meta_ad'
+        ? 'Inherited from existing AdSet; stored draft budget may be a placeholder. No budget change.'
+        : `${campaign?.currency || 'UNKNOWN CURRENCY'} ${budget ?? 'unknown'}` },
     { label: 'Schedule', value: inherited && name === 'driftpost_approve_meta_ad' ? 'Inherited from existing AdSet; inspect live AdSet before confirming.' : `${campaign?.start_time || 'unknown'} → ${args.end_time || campaign?.end_time || 'unknown'}` },
   ];
   for (const key of ['primary_text', 'headline', 'prefilled_message', 'lead_form_question', 'age_min', 'age_max', 'genders', 'interests', 'placements', 'status', 'name']) {

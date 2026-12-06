@@ -90,7 +90,7 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
   const [notice, setNotice] = useState('');
 
   // Minimal manual inputs
-  const [createMode, setCreateMode] = useState('new'); // 'new' | 'existing_campaign' | 'existing_adset'
+  const [createMode, setCreateMode] = useState('new'); // new | existing campaign/adset | new AdSet under existing campaign
   const [objective, setObjective] = useState('OUTCOME_ENGAGEMENT');
   const [targetParentAdset, setTargetParentAdset] = useState(null);
   const [existingCampaigns, setExistingCampaigns] = useState([]);
@@ -156,6 +156,12 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
     () => existingAdsets.find((adset) => adset.id === selectedAdsetId) || null,
     [existingAdsets, selectedAdsetId]
   );
+  const selectedExistingCampaign = useMemo(
+    () => existingCampaigns.find((campaign) => campaign.id === selectedCampaignId) || null,
+    [existingCampaigns, selectedCampaignId]
+  );
+  const campaignBudgetManaged = Boolean(selectedExistingCampaign?.daily_budget || selectedExistingCampaign?.lifetime_budget);
+  const isNewAdsetReview = Boolean(reviewCampaign?.media_analysis?.create_adset_under_existing_campaign);
   const isExistingMode = createMode !== 'new';
 
   const hydrateReview = useCallback((camp) => {
@@ -265,13 +271,19 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
         const requestedCampaignId = requested?.existing_campaign_id;
         const campaignId = requestedCampaignId
           ? campaigns.some((item) => item.id === requestedCampaignId) ? requestedCampaignId : ''
-          : campaigns.find((campaign) => adsets.some((adset) => adset.campaign_id === campaign.id))?.id
-            || campaigns[0]?.id
-            || '';
+          : ['existing_campaign', 'new_adset'].includes(createMode)
+            ? ''
+            : campaigns.find((campaign) => adsets.some((adset) => adset.campaign_id === campaign.id))?.id
+              || campaigns[0]?.id
+              || '';
         const firstAdset = adsets.find((adset) => adset.id === requested?.existing_adset_id) || null;
         setSelectedCampaignId(campaignId);
         setSelectedAdsetId(firstAdset?.id || '');
-        setPageId(firstAdset?.page_id || '');
+        if (createMode !== 'new_adset') setPageId(firstAdset?.page_id || '');
+        if (createMode === 'new_adset') {
+          const campaign = campaigns.find((item) => item.id === campaignId);
+          if (OBJECTIVE_OPTIONS.some((item) => item.id === campaign?.objective)) setObjective(campaign.objective);
+        }
       })
       .catch((e) => {
         if (active) setError(e.message || 'Could not load existing Meta AdSets.');
@@ -280,7 +292,7 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
         if (active) setLoadingAdsets(false);
       });
     return () => { active = false; };
-  }, [isExistingMode, adAccountId, token]);
+  }, [isExistingMode, adAccountId, token, createMode]);
 
   useEffect(() => {
     setWhatsappNumber(selectedPage?.whatsapp_number || '');
@@ -382,7 +394,7 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
     }
 
     // Fast path 2: User picked ANY existing Meta AdSet from dropdown -> only change media!
-    if (createMode !== 'new') {
+    if (createMode !== 'new' && createMode !== 'new_adset') {
       const chosenAdset = existingAdsets.find((s) => s.id === selectedAdsetId);
       if (!chosenAdset) return setError('Select an existing Meta AdSet first.');
       const resolvedPageId = chosenAdset.page_id || pageId;
@@ -434,6 +446,7 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
     }
 
     if (!adAccountId) return setError('Select a Meta Ad Account.');
+    if (createMode === 'new_adset' && !selectedCampaignId) return setError('Select the exact existing campaign for the new AdSet.');
     if (!pageId) return setError('Select a Facebook Page.');
     if (objective !== 'OUTCOME_AWARENESS' && conversationPlatform === 'instagram' && !selectedPage?.instagram_actor_id) {
       return setError('Selected Page has no linked Instagram account. Choose a Page with Instagram linked or pick WhatsApp.');
@@ -441,8 +454,8 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
     if (!locations.length) return setError('Add at least one audience location on the map.');
     if (locations.length > 20) return setError('Select no more than 20 audience locations.');
     const numericBudget = Number(dailyBudget);
-    if (!numericBudget || numericBudget <= 0) return setError('Enter a valid daily budget.');
-    if (selectedAdAccount?.min_daily_budget && numericBudget < selectedAdAccount.min_daily_budget) {
+    if (!(createMode === 'new_adset' && campaignBudgetManaged) && (!numericBudget || numericBudget <= 0)) return setError('Enter a valid daily budget.');
+    if (!(createMode === 'new_adset' && campaignBudgetManaged) && selectedAdAccount?.min_daily_budget && numericBudget < selectedAdAccount.min_daily_budget) {
       return setError(
         `Daily budget must be at least ${selectedAdAccount.currency} ${Math.ceil(selectedAdAccount.min_daily_budget)} for this Ad Account.`
       );
@@ -474,6 +487,7 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
       form.append('page_id', pageId);
       form.append('page_name', selectedPage?.name || '');
       form.append('instagram_actor_id', selectedPage?.instagram_actor_id || '');
+      if (createMode === 'new_adset') form.append('create_adset_under_campaign', selectedCampaignId);
       form.append('whatsapp_number', whatsappNumber.trim());
       form.append('locations', JSON.stringify(locations.map(({ label, lat, lng, radius_km, country_code }) => ({
         label: String(label || '').slice(0, 180),
@@ -539,11 +553,16 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
       if (data.campaign) {
         setCampaigns((prev) => prev.map((c) => (c.id === data.campaign.id ? data.campaign : c)));
         setReviewCampaign(null);
-        setNotice(
-          data.campaign.launch_status === 'PAUSED'
-            ? `Campaign created in Meta Ads Manager (Paused). Campaign ID: ${data.campaign.meta_campaign_id}`
-            : `Campaign published live to Meta Ads Manager! Campaign ID: ${data.campaign.meta_campaign_id}`
-        );
+        const isNewAdset = Boolean(data.campaign.media_analysis?.create_adset_under_existing_campaign);
+        const isExistingAdset = Boolean(data.campaign.media_analysis?.use_existing_adset || data.campaign.parent_campaign_row_id);
+        const delivery = data.campaign.launch_status === 'PAUSED' ? 'created paused' : 'published live';
+        setNotice(isNewAdset
+          ? `New AdSet and ad ${delivery} under existing campaign "${data.campaign.media_analysis.parent_campaign_name || data.campaign.meta_campaign_id}". AdSet ID: ${data.campaign.meta_adset_id}`
+          : isExistingAdset
+            ? `New ad ${delivery} in the selected existing AdSet. AdSet ID: ${data.campaign.meta_adset_id}`
+            : data.campaign.launch_status === 'PAUSED'
+              ? `Campaign created in Meta Ads Manager (Paused). Campaign ID: ${data.campaign.meta_campaign_id}`
+              : `Campaign published live to Meta Ads Manager! Campaign ID: ${data.campaign.meta_campaign_id}`);
       }
     } catch (err) {
       setError(err.message || 'Meta rejected the ad launch. Fix the issue and retry.');
@@ -680,6 +699,9 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
   };
   const applyAssistantDraft = (input, summary) => {
     const fields = sanitizeMetaAdsDraft(input);
+    if (fields.mode || fields.selected_ad_account_id || fields.selected_page_id || fields.existing_campaign_id || fields.existing_adset_id) {
+      setAdvancedOpen(true);
+    }
     if (fields.pending_campaign_id) {
       const selectedDraft = campaigns.find((item) => item.id === fields.pending_campaign_id && ['pending_approval', 'failed'].includes(item.status));
       if (selectedDraft) hydrateReview(selectedDraft);
@@ -828,17 +850,28 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
                 <div className="ma-approval-badge">
                   <ShieldCheck size={16} />
                   <span>
-                    {reviewCampaign.parent_campaign_row_id || reviewCampaign.media_analysis?.use_existing_adset
-                      ? 'Approval Required — Adding New Ad Inside Existing AdSet'
-                      : 'Approval Required Before Publishing'}
+                    {isNewAdsetReview
+                      ? 'Approval Required — Create New AdSet in Existing Campaign'
+                      : reviewCampaign.parent_campaign_row_id || reviewCampaign.media_analysis?.use_existing_adset
+                        ? 'Approval Required — Adding New Ad Inside Existing AdSet'
+                        : 'Approval Required Before Publishing'}
                   </span>
                 </div>
                 <span className="ma-goal-pill">
-                  {objectiveLabel(reviewCampaign.objective)} · {destLabel(reviewCampaign.conversation_platform, reviewCampaign.objective)} · {reviewCampaign.currency} {reviewCampaign.budget_amount}/day
+                  {objectiveLabel(reviewCampaign.objective)} · {destLabel(reviewCampaign.conversation_platform, reviewCampaign.objective)} · {isNewAdsetReview && reviewCampaign.media_analysis?.campaign_budget_managed
+                    ? `Parent campaign ${reviewCampaign.budget_type === 'lifetime' ? 'lifetime' : 'daily'} budget · ${reviewCampaign.currency} ${reviewCampaign.budget_amount}`
+                    : `${reviewCampaign.currency} ${reviewCampaign.budget_amount}/${reviewCampaign.budget_type === 'lifetime' ? 'lifetime' : 'day'}`}
                 </span>
               </div>
 
-              {adAccounts.length > 0 && !reviewCampaign.parent_campaign_row_id && !reviewCampaign.media_analysis?.use_existing_adset ? (
+              {isNewAdsetReview ? (
+                <div className="ma-existing-box">
+                  This creates a separate AdSet under <b>{reviewCampaign.media_analysis.parent_campaign_name || reviewCampaign.meta_campaign_id}</b>, using Page <b>{reviewCampaign.page_name || reviewCampaign.page_id}</b>. The existing campaign and its other AdSets will not be edited.
+                  {reviewCampaign.media_analysis.parent_campaign_status !== 'ACTIVE' ? ' The parent campaign is not currently active; this does not change its status.' : ''}
+                </div>
+              ) : null}
+
+              {adAccounts.length > 0 && !reviewCampaign.parent_campaign_row_id && !reviewCampaign.media_analysis?.use_existing_adset && !isNewAdsetReview ? (
                 <div className="ma-field">
                   <label>Publish to selected Ad Account · Driftpost will not switch accounts automatically</label>
                   <select value={editAdAccountId} onChange={(e) => setEditAdAccountId(e.target.value)}>
@@ -1113,12 +1146,16 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
                     ? `Add New Ad to Existing AdSet (${targetParentAdset.headline || targetParentAdset.meta_adset_id})`
                     : createMode === 'existing_adset'
                       ? 'Create New Ad in Existing AdSet'
-                      : `New ${objectiveLabel(objective)} Ad`}
+                      : createMode === 'new_adset'
+                        ? `New AdSet in Existing Campaign`
+                        : `New ${objectiveLabel(objective)} Ad`}
                 </h2>
                 <p className="ma-section-sub">
                   {targetParentAdset || createMode === 'existing_adset'
                     ? 'Select 1 existing Meta AdSet and only change the media — budget, audience & schedule stay untouched.'
-                    : 'Choose a goal, add media, and place one or more radius pins on the map. AI handles copy and the remaining setup.'}
+                    : createMode === 'new_adset'
+                      ? 'Creates a separate AdSet under the selected campaign. Choose the Page identity, audience, budget, and schedule; it will be reviewed before publishing.'
+                      : 'Choose a goal, add media, and place one or more radius pins on the map. AI handles copy and the remaining setup.'}
                 </p>
               </div>
               {targetParentAdset ? (
@@ -1153,6 +1190,13 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
                       onClick={() => setCreateMode('existing_adset')}
                     >
                       Use Existing AdSet
+                    </button>
+                    <button
+                      type="button"
+                      className={`ma-mode-btn ${createMode === 'new_adset' ? 'is-active' : ''}`}
+                      onClick={() => setCreateMode('new_adset')}
+                    >
+                      New AdSet in Campaign
                     </button>
                   </div>
                   {createMode === 'new' ? (
@@ -1195,7 +1239,7 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
                     ))}
                   </select>
                 </div>
-                {createMode === 'existing_campaign' ? (
+                {createMode === 'existing_campaign' || createMode === 'new_adset' ? (
                   <>
                     <div className="ma-field">
                       <label>Select Existing Campaign {loadingAdsets ? '(Loading…)' : ''}</label>
@@ -1205,14 +1249,21 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
                           const nextCampaignId = e.target.value;
                           setSelectedCampaignId(nextCampaignId);
                           setSelectedAdsetId('');
-                          setPageId('');
+                          if (createMode === 'new_adset') {
+                            const campaign = existingCampaigns.find((item) => item.id === nextCampaignId);
+                            if (OBJECTIVE_OPTIONS.some((item) => item.id === campaign?.objective)) setObjective(campaign.objective);
+                            const destination = existingAdsets.find((item) => item.campaign_id === nextCampaignId)?.destination_type;
+                            if (destination === 'WHATSAPP') setConversationPlatform('whatsapp');
+                            else if (destination === 'INSTAGRAM_DIRECT') setConversationPlatform('instagram');
+                            else if (destination === 'ON_AD') setConversationPlatform('lead_form');
+                          } else {
+                            setPageId('');
+                          }
                         }}
                         disabled={loadingAdsets || existingCampaigns.length === 0}
                         required
                       >
-                        {existingCampaigns.length === 0 ? (
-                          <option value="">{loadingAdsets ? 'Loading all campaigns…' : 'No campaigns found on this account'}</option>
-                        ) : null}
+                        <option value="">{existingCampaigns.length ? 'Choose a campaign…' : loadingAdsets ? 'Loading campaigns…' : 'No campaigns found on this account'}</option>
                         {existingCampaigns.map((campaign) => (
                           <option key={campaign.id} value={campaign.id}>
                             {campaign.name}{campaign.status ? ` · ${campaign.status}` : ''} · {objectiveLabel(campaign.objective)}
@@ -1221,7 +1272,7 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
                       </select>
                       <small>{existingCampaigns.length} existing campaign{existingCampaigns.length === 1 ? '' : 's'} loaded from this ad account.</small>
                     </div>
-                    <div className="ma-field">
+                    {createMode === 'existing_campaign' ? <div className="ma-field">
                       <label>Select AdSet in Campaign</label>
                       <select
                         value={selectedAdsetId}
@@ -1244,7 +1295,7 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
                         ))}
                       </select>
                       <small>{campaignAdsets.length} AdSet{campaignAdsets.length === 1 ? '' : 's'} in the selected campaign.</small>
-                    </div>
+                    </div> : null}
                   </>
                 ) : createMode === 'existing_adset' ? (
                   <div className="ma-field">
@@ -1287,7 +1338,7 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
                 {createMode !== 'new' ? (
                   <div className="ma-field">
                     <label>Facebook Page / IG Identity</label>
-                    {selectedExistingAdset?.page_id ? (
+                    {createMode !== 'new_adset' && selectedExistingAdset?.page_id ? (
                       <div className="ma-existing-box">
                         {selectedPage?.id === selectedExistingAdset.page_id
                           ? `${selectedPage.name} · ${selectedExistingAdset.page_id}`
@@ -1418,7 +1469,7 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
               )}
             </div>
 
-            {!targetParentAdset && createMode === 'new' && objective !== 'OUTCOME_AWARENESS' ? (
+            {!targetParentAdset && ['new', 'new_adset'].includes(createMode) && objective !== 'OUTCOME_AWARENESS' ? (
               <div className="ma-grid-2">
                 <div className="ma-field">
                   <label>{objective === 'OUTCOME_LEADS' ? 'Lead Capture Method' : 'Message Destination (Required)'}</label>
@@ -1482,7 +1533,7 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
               </div>
             ) : null}
 
-            {!targetParentAdset && createMode === 'new' ? (
+            {!targetParentAdset && ['new', 'new_adset'].includes(createMode) ? (
               <>
                 {/* Multi-location map + per-pin radius */}
                 <div className="ma-field">
@@ -1497,18 +1548,19 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
                 {/* Daily budget */}
                 <div className="ma-grid-2">
                   <div className="ma-field">
-                    <label>
-                      Daily Budget ({selectedAdAccount?.currency || 'INR'}
-                      {selectedAdAccount?.min_daily_budget ? ` · min ${Math.ceil(selectedAdAccount.min_daily_budget)}` : ''}) · Ad Set
-                    </label>
-                    <input
+                    <label>{createMode === 'new_adset' && campaignBudgetManaged
+                      ? 'Parent Campaign Budget'
+                      : `Daily Budget (${selectedAdAccount?.currency || 'INR'}${selectedAdAccount?.min_daily_budget ? ` · min ${Math.ceil(selectedAdAccount.min_daily_budget)}` : ''}) · Ad Set`}</label>
+                    {createMode === 'new_adset' && campaignBudgetManaged ? (
+                      <div className="ma-existing-box">This campaign manages the budget. The new AdSet will use its campaign-level budget; no separate AdSet budget will be created.</div>
+                    ) : <input
                       type="number"
                       min={1}
                       step="any"
                       value={dailyBudget}
                       onChange={(e) => setDailyBudget(e.target.value)}
                       required
-                    />
+                    />}
                   </div>
                 </div>
 
@@ -1554,6 +1606,8 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
                   ? prepareStage || 'Analyzing & Preparing…'
                   : targetParentAdset || createMode === 'existing_adset'
                     ? 'Prepare New Ad in Selected AdSet'
+                    : createMode === 'new_adset'
+                      ? 'Analyze & Prepare New AdSet'
                     : `Analyze Media & Prepare ${objectiveLabel(objective)} Ad`}
               </button>
             </div>

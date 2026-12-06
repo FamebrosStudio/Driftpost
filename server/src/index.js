@@ -24,7 +24,7 @@ import { learnedVoice, markLatestUsed, markUsed, recordGeneration } from './capt
 import { consentState, forgetUser, hasPersonalisationConsent, recordConsent, POLICY_VERSION, PURPOSES } from './consent.js';
 import { setVideoThumbnail, uploadVideoResumable, validAccessToken } from './youtube-upload.js';
 import { deleteFacebookPost, discoverInstagramAccount, exchangeMetaCode, facebookAuthorizationUrl, getMetaPages, longLivedToken, metaAuthorizationUrl, metaBusinessLoginUrl, metaConnectionErrorMessage, publishFacebook, publishInstagram, subscribeInstagramWebhooks, sendInstagramPrivateReply, subscribeFacebookWebhooks } from './meta.js';
-import { ALLOWED_OBJECTIVES, analyzeAdMedia, analyzeExistingMetaPost, CONVERSATION_PLATFORMS, DEFAULT_PLACEMENTS, extractVideoThumbnailBuffer, fetchMetaAdAssets, fetchMetaAdsets, fetchMetaCampaigns, fetchMetaMe, generateEngagementAdCopy, listPageRecentMedia, metaAdsAuthorizationUrl, pauseMetaAdCampaign, publishWithFundingCascade, resolveExistingMetaVideoLink, resolveMetaGeoLocation, resolveMetaInterests, searchMetaAdLibrary, updatePublishedMetaAd } from './meta-ads.js';
+import { ALLOWED_OBJECTIVES, analyzeAdMedia, analyzeExistingMetaPost, CONVERSATION_PLATFORMS, DEFAULT_PLACEMENTS, extractVideoThumbnailBuffer, fetchMetaAdAssets, fetchMetaAdsets, fetchMetaCampaigns, fetchMetaMe, fromMinorBudget, generateEngagementAdCopy, listPageRecentMedia, metaAdsAuthorizationUrl, pauseMetaAdCampaign, publishWithFundingCascade, resolveExistingMetaVideoLink, resolveMetaGeoLocation, resolveMetaInterests, searchMetaAdLibrary, updatePublishedMetaAd } from './meta-ads.js';
 import { assertMetaAdDraftVersion, buildMetaAdDraftUpdate, normalizeMetaAdDraftChanges, normalizeMetaAdReviewChanges, safeMetaAdDetail } from './meta-ads-agent-validation.js';
 import { normalizeMetaAdLocations, toMetaCustomGeoLocations } from './meta-ad-locations.js';
 import { requireSelectedMetaAdAccount, requireSelectedMetaAdset, validateMetaAdBudget } from './meta-ad-account-selection.js';
@@ -2044,6 +2044,22 @@ app.post('/api/automations/meta-ads/prepare', requireUser, strictBurstLimit, upl
       return res.status(400).json({ error: 'The selected Facebook Page does not have a linked Instagram Business account. Pick a Page linked to Instagram or switch destination to WhatsApp.' });
     }
 
+    const requestedParentCampaignId = String(req.body?.create_adset_under_campaign || '').trim();
+    let parentCampaign = null;
+    if (requestedParentCampaignId) {
+      const liveCampaigns = await fetchMetaCampaigns({ adAccountId, userToken });
+      parentCampaign = liveCampaigns.find((campaign) => campaign.id === requestedParentCampaignId) || null;
+      if (!parentCampaign) {
+        return res.status(400).json({ error: 'The selected parent campaign was not found in this verified Ad Account. Refresh campaigns and choose the exact campaign again.' });
+      }
+      if (parentCampaign.objective !== objective) {
+        return res.status(400).json({ error: `This campaign uses the ${parentCampaign.objective} objective. Select that same objective before creating its new AdSet.` });
+      }
+      if (['DELETED', 'ARCHIVED'].includes(parentCampaign.status)) {
+        return res.status(400).json({ error: 'A new AdSet cannot be added to an archived or deleted campaign.' });
+      }
+    }
+
     const suppliedLocationQuery = String(req.body?.location || '').trim();
     if (!suppliedLocationQuery && req.body?.locations == null) {
       return res.status(400).json({ error: 'Enter a target location (city, state, or country).' });
@@ -2070,10 +2086,13 @@ app.post('/api/automations/meta-ads/prepare', requireUser, strictBurstLimit, upl
       };
     };
 
-    const budgetType = 'daily';
+    const campaignBudgetManaged = Boolean(parentCampaign?.daily_budget || parentCampaign?.lifetime_budget);
+    const budgetType = parentCampaign?.lifetime_budget ? 'lifetime' : 'daily';
     let budgetAmount;
     try {
-      budgetAmount = validateMetaAdBudget(req.body?.budget_amount, verifiedAdAccount);
+      budgetAmount = campaignBudgetManaged
+        ? fromMinorBudget(parentCampaign?.daily_budget || parentCampaign?.lifetime_budget, currency)
+        : validateMetaAdBudget(req.body?.budget_amount, verifiedAdAccount);
     } catch (error) {
       return res.status(400).json({ error: error.message });
     }
@@ -2224,9 +2243,18 @@ app.post('/api/automations/meta-ads/prepare', requireUser, strictBurstLimit, upl
         budget_amount: budgetAmount,
         start_time: startTime.toISOString(),
         end_time: endTime.toISOString(),
-        media_analysis: mediaAnalysis,
+        media_analysis: {
+          ...mediaAnalysis,
+          ...(parentCampaign ? {
+            create_adset_under_existing_campaign: true,
+            campaign_budget_managed: campaignBudgetManaged,
+            parent_campaign_name: parentCampaign.name,
+            parent_campaign_status: parentCampaign.status,
+          } : {}),
+        },
         ad_library_insights: adLibraryInsights,
         targeting,
+        meta_campaign_id: parentCampaign?.id || null,
         primary_text: copy.primary_text,
         headline: copy.headline,
         prefilled_message: copy.prefilled_message,
@@ -2305,11 +2333,12 @@ app.post('/api/automations/meta-ads/:id/approve', requireUser, strictBurstLimit,
       existing.meta_adset_id
       && (existing.parent_campaign_row_id || existing.media_analysis?.use_existing_adset)
     );
-    if (isExistingAdsetDraft) {
+    const isNewAdsetInExistingCampaign = Boolean(existing.meta_campaign_id && existing.media_analysis?.create_adset_under_existing_campaign);
+    if (isExistingAdsetDraft || isNewAdsetInExistingCampaign) {
       const storedAccountId = String(existing.ad_account_id || '').replace(/^act_/, '');
       const requestedAccountId = requestedAdAccountId.replace(/^act_/, '');
       if (!storedAccountId || requestedAccountId !== storedAccountId) {
-        return res.status(400).json({ error: 'An ad added to an existing AdSet must stay in that AdSet’s original Ad Account.' });
+        return res.status(400).json({ error: 'An ad under an existing Meta campaign or AdSet must stay in its original Ad Account.' });
       }
     }
     const approvedAssets = await fetchMetaAdAssets(userToken);

@@ -42,6 +42,12 @@ function toMinorBudget(amount, currency = 'INR') {
   return Math.max(mult, Math.round(Number(amount) * mult));
 }
 
+export function fromMinorBudget(amount, currency = 'INR') {
+  const cur = String(currency || 'INR').toUpperCase();
+  const mult = ZERO_DECIMAL_CURRENCIES.has(cur) ? 1 : 100;
+  return Number(amount || 0) / mult;
+}
+
 export function metaAdsAuthorizationUrl(state) {
   const extra = String(process.env.META_ADS_SCOPES || '')
     .split(',')
@@ -266,7 +272,7 @@ export async function fetchMetaCampaigns({ adAccountId, userToken }) {
     ? String(adAccountId)
     : `act_${adAccountId}`;
   if (!actId || actId === 'act_' || !userToken) return [];
-  const fields = 'id,name,status,effective_status,objective,start_time,stop_time';
+  const fields = 'id,name,status,effective_status,objective,start_time,stop_time,daily_budget,lifetime_budget,is_adset_budget_sharing_enabled';
   const url = `${ADS_GRAPH}/${encodeURIComponent(actId)}/campaigns?fields=${encodeURIComponent(fields)}&limit=100&access_token=${encodeURIComponent(userToken)}`;
   const rows = await fetchAllMetaPages(url, 'campaigns');
   return rows
@@ -276,6 +282,9 @@ export async function fetchMetaCampaigns({ adAccountId, userToken }) {
       name: String(campaign.name || `Campaign ${campaign.id}`),
       status: String(campaign.effective_status || campaign.status || 'UNKNOWN').toUpperCase(),
       objective: String(campaign.objective || 'OUTCOME_ENGAGEMENT').toUpperCase(),
+      daily_budget: campaign.daily_budget ? Number(campaign.daily_budget) : null,
+      lifetime_budget: campaign.lifetime_budget ? Number(campaign.lifetime_budget) : null,
+      is_adset_budget_sharing_enabled: Boolean(campaign.is_adset_budget_sharing_enabled),
       start_time: campaign.start_time || null,
       end_time: campaign.stop_time || null,
     }));
@@ -1307,13 +1316,15 @@ export async function publishEngagementAdToMeta({
   const isAwareness = objective === 'OUTCOME_AWARENESS';
   const isLeadForm = objective === 'OUTCOME_LEADS' && row.conversation_platform === 'lead_form';
   const isAddingToExistingAdset = Boolean(row.meta_adset_id && (row.parent_campaign_row_id || row.media_analysis?.use_existing_adset));
+  const isNewAdsetInExistingCampaign = Boolean(row.meta_campaign_id && row.media_analysis?.create_adset_under_existing_campaign);
 
   const objectiveLabel = isAwareness ? 'Awareness' : objective === 'OUTCOME_LEADS' ? 'Leads' : 'Engagement';
   const campaignName = `Driftpost ${objectiveLabel} · ${shortTitle} (${dateTag})`;
 
-  let campaignId = isAddingToExistingAdset ? String(row.meta_campaign_id || '') : null;
+  let campaignId = isAddingToExistingAdset || isNewAdsetInExistingCampaign ? String(row.meta_campaign_id || '') : null;
   let adsetId = isAddingToExistingAdset ? String(row.meta_adset_id) : null;
   let createdNewCampaign = false;
+  let createdNewAdset = false;
   let creativeId = null;
   let adId = null;
   let mediaRef = '';
@@ -1333,17 +1344,31 @@ export async function publishEngagementAdToMeta({
   };
 
   try {
+    if (isNewAdsetInExistingCampaign) {
+      const parentCampaign = (await fetchMetaCampaigns({ adAccountId, userToken }))
+        .find((campaign) => campaign.id === String(row.meta_campaign_id));
+      if (!parentCampaign) throw new Error('The selected parent campaign is no longer available in this Ad Account. Refresh campaigns and prepare the AdSet again.');
+      if (parentCampaign.objective !== objective) throw new Error('The parent campaign objective changed after review. Refresh campaigns and prepare the AdSet again.');
+      if (['DELETED', 'ARCHIVED'].includes(parentCampaign.status)) throw new Error('The selected parent campaign was archived or deleted after review.');
+      const isNowCampaignBudgeted = Boolean(parentCampaign.daily_budget || parentCampaign.lifetime_budget);
+      if (isNowCampaignBudgeted !== Boolean(row.media_analysis?.campaign_budget_managed)) {
+        throw new Error('The parent campaign budget setup changed after review. Refresh campaigns and prepare the AdSet again.');
+      }
+    }
+
     if (!isAddingToExistingAdset) {
-      // 1. Create Campaign (always PAUSED first so partial failure never spends budget)
-      const camp = await postForm(`${encodeURIComponent(adAccountId)}/campaigns`, {
-        name: campaignName,
-        objective,
-        status: 'PAUSED',
-        special_ad_categories: [],
-        is_adset_budget_sharing_enabled: 'false',
-      });
-      campaignId = String(camp.id);
-      createdNewCampaign = true;
+      if (!isNewAdsetInExistingCampaign) {
+        // 1. Create Campaign (always PAUSED first so partial failure never spends budget)
+        const camp = await postForm(`${encodeURIComponent(adAccountId)}/campaigns`, {
+          name: campaignName,
+          objective,
+          status: 'PAUSED',
+          special_ad_categories: [],
+          is_adset_budget_sharing_enabled: 'false',
+        });
+        campaignId = String(camp.id);
+        createdNewCampaign = true;
+      }
 
       // 2. Create AdSet tailored to Engagement / Awareness / Leads
       const optimizationGoal = isAwareness
@@ -1377,7 +1402,9 @@ export async function publishEngagementAdToMeta({
       }
 
       const adsetFields = {
-        name: `${campaignName} - AdSet`,
+        name: isNewAdsetInExistingCampaign
+          ? `${String(row.media_analysis?.parent_campaign_name || 'Campaign')} - ${shortTitle} (${dateTag})`
+          : `${campaignName} - AdSet`,
         campaign_id: campaignId,
         optimization_goal: optimizationGoal,
         billing_event: 'IMPRESSIONS',
@@ -1389,14 +1416,17 @@ export async function publishEngagementAdToMeta({
         end_time: parsedEnd.toISOString(),
         status: 'PAUSED',
       };
-      if (row.budget_type === 'lifetime') {
-        adsetFields.lifetime_budget = budgetMinor;
-      } else {
-        adsetFields.daily_budget = budgetMinor;
+      if (!row.media_analysis?.campaign_budget_managed) {
+        if (row.budget_type === 'lifetime') {
+          adsetFields.lifetime_budget = budgetMinor;
+        } else {
+          adsetFields.daily_budget = budgetMinor;
+        }
       }
 
       const adset = await postForm(`${encodeURIComponent(adAccountId)}/adsets`, adsetFields);
       adsetId = String(adset.id);
+      createdNewAdset = true;
     }
 
     // 3 & 4. Direct Existing Post/Reel/Video (ZERO download/upload) OR Uploaded Media
@@ -1561,6 +1591,8 @@ export async function publishEngagementAdToMeta({
       if (createdNewCampaign) {
         await postForm(encodeURIComponent(adsetId), { status: 'ACTIVE' });
         await postForm(encodeURIComponent(campaignId), { status: 'ACTIVE' });
+      } else if (createdNewAdset) {
+        await postForm(encodeURIComponent(adsetId), { status: 'ACTIVE' });
       }
     }
 
@@ -1571,11 +1603,17 @@ export async function publishEngagementAdToMeta({
       meta_ad_id: adId,
       meta_media_ref: mediaRef,
       launch_status: launchStatus,
+      created_new_adset: isNewAdsetInExistingCampaign,
     };
   } catch (err) {
-    // Automatic rollback: only delete if we created a brand-new campaign (never delete an existing parent campaign!)
+    // Roll back only the objects created by this attempt; never delete an existing parent.
     if (createdNewCampaign && campaignId) {
       await fetch(`${ADS_GRAPH}/${encodeURIComponent(campaignId)}?access_token=${encodeURIComponent(userToken)}`, {
+        method: 'DELETE',
+        signal: AbortSignal.timeout(10000),
+      }).catch(() => {});
+    } else if (createdNewAdset && adsetId) {
+      await fetch(`${ADS_GRAPH}/${encodeURIComponent(adsetId)}?access_token=${encodeURIComponent(userToken)}`, {
         method: 'DELETE',
         signal: AbortSignal.timeout(10000),
       }).catch(() => {});
@@ -1601,7 +1639,8 @@ export async function publishWithFundingCascade({
   thumbnailBuffer = null,
 }) {
   // If adding a new Ad directly inside an existing Meta AdSet, always publish on that exact AdSet's Ad Account!
-  if (row.meta_adset_id && (row.parent_campaign_row_id || row.media_analysis?.use_existing_adset)) {
+  if ((row.meta_adset_id && (row.parent_campaign_row_id || row.media_analysis?.use_existing_adset))
+    || (row.meta_campaign_id && row.media_analysis?.create_adset_under_existing_campaign)) {
     const published = await publishEngagementAdToMeta({
       row,
       userToken,
@@ -1613,7 +1652,7 @@ export async function publishWithFundingCascade({
       ad_account_id: row.ad_account_id,
       ad_account_name: row.ad_account_name,
       currency: row.currency || 'INR',
-      funding_scope: 'existing_adset',
+      funding_scope: row.meta_adset_id ? 'existing_adset' : 'existing_campaign',
     };
   }
 

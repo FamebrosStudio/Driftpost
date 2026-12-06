@@ -104,6 +104,8 @@ test('verified Meta context preserves currency, lookup failures and invalid sele
 test('form tools can stage only allowlisted valid fields and cannot execute arbitrary actions', () => {
   assert.deepEqual(sanitizeMetaAdsFormChanges({ budget_amount: 500, review: { launch_status: 'PAUSED' } }),
     { budget_amount: 500, review: { launch_status: 'PAUSED' } });
+  assert.deepEqual(sanitizeMetaAdsFormChanges({ mode: 'new_adset', existing_campaign_id: 'campaign_123' }),
+    { mode: 'new_adset', existing_campaign_id: 'campaign_123' });
   for (const bad of [
     { publish: true }, { budget_amount: -1 }, { review: { launch_status: 'NOW' } },
     { locations: [{ lat: null, lng: 0, radius_km: 4 }] },
@@ -202,6 +204,14 @@ test('review explains inherited budget uncertainty and shared-object impact', ()
   assert.match(JSON.stringify(metaActionReview('driftpost_approve_meta_ad', {}, inherited)), /placeholder/);
   assert.match(JSON.stringify(metaActionReview('driftpost_edit_published_ad', { daily_budget: 800 }, inherited)), /every ad in AdSet/);
   assert.match(JSON.stringify(metaActionReview('driftpost_approve_meta_ad', {}, { ...draft(), launch_status: 'PAUSED' })), /does not request active delivery/);
+  const newAdset = metaActionReview('driftpost_approve_meta_ad', {}, {
+    ...draft(), media_analysis: {
+      create_adset_under_existing_campaign: true, campaign_budget_managed: true,
+      parent_campaign_name: 'Existing campaign',
+    },
+  });
+  assert.match(JSON.stringify(newAdset), /Create a new AdSet in campaign Existing campaign/);
+  assert.match(JSON.stringify(newAdset), /Managed by the existing parent campaign/);
 });
 
 test('duplication tools require confirmation and show PAUSED delivery in review', () => {
