@@ -2,6 +2,7 @@ import { getSupabase, pokeSession } from './session.js';
 import { buildScheduleForm } from './scheduleForm.js';
 import { AI_ACCESS_HEADER, readAiGrantForAccessToken } from './ai-access.js';
 import { mergeOverlappingBrandGroups } from './brandGroupMerge.js';
+import { createScopedAsyncCache } from './scopedAsyncCache.js';
 
 const apiUrlRaw = import.meta.env.VITE_API_URL;
 export const apiUrl = apiUrlRaw?.replace(/\/$/, '') || '';
@@ -20,43 +21,24 @@ export function apiRequestUrl(path) {
 
 // Optional server-backed brand list with safe fallback.
 // Keeps current behaviour identical when the API is unreachable.
-let brandsCache = null;
-let brandsCacheTime = 0;
-let brandsInFlight = null;
 const BRAND_CACHE_MS = 5 * 60 * 1000;
 
+const brandCache = createScopedAsyncCache(async (token) => {
+  if (!apiUrl) return null;
+  const res = await fetch(apiRequestUrl('/api/ai/brands'), {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) return null;
+  const data = await res.json();
+  return Array.isArray(data.brands) && data.brands.length ? data.brands : null;
+}, null, BRAND_CACHE_MS);
+
 export async function fetchBrands(token) {
-  try {
-    const now = Date.now();
-    if (brandsCache && (now - brandsCacheTime) < BRAND_CACHE_MS) return brandsCache;
-    if (!apiUrl || !token) return ACTIVE_BRANDS;
-    if (brandsInFlight) return brandsInFlight;
-    brandsInFlight = (async () => {
-      try {
-        const res = await fetch(apiRequestUrl('/api/ai/brands'), {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (Array.isArray(data.brands) && data.brands.length) {
-            brandsCache = data.brands;
-            brandsCacheTime = Date.now();
-            return brandsCache;
-          }
-        }
-      } catch {} finally {
-        brandsInFlight = null;
-      }
-      return ACTIVE_BRANDS;
-    })();
-    return brandsInFlight;
-  } catch {}
-  return ACTIVE_BRANDS;
+  return (await brandCache.get(token)) ?? ACTIVE_BRANDS;
 }
 
 export function invalidateBrandsCache() {
-  brandsCache = null;
-  brandsCacheTime = 0;
+  brandCache.clear();
 }
 
 export const PLATFORMS = [

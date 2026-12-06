@@ -412,6 +412,35 @@ test('prepare accepts 20 map locations and rejects null coordinates before any n
   assert.equal(calls.length, 1);
 });
 
+test('unsupported live-ID batch pause/resume fails before requests can target local-row routes', async () => {
+  for (const operation of ['pause', 'resume']) {
+    let requests = 0;
+    await assert.rejects(executeMetaAdsTool('driftpost_batch_meta_operation', {
+      operation, target_type: 'adset', target_ids: ['live_meta_id'],
+    }, { request: async () => { requests += 1; } }));
+    assert.equal(requests, 0);
+  }
+});
+
+test('safe draft details preserve new-AdSet review identity and campaign budget ownership', () => {
+  const row = {
+    id: 'draft', meta_campaign_id: 'parent',
+    media_analysis: {
+      create_adset_under_existing_campaign: true, campaign_budget_managed: true,
+      parent_campaign_name: 'Verified existing campaign', parent_campaign_status: 'ACTIVE',
+      access_token: 'do-not-expose',
+    },
+  };
+  const safe = safeMetaAdDetail(row);
+  assert.equal(safe.media_analysis.create_adset_under_existing_campaign, true);
+  assert.equal(safe.media_analysis.parent_campaign_name, 'Verified existing campaign');
+  assert.equal(safe.media_analysis.campaign_budget_managed, true);
+  assert.equal(safe.budget_authoritative, false);
+  assert.equal(safe.media_analysis.access_token, undefined);
+  assert.throws(() => normalizeMetaAdDraftChanges({ budget_amount: 500 }, row), /parent campaign/);
+  assert.equal(normalizeMetaAdDraftChanges({ headline: 'New copy' }, row).headline, 'New copy');
+});
+
 test('routes retain ownership, optimistic version/state checks and derive Instagram identity from verified Page', async () => {
   const source = await readFile(new URL('../src/index.js', import.meta.url), 'utf8');
   const draftPatch = source.slice(source.indexOf("app.patch('/api/automations/meta-ads/drafts/:id'"), source.indexOf("app.get('/api/automations/meta-ads',"));

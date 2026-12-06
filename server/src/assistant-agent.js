@@ -27,6 +27,7 @@ const APPROVAL_TOOLS = new Set([
   'driftpost_duplicate_meta_adset',
   'driftpost_duplicate_meta_ad',
   'driftpost_duplicate_meta_chain',
+  'driftpost_batch_meta_operation',
 ]);
 const MAX_TOOL_STEPS = 8;
 const PENDING_TTL_MS = 10 * 60 * 1000;
@@ -63,7 +64,7 @@ const META_ONLY_TOOLS = new Set([
   'driftpost_search_meta_interests', 'driftpost_list_meta_page_posts', 'driftpost_get_meta_ad_details',
   'driftpost_search_meta_ad_library', 'driftpost_update_meta_ad_draft', 'driftpost_reject_meta_ad',
   'driftpost_prepare_meta_ad_in_adset', 'driftpost_duplicate_meta_campaign', 'driftpost_duplicate_meta_adset',
-  'driftpost_duplicate_meta_ad', 'driftpost_duplicate_meta_chain', 'driftpost_market_optimization', 'driftpost_batch_meta_operation', 'driftpost_batch_meta_operation',
+  'driftpost_duplicate_meta_ad', 'driftpost_duplicate_meta_chain', 'driftpost_market_optimization', 'driftpost_batch_meta_operation',
 ]);
 const META_OPERATOR_TOOLS = new Set([
   ...META_ONLY_TOOLS, 'driftpost_get_meta_ad_assets', 'driftpost_list_meta_ads',
@@ -334,14 +335,15 @@ function normalizeHistory(history) {
     .filter((item) => item.content.trim());
   const selected = valid.length <= 26 ? valid : [valid[0], ...valid.slice(-25)];
   const bounded = [];
-  let chars = 0;
-  for (let index = selected.length - 1; index >= 0; index -= 1) {
+  if (!selected.length) return bounded;
+  let chars = selected[0].content.length;
+  for (let index = selected.length - 1; index >= 1; index -= 1) {
     const item = selected[index];
     if (chars + item.content.length > 24_000) continue;
     bounded.unshift(item);
     chars += item.content.length;
   }
-  return bounded;
+  return [selected[0], ...bounded];
 }
 
 function summarizeAction(name, args) {
@@ -777,10 +779,9 @@ export async function runAssistantTurn({
         let snapshot = null;
         let review;
         if (META_APPROVAL_TOOLS.has(name)) {
-          // Duplication tools don't have a local campaign_id; they use Meta IDs.
-          // Skip the detail-fetch fingerprint check for them.
-          const isDuplication = name.startsWith('driftpost_duplicate_');
-          if (!isDuplication) {
+          // Duplication/batch tools use live Meta IDs, not a local draft ID.
+          const usesLiveMetaIds = name.startsWith('driftpost_duplicate_') || name === 'driftpost_batch_meta_operation';
+          if (!usesLiveMetaIds) {
           try {
             const detail = await executeTool('driftpost_get_meta_ad_details', { campaign_id: args.campaign_id }, auth, port);
             if (!detail?.campaign?.id) throw new Error('Load a user-owned campaign draft before confirming this action.');

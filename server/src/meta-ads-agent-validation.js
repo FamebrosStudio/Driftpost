@@ -89,6 +89,9 @@ export function normalizeMetaAdDraftChanges(input, existing = null, { now = Date
   if (existing && deliveryChanged && inheritedMetaAdset(existing)) {
     throw new Error('Budget and schedule are inherited from the existing AdSet. Use a separate confirmed live AdSet edit; this local draft cannot change those settings.');
   }
+  if (changes.budget_amount !== undefined && existing?.media_analysis?.campaign_budget_managed) {
+    throw new Error('This budget is managed by the existing parent campaign. Changing a local AdSet draft cannot change its campaign-level budget.');
+  }
   for (const key of ['start_time', 'end_time']) {
     if (changes[key] !== undefined) changes[key] = normalizeDraftDate(changes[key], key);
   }
@@ -184,7 +187,7 @@ export function safeMetaAdDetail(row) {
   campaign.location_resolved.locations = safeLocations(row.location_resolved?.locations);
   campaign.location_resolved.geo_locations = safeGeoLocations(row.location_resolved?.geo_locations);
   campaign.ice_breakers = (Array.isArray(row.ice_breakers) ? row.ice_breakers : []).filter((value) => typeof value === 'string').slice(0, 3);
-  campaign.media_analysis = projectScalars(row.media_analysis, ['use_existing_adset', 'existing_adset_name', 'product_or_service', 'niche', 'visual_hook', 'offer_details', 'recommended_age_min', 'recommended_age_max', 'recommended_genders', 'tone', 'language', 'transcript']);
+  campaign.media_analysis = projectScalars(row.media_analysis, ['use_existing_adset', 'existing_adset_name', 'create_adset_under_existing_campaign', 'campaign_budget_managed', 'parent_campaign_name', 'parent_campaign_status', 'product_or_service', 'niche', 'visual_hook', 'offer_details', 'recommended_age_min', 'recommended_age_max', 'recommended_genders', 'tone', 'language', 'transcript']);
   if (row.ad_library_insights) {
     campaign.ad_library_insights = projectScalars(row.ad_library_insights, ['status', 'country', 'note']);
     campaign.ad_library_insights.ads = (Array.isArray(row.ad_library_insights.ads) ? row.ad_library_insights.ads : []).slice(0, 8)
@@ -198,7 +201,7 @@ export function safeMetaAdDetail(row) {
     ...campaign,
     draft_version: row.updated_at || null,
     inherited_adset: inherited,
-    budget_authoritative: !inherited,
+    budget_authoritative: !inherited && !row.media_analysis?.campaign_budget_managed,
     warnings: [
       'Published campaign status/name changes affect the shared campaign; budget, end time and audience changes affect the shared AdSet and sibling ads.',
       ...(inherited ? ['Budget and schedule shown on this local draft may be placeholders or inherited snapshots, not authoritative live AdSet delivery settings. Audience changes on this draft do not override the existing AdSet.'] : []),

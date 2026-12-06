@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fetchMetaAdAssets, fetchMetaAdsets, fetchMetaCampaigns, fromMinorBudget, publishEngagementAdToMeta } from '../src/meta-ads.js';
+import { fetchMetaAdAssets, fetchMetaAdsets, fetchMetaCampaigns, fromMinorBudget, publishEngagementAdToMeta, updatePublishedMetaAd } from '../src/meta-ads.js';
 
 test('Meta asset discovery distinguishes an empty Page list from a failed Page lookup', async () => {
   const originalFetch = globalThis.fetch;
@@ -89,6 +89,16 @@ test('Meta AdSet discovery rejects unsafe pagination URLs instead of leaking the
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test('campaign-managed budget edits reject before any live mutation', async (t) => {
+  let requests = 0;
+  t.mock.method(globalThis, 'fetch', async () => { requests += 1; throw new Error('must not send'); });
+  await assert.rejects(updatePublishedMetaAd({
+    row: { meta_campaign_id: 'parent', meta_adset_id: 'child', media_analysis: { campaign_budget_managed: true } },
+    userToken: 'test', updates: { daily_budget: 500, status: 'ACTIVE' },
+  }), /parent campaign manages/);
+  assert.equal(requests, 0);
 });
 
 test('Meta campaign discovery returns campaigns across all account pagination pages', async () => {

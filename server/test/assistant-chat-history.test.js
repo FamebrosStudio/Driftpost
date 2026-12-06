@@ -32,12 +32,25 @@ test('saved chats are bounded, user/assistant-only, and never restore expired ap
   assert.equal(JSON.stringify(chats).includes('expired-secret-action'), false);
 });
 
-test('history ignores blank and invalid roles and truncates oversized content', () => {
+test('saved history ignores invalid roles but preserves a full user prompt', () => {
   const messages = normalizeAssistantMessages([
     { role: 'user', content: '   ' },
     { role: 'tool', content: 'internal' },
     { role: 'assistant', content: 'x'.repeat(3000) },
   ]);
   assert.equal(messages.length, 1);
-  assert.equal(messages[0].content.length, 1800);
+  assert.equal(messages[0].content.length, 3000);
+});
+
+test('opening brief survives both a long conversation and a saturated context budget', () => {
+  const messages = Array.from({ length: 100 }, (_, index) => ({
+    role: index % 2 ? 'assistant' : 'user', content: index === 0 ? 'Original preferences' : `${index}: ${'x'.repeat(3000)}`,
+  }));
+  const saved = normalizeAssistantMessages(messages);
+  assert.equal(saved.length, 60);
+  assert.equal(saved[0].content, 'Original preferences');
+  const history = buildAssistantHistory(saved);
+  assert.equal(history[0].content, 'Original preferences');
+  assert.ok(history.reduce((sum, message) => sum + message.content.length, 0) <= 24_000);
+  assert.match(history.at(-1).content, /^99:/);
 });

@@ -139,7 +139,7 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
     setChats((current) => {
       const index = current.findIndex((chat) => chat.id === activeChatId);
       if (index < 0) return current;
-      const messagesForChat = messages.slice(-60);
+      const messagesForChat = messages.length > 60 ? [messages[0], ...messages.slice(-59)] : messages;
       const firstPrompt = messagesForChat.find((item) => item.role === 'user')?.content?.trim() || '';
       const updated = {
         ...current[index],
@@ -157,7 +157,9 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
     try {
       const serializable = normalizeAssistantChats(chats).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
       localStorage.setItem(chatsStorageKey, JSON.stringify(serializable.slice(0, MAX_ASSISTANT_CHATS)));
-    } catch {}
+    } catch {
+      setError('Chat history could not be saved in this browser. Your current conversation is still available until this page closes.');
+    }
   }, [chats, chatsStorageKey, hydratedChatKey]);
 
   useEffect(() => {

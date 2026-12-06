@@ -1,6 +1,7 @@
 export const MAX_ASSISTANT_CHATS = 15;
 export const MAX_MESSAGES_PER_CHAT = 60;
 const MAX_MESSAGE_CHARS = 1800;
+const MAX_SAVED_MESSAGE_CHARS = 6000;
 const MAX_HISTORY_MESSAGES = 26;
 const MAX_HISTORY_CHARS = 24_000;
 
@@ -10,9 +11,12 @@ const safeText = (value, max = MAX_MESSAGE_CHARS) => (
 
 export function normalizeAssistantMessages(value) {
   if (!Array.isArray(value)) return [];
-  return value.slice(-MAX_MESSAGES_PER_CHAT).flatMap((item) => {
+  const valid = value.filter((item) => item && ['user', 'assistant'].includes(item.role)
+    && typeof item.content === 'string' && item.content.trim());
+  const bounded = valid.length <= MAX_MESSAGES_PER_CHAT ? valid : [valid[0], ...valid.slice(-(MAX_MESSAGES_PER_CHAT - 1))];
+  return bounded.flatMap((item) => {
     if (!item || !['user', 'assistant'].includes(item.role) || typeof item.content !== 'string') return [];
-    const content = safeText(item.content).trim();
+    const content = safeText(item.content, MAX_SAVED_MESSAGE_CHARS).trim();
     if (!content) return [];
     const sources = Array.isArray(item.sources) ? item.sources.slice(0, 6).flatMap((source) => {
       const url = safeText(source?.url, 1000);
@@ -58,13 +62,15 @@ export function buildAssistantHistory(messages) {
     ? normalized
     : [normalized[0], ...normalized.slice(-(MAX_HISTORY_MESSAGES - 1))];
   const withBudget = [];
-  let chars = 0;
-  for (let index = selected.length - 1; index >= 0; index -= 1) {
+  // Reserve room for the opening brief before recent messages consume the budget.
+  const opening = { role: selected[0].role, content: safeText(selected[0].content, MAX_MESSAGE_CHARS) };
+  let chars = opening.content.length;
+  for (let index = selected.length - 1; index >= 1; index -= 1) {
     const message = selected[index];
     const content = safeText(message.content, MAX_MESSAGE_CHARS);
     if (chars + content.length > MAX_HISTORY_CHARS) continue;
     withBudget.unshift({ role: message.role, content });
     chars += content.length;
   }
-  return withBudget;
+  return [opening, ...withBudget];
 }

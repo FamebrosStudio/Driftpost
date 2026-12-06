@@ -1242,6 +1242,9 @@ export async function updatePublishedMetaAd({ row, userToken, updates }) {
   const adsetFields = {};
   if (updates.name !== undefined) campaignFields.name = String(updates.name).trim().slice(0, 180);
   if (updates.daily_budget !== undefined) {
+    if (row.media_analysis?.campaign_budget_managed) {
+      throw new Error('The existing parent campaign manages this budget. A separate campaign-level budget change is required; no AdSet budget will be set.');
+    }
     const amount = Number(updates.daily_budget);
     if (!Number.isFinite(amount) || amount < 1 || amount > 1_000_000) {
       throw new Error('Daily budget must be between 1 and 1,000,000 in the campaign currency.');

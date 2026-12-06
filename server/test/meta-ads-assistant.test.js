@@ -238,6 +238,17 @@ test('a hallucinated non-Meta mutation is not executable from the Meta tool surf
   assert.ok(!h.executions.some(({ name }) => name === 'driftpost_publish_post'));
 });
 
+test('batch Meta mutations cannot execute before explicit server-bound confirmation', async () => {
+  const h = harness(call('driftpost_batch_meta_operation', {
+    operation: 'duplicate', target_type: 'campaign', target_ids: ['campaign_123'],
+  }));
+  const result = await h.run();
+  assert.equal(result.type, 'approval_required');
+  assert.equal(result.pending_action.tool, 'driftpost_batch_meta_operation');
+  assert.ok(!h.executions.some(({ name }) => name === 'driftpost_batch_meta_operation'));
+  assert.match(JSON.stringify(result.pending_action.review), /campaign_123/);
+});
+
 test('review explains inherited budget uncertainty and shared-object impact', () => {
   const inherited = { ...draft(), targeting: { inherited_adset: true } };
   assert.match(JSON.stringify(metaActionReview('driftpost_approve_meta_ad', {}, inherited)), /placeholder/);

@@ -148,6 +148,11 @@
 .assistant-chat-new:disabled,
 .assistant-chat-history:disabled { opacity: .55; cursor: not-allowed; }
 .assistant-chat-history option { color: #171923; }
+@media (max-width: 600px) {
+  .assistant-header { flex-wrap: wrap; gap: 10px; padding: 12px 18px; }
+  .assistant-header-actions { width: 100%; min-width: 0; }
+  .assistant-chat-history { flex: 1; min-width: 0; max-width: none; }
+}
 
 .assistant-header-brand { display: flex; align-items: center; gap: 11px; }
 .assistant-brand-icon {
