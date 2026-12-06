@@ -1170,7 +1170,9 @@ export default function App() {
     && ['localhost', '127.0.0.1'].includes(window.location.hostname)
     && new URLSearchParams(window.location.search).get('preview') === '1';
   const session = authSession || (localPreview ? {
-    access_token: 'local-console-preview',
+    // Local UI preview is never an authenticated session. Keep its token empty
+    // so no placeholder value can be mistaken for a credential or reach APIs.
+    access_token: '',
     user: { id: 'local-preview-user', email: 'preview@localhost' },
   } : null);
   const readApprovalId = () => window.location.pathname.match(/^\/approve\/([0-9a-f-]{36})\/?$/i)?.[1] || '';

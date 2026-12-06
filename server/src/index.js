@@ -547,7 +547,8 @@ async function requireUser(req, res, next) {
       if (!transient || attempt === 2) break;
       await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
     }
-    if (error || !data.user) {
+    const user = data?.user;
+    if (error || !user) {
       // Log the REAL reason in Render logs: 'invalid token' (re-login fixes)
       // vs Auth-server outage (waiting fixes). Never sent to the client.
       console.error('[auth] getUser failed:', error?.message || 'no user', '| status:', error?.status ?? '', '| code:', error?.code ?? '');
@@ -557,7 +558,7 @@ async function requireUser(req, res, next) {
       }
       return res.status(401).json({ error: 'Session expired' });
     }
-    req.user = data.user;
+    req.user = user;
     next();
   } catch (e) {
     console.error('[auth] getUser threw:', e?.message || e);
@@ -1008,6 +1009,7 @@ app.get('/api/music/tracks/:trackId/preview', requireUser, musicLimit, async (re
         && (kind !== 'hls' || (!!attempt.data.cookie?.name && !!attempt.data.cookie?.value));
       if (usable) break;
     }
+    if (!preview) return res.status(502).json({ error: 'No preview stream was returned by the music provider.' });
     const { response, data } = preview;
     if (!response.ok || !data.url || (preview.kind === 'hls' && (!data.cookie?.name || !data.cookie?.value))) {
       const status = response.status === 404 ? 404 : response.status === 429 ? 429 : response.status === 403 ? 403 : 502;
@@ -2153,6 +2155,10 @@ app.post('/api/automations/meta-ads/prepare', requireUser, strictBurstLimit, upl
       if (!requestedLocations.length && !locationResolved.matched) {
         return res.status(400).json({ error: `Meta could not verify “${locationQuery}” as a specific audience location. Choose a location from the map instead of targeting a broader country.` });
       }
+    }
+
+    if (!mediaAnalysis || typeof mediaAnalysis !== 'object' || !locationResolved) {
+      return res.status(502).json({ error: 'Could not complete Meta ad analysis. Please retry or choose the audience location on the map.' });
     }
 
     // 3. Search Meta Ad Library + resolve real Meta Interest IDs in parallel

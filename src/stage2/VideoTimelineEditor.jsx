@@ -126,7 +126,7 @@ export default function VideoTimelineEditor({ file, onApply, onClose }) {
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.code === 'Space') {
         e.preventDefault();
-        togglePlay();
+    void togglePlay();
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
         stepTime(e.shiftKey ? -1 : -0.1);

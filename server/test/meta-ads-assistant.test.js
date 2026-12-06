@@ -25,7 +25,7 @@ const call = (name, args) => ({ role: 'assistant', content: '', tool_calls: [
   { id: `call-${name}`, type: 'function', function: { name, arguments: JSON.stringify(args) } },
 ] });
 
-function harness(firstCall) {
+function harness(firstCall, brandProfile = assistantBrandProfile({ query: 'reshine clinic' })) {
   const events = [];
   const executions = [];
   const prompts = [];
@@ -40,7 +40,7 @@ function harness(firstCall) {
       pages: [{ id: 'page_1', name: 'Reshine Clinic', instagram_actor_id: 'ig_1' }],
       campaigns: [campaign],
     };
-    if (name === 'driftpost_get_brand_profile') return assistantBrandProfile({ query: 'reshine clinic' });
+    if (name === 'driftpost_get_brand_profile') return brandProfile;
     if (name === 'driftpost_get_meta_ad_details') return { campaign: structuredClone(campaign) };
     if (name === 'driftpost_approve_meta_ad') return { campaign: { ...campaign, status: 'published' } };
     throw new Error(`Unexpected tool: ${name}`);
@@ -63,6 +63,15 @@ function harness(firstCall) {
     }),
   };
 }
+
+test('Meta assistant does not infer a saved brand from the selected Page name', async () => {
+  const h = harness({ role: 'assistant', content: 'No unique saved brand profile matched.' }, { found: false });
+  await h.run();
+  const brandLookups = h.executions.filter(({ name }) => name === 'driftpost_get_brand_profile');
+  assert.equal(brandLookups.length, 1);
+  assert.equal(brandLookups[0].args.brand_name, 'Prepare this Meta Ads campaign for review');
+  assert.match(h.prompts[0][0].content, /not_matched/);
+});
 
 test('Meta page context is bounded, typed, secret-free and never treats a local file as an uploaded asset', () => {
   const context = sanitizeMetaAdsPageContext({ meta_ads: {

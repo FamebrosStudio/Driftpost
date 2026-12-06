@@ -611,10 +611,11 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
          catch { /* fall back to the established multipart upload path */ }
        }
      }
-     if (metaUploads?.length && !mediaOverride && (pid === 'facebook' || pid === 'instagram')) {
-       body.hasPreuploadedMedia = '1';
-       form.append('hasPreuploadedMedia', '1');
-       metaUploads.forEach((f, i) => {
+      const uploads = Array.isArray(metaUploads) ? metaUploads : [];
+      if (uploads.length && !mediaOverride && (pid === 'facebook' || pid === 'instagram')) {
+        body.hasPreuploadedMedia = '1';
+        form.append('hasPreuploadedMedia', '1');
+        uploads.forEach((f, i) => {
          form.append('mediaPath' + i, f.path);
          form.append('mediaName' + i, f.name);
          form.append('mediaType' + i, f.mimetype || '');
@@ -694,7 +695,7 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
       acceptedJob = accepted;
       onSubmitted?.({ accepted, platform: pid, connectionId });
     };
-    let res; let data; let refreshedToken;
+    let res; let data; let refreshedToken; let jobId;
     const idempotencyKey = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
       ? crypto.randomUUID()
       : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
@@ -727,21 +728,21 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
          }
          return result;
        }));
-      if (!res.ok) {
-        markSubmitted(false);
-        throw new Error(friendlyErrorMessage(data.error || 'Publish failed', { status: res.status, action: 'publish this post' }));
-      }
-      if (!data?.job?.id) {
-        markSubmitted(false);
-        throw new Error('The server accepted the upload but did not return a publish job ID. Check History before retrying.');
-      }
+       if (!res?.ok) {
+         markSubmitted(false);
+         throw new Error(friendlyErrorMessage(data?.error || 'Publish failed', { status: res?.status, action: 'publish this post' }));
+       }
+       jobId = data?.job?.id;
+       if (!jobId) {
+         markSubmitted(false);
+         throw new Error('The server accepted the upload but did not return a publish job ID. Check History before retrying.');
+       }
       markSubmitted(true);
     } catch (error) {
       markSubmitted(false);
       throw error;
     }
     const pollToken = refreshedToken || session.access_token;
-    const jobId = data.job.id;
     // A stuck job must never lock the card forever — but big videos need
     // real time (upload + platform processing), so video posts get 12
     // minutes instead of 5 before failing visibly.

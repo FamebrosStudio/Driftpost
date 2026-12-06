@@ -262,11 +262,13 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
         setExistingAdsets(adsets);
         const requested = requestedParentRef.current;
         requestedParentRef.current = null;
-        const campaignId = (campaigns.some((item) => item.id === requested?.existing_campaign_id) ? requested.existing_campaign_id : '')
-          || campaigns.find((campaign) => adsets.some((adset) => adset.campaign_id === campaign.id))?.id
-          || campaigns[0]?.id
-          || '';
-        const firstAdset = adsets.find((adset) => adset.id === requested?.existing_adset_id) || adsets.find((adset) => adset.campaign_id === campaignId);
+        const requestedCampaignId = requested?.existing_campaign_id;
+        const campaignId = requestedCampaignId
+          ? campaigns.some((item) => item.id === requestedCampaignId) ? requestedCampaignId : ''
+          : campaigns.find((campaign) => adsets.some((adset) => adset.campaign_id === campaign.id))?.id
+            || campaigns[0]?.id
+            || '';
+        const firstAdset = adsets.find((adset) => adset.id === requested?.existing_adset_id) || null;
         setSelectedCampaignId(campaignId);
         setSelectedAdsetId(firstAdset?.id || '');
         setPageId(firstAdset?.page_id || '');
@@ -1201,10 +1203,9 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
                         value={selectedCampaignId}
                         onChange={(e) => {
                           const nextCampaignId = e.target.value;
-                          const nextAdset = existingAdsets.find((adset) => adset.campaign_id === nextCampaignId);
                           setSelectedCampaignId(nextCampaignId);
-                          setSelectedAdsetId(nextAdset?.id || '');
-                          setPageId(nextAdset?.page_id || '');
+                          setSelectedAdsetId('');
+                          setPageId('');
                         }}
                         disabled={loadingAdsets || existingCampaigns.length === 0}
                         required
@@ -1232,8 +1233,9 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
                         disabled={loadingAdsets || campaignAdsets.length === 0}
                         required
                       >
+                        <option value="">Choose an AdSet…</option>
                         {campaignAdsets.length === 0 ? (
-                          <option value="">{loadingAdsets ? 'Loading AdSets…' : 'No available AdSets in this campaign'}</option>
+                          <option value="" disabled>{loadingAdsets ? 'Loading AdSets…' : 'No available AdSets in this campaign'}</option>
                         ) : null}
                         {campaignAdsets.map((adset) => (
                           <option key={adset.id} value={adset.id}>

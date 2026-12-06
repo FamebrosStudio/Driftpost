@@ -23,7 +23,7 @@ function scheduleBrandName(body) {
   const name = String(body?.brand_name || body?.brand || '').trim();
   if (name) return name;
   const id = String(body?.brand_id || '').trim();
-  if (!/^[a-z][a-z0-9]*(?:[_-][a-z0-9]+)+$/i.test(id) || /^[\da-f-]{36}$/i.test(id)) return '';
+  if (id.length > 120 || !/^[a-z][a-z0-9]*(?:[_-][a-z0-9]+)+$/i.test(id) || /^[\da-f-]{36}$/i.test(id)) return '';
   return id.replace(/[_-]+/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 

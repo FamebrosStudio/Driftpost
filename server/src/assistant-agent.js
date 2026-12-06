@@ -215,14 +215,7 @@ async function loadTurnContext({ userId, accessToken, aiGrant, port, message, me
       ...(pageContext?.brand_id ? { brand_id: pageContext.brand_id } : {}),
     }, auth, port).catch(() => ({ found: false, unavailable: true })),
   ]);
-  let effectiveBrand = brandResult;
-  if (metaMode && !brandResult?.found && !brandResult?.unavailable && !brandResult?.ambiguous) {
-    const selectedPage = metaResult?.pages?.find((page) => String(page.id) === pageContext?.selected_page_id);
-    if (selectedPage?.name) {
-      effectiveBrand = await executeTool('driftpost_get_brand_profile', { brand_name: selectedPage.name }, auth, port)
-        .catch(() => ({ found: false, unavailable: true }));
-    }
-  }
+  const effectiveBrand = brandResult;
   const context = { workspace: formatWorkspaceBrief(accountResult, groupResult) };
   // Detect complex task patterns for orchestration guidance
   try {
@@ -504,7 +497,7 @@ export async function runAssistantTurn({
       ? 'Meta Ads management'
       : requestedPage === 'home'
         ? 'Overview dashboard'
-        : requestedPage.replaceAll('-', ' ');
+        : requestedPage?.replaceAll('-', ' ');
     onEvent({ type: 'tool_result', tool: 'driftpost_open_workspace_page', summary: `Opened ${pageLabel}` });
   }
   if (navigationOnly) {
@@ -512,7 +505,7 @@ export async function runAssistantTurn({
       ? 'Meta Ads management'
       : requestedPage === 'home'
         ? 'Overview dashboard'
-        : requestedPage.replaceAll('-', ' ');
+        : requestedPage?.replaceAll('-', ' ');
     return {
       type: 'final',
       message: requestedPage === 'meta-ads'

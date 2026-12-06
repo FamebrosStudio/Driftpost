@@ -535,7 +535,7 @@ export function deepFooter(deep, { groupWide = false } = {}) {
   // Last resort: first *_lines array present (never usage/rules strings).
   if (!lines.length && ff) {
     const any = Object.keys(ff).find((k) => k.endsWith('_lines') && Array.isArray(ff[k]) && ff[k].length);
-    if (any) lines = ff[any];
+    if (any) lines = ff?.[any] || [];
   }
   // Draft/temporary footer text is not publishable just because it lives in a
   // field named `fixed_footer`. Keep only an explicit agency credit in that

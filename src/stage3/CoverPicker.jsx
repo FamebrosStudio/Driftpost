@@ -144,7 +144,7 @@ export default function CoverPicker({ platform, files = [], cover, onChange }) {
     {coverUrl && <div className={`s3-cover-preview ${platform}`}><img src={coverUrl} alt="Selected post cover preview" /><button type="button" onClick={() => onChange(null)} disabled={busy}>Remove</button></div>}
     <div className="s3-cover-actions">
       <button type="button" className="s3-mini-btn" onClick={() => inputRef.current?.click()} disabled={busy}>{busy ? 'Preparing…' : 'Import cover image'}</button>
-      <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => { importCover(event.target.files?.[0]); event.target.value = ''; }} />
+      <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => { void importCover(event.target.files?.[0]); event.target.value = ''; }} />
     </div>
     {videoUrl && <div className="s3-frame-picker">
       <video ref={videoRef} src={videoUrl} preload="metadata" muted playsInline onLoadedMetadata={(event) => { const length = Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0; setDuration(length); setTime((current) => Math.min(current, length)); }} />

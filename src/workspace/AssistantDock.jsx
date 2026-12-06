@@ -442,7 +442,7 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
             onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.shiftKey) {
                 event.preventDefault();
-                submit(event);
+    void submit(event);
               }
             }}
             placeholder={inline ? 'Describe your ad: goal, audience, locations, budget, dates and creative…' : 'Ask Driftpost to do something…'}

@@ -927,7 +927,7 @@ export default function MediaEditor({
 
       if (e.code === 'Space' && isVideo && !timelineEditorOpen) {
         e.preventDefault();
-        toggleVideoPlay();
+    void toggleVideoPlay();
         return;
       }
 

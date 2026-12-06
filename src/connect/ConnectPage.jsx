@@ -208,7 +208,7 @@ export default function ConnectPage({ session, onContinue, onHistory, onSignOut,
                                   type="button"
                                   className="cn-drop"
                                   disabled={!!busy}
-                                  onClick={(e) => { e.stopPropagation(); disconnect(c); }}
+                                  onClick={(e) => { e.stopPropagation(); void disconnect(c); }}
                                 >
                                   {busy === c.id ? 'Disconnecting…' : 'Disconnect'}
                                 </button>

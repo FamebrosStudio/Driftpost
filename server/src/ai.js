@@ -595,7 +595,7 @@ export async function generateCaptions(summary, opts = {}) {
     ? `\nOFFER MODE: lead clearly with the supplied offer/opening detail and one relevant CTA. Use only terms, eligibility, dates and scarcity explicitly supplied; never manufacture urgency or terms. Follow the selected tone and emoji level.`
     : `\nStandard mode: lead with a specific hook, add one useful detail and one suitable CTA. Transformation posts describe only supplied or reliably visible details. Follow the selected tone, length and emoji level.`;
 
-  const brandBlock = autoNew
+  const brandBlock = autoNew && brand
     ? `\n\nNEW BRAND FILED: "${brand.name}" was unknown — a new record was created and will keep learning.\n${pack}\n${rules}\nContacts for a new brand are UNCONFIRMED: agency footer only, never print any phone/address at all — not from the brief, not invented. A number the user typed is not a verified brand number.`
     : brand
       ? `\n\nBRAND LOCK: the selected brand is exactly "${brand.name}" (ID: ${brand.id}). Write only for this business. Similar names and shared categories are different businesses; never transfer their voice, products, facts, contacts or examples. Use only this selected brand's verified phone/address/footer. ${isGroupWide ? 'This brief clearly covers the full group; use the approved group footer.' : 'Use only the selected brand/branch footer.'}
