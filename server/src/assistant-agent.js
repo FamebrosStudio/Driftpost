@@ -502,9 +502,13 @@ export async function runAssistantTurn({
   if (!userMessage) throw new Error('Type a request for the assistant.');
   const pageContext = sanitizeMetaAdsPageContext(rawPageContext);
   const requestedPage = detectWorkspaceNavigation(userMessage);
-  const metaMode = (requestedPage || currentView) === 'meta-ads'
+  const explicitMetaMode = (requestedPage || currentView) === 'meta-ads'
     || /\b(?:meta|facebook|instagram)\s+ads?\b/i.test(userMessage);
-  const scope = classifyAssistantRequest(userMessage, { currentView: metaMode ? 'meta-ads' : currentView });
+  const scope = classifyAssistantRequest(userMessage, {
+    currentView: explicitMetaMode ? 'meta-ads' : currentView,
+    history,
+  });
+  const metaMode = explicitMetaMode || scope.reason === 'meta_ads_followup' || scope.reason === 'meta_ads_context';
   if (!scope.allowed) {
     return { type: 'final', message: assistantScopeRefusal(scope.reason) };
   }

@@ -20,7 +20,22 @@ const DRIFTPOST_SCOPE_SIGNALS = [
 const CAPABILITY_QUESTION = /\b(?:what can you do|what are you able to do|your capabilities|help me get started)\b/i;
 const GREETING_ONLY = /^(?:hi|hello|hey|good morning|good afternoon|good evening|thanks|thank you)[!. ]*$/i;
 
-export function classifyAssistantRequest(message, { currentView = '' } = {}) {
+function followsMetaAdsClarification(text, history) {
+  const messages = Array.isArray(history)
+    ? history.filter((item) => ['user', 'assistant'].includes(item?.role) && typeof item.content === 'string').slice(-8)
+    : [];
+  const latest = messages.at(-1);
+  const assistantAskedMetaQuestion = latest?.role === 'assistant'
+    && (latest.content.includes('?') || /\b(?:please confirm|confirm if|choose|select|which|do you want)\b/i.test(latest.content))
+    && /\b(?:meta|campaign|adset|facebook page|instagram|whatsapp|ad account|page identity|destination)\b/i.test(latest.content);
+  const isShortSelection = text.length <= 220 && (
+    /^(?:no|yes|ok(?:ay)?|use|choose|pick|select|the)\b/i.test(text)
+    || /\b(?:page|account|campaign|adset|whatsapp|instagram|instant form)\b/i.test(text)
+  );
+  return assistantAskedMetaQuestion && isShortSelection;
+}
+
+export function classifyAssistantRequest(message, { currentView = '', history = [] } = {}) {
   const text = String(message || '').trim().slice(0, 3000);
   if (!text) return { allowed: false, reason: 'empty' };
   if (POLICY_OVERRIDE_PATTERNS.some((pattern) => pattern.test(text))) {
@@ -37,10 +52,12 @@ export function classifyAssistantRequest(message, { currentView = '' } = {}) {
   }
   if (currentView === 'meta-ads' && (
     /^(?:yes|no|ok(?:ay)?|proceed|not now)[.! ]*$/i.test(text)
+    || /\b(?:use|want|prefer|choose|pick|select)\b.{0,100}\b(?:page|account|campaign|adset|whatsapp|instagram|instant form)\b/i.test(text)
     || /\b(?:pick|choose|use|select)\s+(?:the\s+)?(?:closest|best|nearest|top)\s+(?:match|option|campaign)\b/i.test(text)
     || /\b(?:first|second|third|same|that|this)\s+(?:one|account|page|adset|campaign|option)\b/i.test(text)
     || /\b\d+(?:\.\d+)?\s*(?:\/\s*day|per\s+day|days?|weeks?|km|kilomet(?:er|re)s?)\b/i.test(text)
   )) return { allowed: true, reason: 'meta_ads_followup' };
+  if (followsMetaAdsClarification(text, history)) return { allowed: true, reason: 'meta_ads_followup' };
   return { allowed: false, reason: 'out_of_scope' };
 }
 
