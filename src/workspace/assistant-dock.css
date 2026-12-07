@@ -390,7 +390,7 @@
 .assistant-composer-foot { display: flex; align-items: center; justify-content: space-between; }
 .assistant-composer-foot > span { display: flex; align-items: center; gap: 5px; color: #8390a8; font-size: 9px; }
 .assistant-composer-foot > span svg { color: #9a9cff; }
-.assistant-composer-foot button {
+.assistant-composer-foot .assistant-send-btn {
   display: grid;
   width: 32px;
   height: 32px;
@@ -401,9 +401,9 @@
   background: linear-gradient(145deg, #7664ea, #4c62da);
   cursor: pointer;
 }
-.assistant-composer-foot button:disabled { opacity: .45; cursor: not-allowed; }
-.assistant-composer-foot button:not(:disabled):hover { filter: brightness(1.12); }
-.assistant-attach-btn { min-height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border: 1px solid rgba(164,177,209,.25); border-radius: 9px; background: transparent; color: #c9d2e6; font: inherit; font-size: 11px; cursor: pointer; }
+.assistant-composer-foot .assistant-send-btn:disabled { opacity: .45; cursor: not-allowed; }
+.assistant-composer-foot .assistant-send-btn:not(:disabled):hover { filter: brightness(1.12); }
+.assistant-attach-btn { flex: 0 0 auto; width: auto; min-height: 32px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; padding: 4px 10px; border: 1px solid rgba(164,177,209,.25); border-radius: 9px; background: transparent; color: #c9d2e6; font: inherit; font-size: 11px; cursor: pointer; }
 .assistant-attach-btn:hover:not(:disabled) { border-color: rgba(212,216,225,.55); }
 .assistant-attach-btn:disabled { opacity: .45; cursor: not-allowed; }
 .assistant-attach-chip { display: flex; align-items: center; gap: 7px; padding: 6px 9px; border: 1px solid rgba(164,177,209,.25); border-radius: 9px; color: #dbe2f2; background: rgba(255,255,255,.04); font-size: 11px; }

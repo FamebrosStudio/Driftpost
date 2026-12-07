@@ -551,7 +551,7 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
           />
           <div className="assistant-composer-foot">
             {inline ? <button type="button" className="assistant-attach-btn" onClick={() => mediaInputRef.current?.click()} disabled={busy}><Paperclip size={13} /> Attach photo/video</button> : <span><Globe2 size={12} /> Web research available</span>}
-            <button type="submit" aria-label="Send message" disabled={busy || (!draft.trim() && !attachedMedia)}>
+            <button type="submit" className="assistant-send-btn" aria-label="Send message" disabled={busy || (!draft.trim() && !attachedMedia)}>
               {busy ? <LoaderCircle size={16} className="assistant-spin" /> : <ArrowUp size={17} />}
             </button>
           </div>

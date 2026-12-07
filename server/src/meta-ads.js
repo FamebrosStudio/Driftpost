@@ -13,7 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { buildChatBody, providerNotConfiguredMessage, resolveProvider } from './ai-provider.js';
+import { buildChatBody, providerNotConfiguredMessage, resolveMetaAdsProvider, resolveProvider } from './ai-provider.js';
 import { transcribeVideo } from './video-analysis.js';
 import { requireSelectedMetaAdAccount } from './meta-ad-account-selection.js';
 
@@ -556,6 +556,7 @@ export async function resolveExistingMetaVideoLink({ url, pageId, instagramActor
       video_id: '',
       permalink: String(match.permalink || raw),
       caption: String(match.caption || '').slice(0, 1500),
+      media_url: String(match.media_url || ''),
       thumbnail_url: String(match.thumbnail_url || (match.media_type === 'IMAGE' ? match.media_url : '') || ''),
       media_type: String(match.media_type || 'VIDEO').toLowerCase() === 'image' ? 'image' : 'video',
     };
@@ -630,8 +631,9 @@ export async function resolveExistingMetaVideoLink({ url, pageId, instagramActor
   throw new Error('Could not recognize this link. Paste an Instagram Reel/Post link (instagram.com/reel/...) or a Facebook Reel/Video link (facebook.com/reel/... or facebook.com/.../videos/...).');
 }
 
-export async function analyzeExistingMetaPost({ resolvedPost, locationQuery, conversationPlatform, pageName = '', userBrief = '' }) {
+export async function analyzeExistingMetaPost({ resolvedPost, locationQuery, conversationPlatform, pageName = '', userBrief = '', objective = 'OUTCOME_ENGAGEMENT' }) {
   let images = [];
+  let audioTranscript = '';
   if (resolvedPost.thumbnail_url && /^https:\/\//i.test(resolvedPost.thumbnail_url)) {
     try {
       const imgRes = await fetch(resolvedPost.thumbnail_url, { signal: AbortSignal.timeout(12000) });
@@ -647,7 +649,22 @@ export async function analyzeExistingMetaPost({ resolvedPost, locationQuery, con
     }
   }
 
-  const systemText = `You are a senior Meta Performance Marketer analyzing an EXISTING ${resolvedPost.kind === 'ig_media' ? 'Instagram Reel/Post' : 'Facebook Video/Reel'} to run an OUTCOME_ENGAGEMENT (Click-to-Message) ad directly on it.
+  if (!images.length && resolvedPost.media_url && /^https:\/\//i.test(String(resolvedPost.media_url))) {
+    const tmp = path.join(os.tmpdir(), `driftpost-existing-${process.pid}-${Date.now()}.mp4`);
+    try {
+      const videoRes = await fetch(resolvedPost.media_url, { signal: AbortSignal.timeout(60000) });
+      if (videoRes.ok) {
+        const buf = Buffer.from(await videoRes.arrayBuffer());
+        if (buf.length > 0 && buf.length < 150 * 1024 * 1024) {
+          await fs.writeFile(tmp, buf);
+          images = await extractVideoFrames(tmp, 6);
+          try { audioTranscript = String((await transcribeVideo(tmp, 'existing-reel.mp4', 'video/mp4'))?.text || '').trim(); } catch { audioTranscript = ''; }
+        }
+      }
+    } catch { images = []; audioTranscript = ''; } finally { await fs.rm(tmp, { force: true }).catch(() => {}); }
+  }
+  const objectiveLabel = objective === 'OUTCOME_LEADS' ? 'OUTCOME_LEADS (lead generation)' : objective === 'OUTCOME_AWARENESS' ? 'OUTCOME_AWARENESS (reach)' : 'OUTCOME_ENGAGEMENT (Click-to-Message)';
+  const systemText = `You are a senior Meta Performance Marketer analyzing an EXISTING ${resolvedPost.kind === 'ig_media' ? 'Instagram Reel/Post' : 'Facebook Video/Reel'} to run an ${objectiveLabel} ad directly on it.
 Return ONE valid JSON object only, no markdown:
 {
   "product_or_service": "exact product or service the ADVERTISER (Business Page) is selling",
@@ -672,6 +689,7 @@ Rules:
     `Target location: ${locationQuery}`,
     `Conversation platform: ${conversationPlatform}`,
     resolvedPost.caption ? `Existing post caption: ${resolvedPost.caption}` : '',
+    audioTranscript ? `Spoken audio transcript from the Reel itself (Hindi/Hinglish/English): ${audioTranscript.slice(0, 6000)}` : '',
     userBrief ? `Advertiser notes: ${String(userBrief).slice(0, 800)}` : '',
     'Analyze this existing post and return the JSON targeting & Ad Library brief.',
   ].filter(Boolean).join('\n');
@@ -699,7 +717,7 @@ Rules:
     recommended_genders: genders,
     tone: String(parsed.tone || 'warm and clear').trim(),
     language: String(parsed.language || 'English').trim(),
-    transcript: String(resolvedPost.caption || '').slice(0, 1000),
+    transcript: String(audioTranscript || resolvedPost.caption || '').slice(0, 3000),
     existing_post: resolvedPost,
   };
 }
@@ -723,8 +741,8 @@ async function extractVideoFrames(filePath, count = 4) {
     }
 
     const timestamps = duration > 1
-      ? [0.1, 0.35, 0.65, 0.85].slice(0, count).map((ratio) => Math.max(0.1, Number((duration * ratio).toFixed(2))))
-      : [0.2, 1.5, 3.0].slice(0, count);
+      ? [0.08, 0.25, 0.42, 0.6, 0.78, 0.92].slice(0, count).map((ratio) => Math.max(0.1, Number((duration * ratio).toFixed(2))))
+      : [0.2, 1.5, 3.0, 4.5, 6.0].slice(0, count);
 
     const images = [];
     for (let i = 0; i < timestamps.length; i++) {
@@ -744,7 +762,7 @@ async function extractVideoFrames(filePath, count = 4) {
           images.push({
             mimetype: 'image/jpeg',
             base64: buf.toString('base64'),
-            detail: 'low',
+            detail: 'high',
           });
         }
       } catch {
@@ -777,7 +795,7 @@ export async function extractVideoThumbnailBuffer(filePath) {
 }
 
 async function callAiJson({ systemText, userMsg, images = [], maxTokens = 1100, temperature = 0.5 }) {
-  const provider = resolveProvider();
+  const provider = resolveMetaAdsProvider();
   if (!provider.hasKey) throw new Error(providerNotConfiguredMessage(provider));
 
   const body = buildChatBody({
@@ -842,7 +860,7 @@ export async function analyzeAdMedia({ filePath, mediaType, mimeType, originalNa
       }];
     }
   } else {
-    images = await extractVideoFrames(filePath, 4);
+    images = await extractVideoFrames(filePath, 6);
     try {
       const tr = await transcribeVideo(filePath, originalName, mimeType);
       transcript = String(tr?.text || '').trim();
@@ -880,7 +898,7 @@ CRITICAL RULES:
     `Target location: ${locationQuery}`,
     `Conversation platform: ${conversationPlatform}`,
     userBrief ? `Advertiser notes / text context: ${String(userBrief).slice(0, 800)}` : '',
-    transcript ? `Video audio transcript (read carefully — may be Hindi/Hinglish/English): ${transcript.slice(0, 2200)}` : '',
+    transcript ? `Video audio transcript (read carefully — may be Hindi/Hinglish/English): ${transcript.slice(0, 6000)}` : '',
     'Analyze who is advertising, what exact service/product is being sold, who the buyers are, and return the JSON brief.',
   ].filter(Boolean).join('\n');
 
@@ -908,7 +926,7 @@ CRITICAL RULES:
     recommended_genders: genders,
     tone: String(parsed.tone || 'warm and clear').trim(),
     language: String(parsed.language || 'English').trim(),
-    transcript: transcript.slice(0, 1000),
+    transcript: transcript.slice(0, 3000),
   };
 }
 
@@ -1167,15 +1185,47 @@ STRICT QUALITY RULES:
       offer_details: mediaAnalysis.offer_details,
       tone: mediaAnalysis.tone,
       language: mediaAnalysis.language,
-      transcript_excerpt: String(mediaAnalysis.transcript || '').slice(0, 700),
+      transcript_excerpt: String(mediaAnalysis.transcript || '').slice(0, 2000),
     })}`,
     librarySnippet ? `Active Meta Ad Library References:\n${librarySnippet}` : 'Use proven high-converting Meta ad patterns grounded in the creative and transcript.',
   ].join('\n\n');
 
-  const parsed = await callAiJson({ systemText, userMsg, maxTokens: 720, temperature: 0.65 });
+  const BANNED = ['step into', 'ready to', 'awaits', 'boost your', 'elevate', 'unlock', 'unleash', 'look no further', 'game-changer', 'game changer'];
+  const qualityIssues = (candidate) => {
+    const issues = [];
+    const headlineText = String(candidate?.headline || '').trim();
+    const primary = String(candidate?.primary_text || '').trim();
+    if (!headlineText) issues.push('headline is empty');
+    if (headlineText.length > 38) issues.push(`headline is ${headlineText.length} chars (max 38)`);
+    if (primary.length < 40) issues.push('primary_text is too thin (under 40 chars)');
+    const haystack = `${primary} ${headlineText}`.toLowerCase();
+    const bannedHit = BANNED.find((word) => haystack.includes(word));
+    if (bannedHit) issues.push(`contains banned cliché "${bannedHit}"`);
+    if (!String(candidate?.prefilled_message || '').trim()) issues.push('prefilled_message is empty');
+    return issues;
+  };
+  let parsed = await callAiJson({ systemText, userMsg, maxTokens: 900, temperature: 0.65 });
+  let issues = qualityIssues(parsed);
+  if (issues.length) {
+    try {
+      const repaired = await callAiJson({
+        systemText,
+        userMsg: `${userMsg}\n\nYour previous draft was rejected for quality: ${issues.join('; ')}. Rewrite it fully fixing every issue. Previous draft: ${JSON.stringify({ primary_text: parsed.primary_text, headline: parsed.headline, prefilled_message: parsed.prefilled_message, ice_breakers: parsed.ice_breakers, lead_form_question: parsed.lead_form_question })}`,
+        maxTokens: 900, temperature: 0.5,
+      });
+      if (qualityIssues(repaired).length < issues.length) parsed = repaired;
+    } catch { /* keep the first draft; deterministic clamps below still apply */ }
+  }
+  const clampHeadline = (value) => {
+    const text = String(value || '').trim().replace(/\s+/g, ' ');
+    if (text.length <= 38) return text;
+    const cut = text.slice(0, 38);
+    const boundary = cut.lastIndexOf(' ');
+    return (boundary > 12 ? cut.slice(0, boundary) : cut).trim();
+  };
 
   const primaryText = String(parsed.primary_text || '').trim().slice(0, 600);
-  const headline = String(parsed.headline || '').trim().slice(0, 80);
+  const headline = clampHeadline(parsed.headline);
   const prefilledMessage = String(parsed.prefilled_message || '').trim().slice(0, 300);
   const iceBreakers = Array.isArray(parsed.ice_breakers)
     ? parsed.ice_breakers.map((s) => String(s || '').trim().slice(0, 80)).filter(Boolean).slice(0, 3)

@@ -2142,6 +2142,7 @@ app.post('/api/automations/meta-ads/prepare', requireUser, strictBurstLimit, upl
         conversationPlatform,
         pageName,
         userBrief,
+        objective,
       });
     } else {
       // 1. Store uploaded media in private Supabase Storage so it survives until user approval
@@ -2950,6 +2951,7 @@ app.post('/api/automations/meta-ads/:id/add-ad', requireUser, strictBurstLimit, 
         conversationPlatform: parent.conversation_platform,
         pageName: parent.page_name,
         userBrief,
+        objective: parent.objective || 'OUTCOME_ENGAGEMENT',
       });
     } else {
       const ext = path.extname(req.file.originalname || '').toLowerCase() || (isVideo ? '.mp4' : '.jpg');
