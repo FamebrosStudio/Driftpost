@@ -403,6 +403,12 @@
 }
 .assistant-composer-foot button:disabled { opacity: .45; cursor: not-allowed; }
 .assistant-composer-foot button:not(:disabled):hover { filter: brightness(1.12); }
+.assistant-attach-btn { min-height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border: 1px solid rgba(164,177,209,.25); border-radius: 9px; background: transparent; color: #c9d2e6; font: inherit; font-size: 11px; cursor: pointer; }
+.assistant-attach-btn:hover:not(:disabled) { border-color: rgba(212,216,225,.55); }
+.assistant-attach-btn:disabled { opacity: .45; cursor: not-allowed; }
+.assistant-attach-chip { display: flex; align-items: center; gap: 7px; padding: 6px 9px; border: 1px solid rgba(164,177,209,.25); border-radius: 9px; color: #dbe2f2; background: rgba(255,255,255,.04); font-size: 11px; }
+.assistant-attach-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assistant-attach-chip button { display: grid; place-items: center; margin-left: auto; border: 0; background: transparent; color: inherit; cursor: pointer; }
 
 @keyframes assistant-launch-pulse {
   0% { opacity: .65; transform: scale(.9); }

@@ -808,6 +808,7 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
       {notice ? <div className="auto-banner is-success">{notice}</div> : null}
       <AssistantDock session={session} currentView="meta-ads" presentation="inline"
         pageContext={pageContext} onNavigate={onNavigate} onMetaAdsDraft={applyAssistantDraft}
+        onMediaAttach={(file) => { setMediaSource('upload'); handleFilePick(file); }}
         onActionComplete={refreshAssistantResult} />
       <section className="ma-card ma-prompt-assets" aria-label="Ad creative">
         <div className="ma-media-head">

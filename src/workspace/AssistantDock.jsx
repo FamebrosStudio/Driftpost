@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUp, Check, CircleAlert, ExternalLink, Globe2, LoaderCircle, MessageSquarePlus, ShieldCheck, Sparkles, X } from 'lucide-react';
+import { ArrowUp, Check, CircleAlert, ExternalLink, Globe2, LoaderCircle, MessageSquarePlus, Paperclip, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { api, apiRequestUrl } from '../lib.js';
 import { AI_ACCESS_HEADER, readAiGrantForAccessToken } from '../ai-access.js';
 import './assistant-dock.css';
@@ -74,7 +74,7 @@ function describeConfirmedAction(response) {
   return 'The action completed.';
 }
 
-export default function AssistantDock({ session, currentView = 'workspace', onNavigate = () => {}, presentation = 'dock', pageContext, onMetaAdsDraft, onActionComplete, hidden = false }) {
+export default function AssistantDock({ session, currentView = 'workspace', onNavigate = () => {}, presentation = 'dock', pageContext, onMetaAdsDraft, onMediaAttach, onActionComplete, hidden = false }) {
   const token = session?.access_token || '';
   const inline = presentation === 'inline';
   const Panel = inline ? 'section' : 'aside';
@@ -89,8 +89,8 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
   const [chats, setChats] = useState([]);
   const [activeChatId, setActiveChatId] = useState('');
   const [hydratedChatKey, setHydratedChatKey] = useState('');
-  const callbacksRef = useRef({ onMetaAdsDraft, onActionComplete, onNavigate, pageContext });
-  callbacksRef.current = { onMetaAdsDraft, onActionComplete, onNavigate, pageContext };
+  const callbacksRef = useRef({ onMetaAdsDraft, onMediaAttach, onActionComplete, onNavigate, pageContext });
+  callbacksRef.current = { onMetaAdsDraft, onMediaAttach, onActionComplete, onNavigate, pageContext };
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState('');
@@ -98,6 +98,8 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
   const [error, setError] = useState('');
   const listRef = useRef(null);
   const inputRef = useRef(null);
+  const mediaInputRef = useRef(null);
+  const [attachedMedia, setAttachedMedia] = useState(null);
 
   useEffect(() => {
     generationRef.current += 1;
@@ -182,15 +184,27 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
     setMessages((current) => current.map((item) => item.id === id ? updater(item) : item));
   };
 
+  const pickAttachedMedia = (event) => {
+    const file = event.target.files?.[0] || null;
+    event.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/') && !file.type.startsWith('video/')) return setError('Attach an image or video file.');
+    if (file.size > 400 * 1024 * 1024) return setError('That media file is larger than the 400 MB upload limit.');
+    setError('');
+    setAttachedMedia(file);
+  };
+
   const submit = async (event) => {
     event?.preventDefault();
-    const text = draft.trim();
+    const mediaFile = attachedMedia;
+    const text = draft.trim() || (mediaFile ? `Use this attached ${mediaFile.type.startsWith('video/') ? 'video' : 'image'} as the creative for my ad.` : '');
     if (!text || busyRef.current || !token) return;
     busyRef.current = true;
     const generation = generationRef.current;
     const controller = new AbortController();
     requestRef.current = controller;
-    const userMessage = { id: makeId(), role: 'user', content: text };
+    if (mediaFile) callbacksRef.current.onMediaAttach?.(mediaFile);
+    const userMessage = { id: makeId(), role: 'user', content: mediaFile ? `${text}\n[Attached media: ${mediaFile.name}]` : text };
     const assistantMessage = {
       id: makeId(),
       role: 'assistant',
@@ -202,6 +216,7 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
     const history = buildAssistantHistory(messages);
     setMessages((current) => [...current, userMessage, assistantMessage]);
     setDraft('');
+    setAttachedMedia(null);
     setBusy(true);
     setError('');
     try {
@@ -214,7 +229,7 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
           'Content-Type': 'application/json',
           ...(grant ? { [AI_ACCESS_HEADER]: grant } : {}),
         },
-        body: JSON.stringify({ message: text, history, current_view: currentView, ...(pageContext ? { page_context: pageContext } : {}) }),
+        body: JSON.stringify({ message: text, history, current_view: currentView, ...((pageContext || mediaFile) ? { page_context: mediaFile ? { ...(pageContext || {}), meta_ads: { ...(pageContext?.meta_ads || {}), uploaded_media: { name: mediaFile.name, type: mediaFile.type, size: mediaFile.size } } } : pageContext } : {}) }),
       });
       if (!response.ok) {
         const payload = await response.json().catch(() => ({}));
@@ -516,6 +531,8 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
         {error && <div className="assistant-error" role="alert">{error}</div>}
 
         <form className="assistant-composer" onSubmit={submit}>
+          {inline ? <input ref={mediaInputRef} type="file" accept="image/*,video/*" hidden onChange={pickAttachedMedia} aria-label="Attach ad image or video" /> : null}
+          {attachedMedia ? <div className="assistant-attach-chip"><Paperclip size={13} /><span>{attachedMedia.name}</span><button type="button" aria-label="Remove attached media" onClick={() => setAttachedMedia(null)}><X size={13} /></button></div> : null}
           <textarea
             ref={inputRef}
             value={draft}
@@ -533,8 +550,8 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
             disabled={busy}
           />
           <div className="assistant-composer-foot">
-            <span><Globe2 size={12} /> Web research available</span>
-            <button type="submit" aria-label="Send message" disabled={busy || !draft.trim()}>
+            {inline ? <button type="button" className="assistant-attach-btn" onClick={() => mediaInputRef.current?.click()} disabled={busy}><Paperclip size={13} /> Attach photo/video</button> : <span><Globe2 size={12} /> Web research available</span>}
+            <button type="submit" aria-label="Send message" disabled={busy || (!draft.trim() && !attachedMedia)}>
               {busy ? <LoaderCircle size={16} className="assistant-spin" /> : <ArrowUp size={17} />}
             </button>
           </div>
