@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 // Resolve separate asset types from verified inventories. Names never prove that
 // an ad account, Facebook Page and creative owner are the same identity.
 const normalized = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -19,6 +20,48 @@ export function resolveMetaSetupAsset(items, { id, name } = {}) {
   return { selected: null, status: exact.length > 1 ? 'ambiguous' : ranked.length ? 'confirm_candidate' : 'not_returned', candidates: exact.length ? exact : ranked };
 }
 
+export function buildMetaAdSetupPlan(args, inventory) {
+  const confirmedPage = inventory?.page?.selected;
+  const confirmedAccount = inventory?.account?.selected;
+  const confirmedCampaign = inventory?.campaign?.selected;
+  const chosenName = String(args.confirmed_page_name || '').trim().toLowerCase();
+  const matchesChosen = confirmedPage && chosenName && (
+    String(confirmedPage.name || '').toLowerCase() === chosenName
+    || String(confirmedPage.instagram_username || '').toLowerCase().replace(/^@/, '') === chosenName.replace(/^@/, '')
+  );
+  const setupId = `setup_${crypto.createHash('sha256').update(JSON.stringify([
+    confirmedAccount?.id, confirmedPage?.id, confirmedCampaign?.id,
+    String(args.destination || ''), String(args.location || ''),
+  ])).digest('hex').slice(0, 16)}`;
+  return {
+    setup_id: setupId,
+    resolved: {
+      ad_account: confirmedAccount ? { id: confirmedAccount.id, name: confirmedAccount.name } : null,
+      campaign: confirmedCampaign ? { id: confirmedCampaign.id, name: confirmedCampaign.name, status: confirmedCampaign.status } : null,
+      page: confirmedPage ? {
+        id: confirmedPage.id, name: confirmedPage.name,
+        instagram_username: confirmedPage.instagram_username, previously_confirmed: Boolean(matchesChosen),
+      } : null,
+    },
+    creative_choice: args.existing_media_url ? {
+      url: args.existing_media_url,
+      status: inventory?.media?.status || 'unverified',
+      eligible_for_selected_page: inventory?.media?.status === 'verified' || inventory?.media?.status === 'resolved',
+    } : null,
+    delivery: {
+      destination: args.destination || 'inherit from campaign',
+      location: args.location || 'inherit from campaign',
+      objective: args.objective || confirmedCampaign?.objective || 'inherit from campaign',
+    },
+    publish_state: 'This plan creates a new PAUSED AdSet review. It does not use the existing AdSet and does not change the existing campaign.',
+    unresolved: !confirmedAccount || !confirmedCampaign || !confirmedPage || Boolean(args.existing_media_url && !['verified', 'resolved'].includes(inventory?.media?.status)),
+    next_action: confirmedAccount && confirmedCampaign && confirmedPage
+      ? args.existing_media_url && !['verified', 'resolved'].includes(inventory?.media?.status)
+        ? 'Keep this resolved setup. Ask only for partnership permission or original media; never restart Page/account/campaign matching.'
+        : 'Prepare the new AdSet review with this exact setup. Do not ask again for account, campaign, Page or already chosen delivery.'
+      : 'Resolve only the missing IDs above. Do not change any verified selection.',
+  };
+}
 export async function resolveMetaAdSetup(args, request) {
   const connection = args.connection_id ? `?connection_id=${encodeURIComponent(args.connection_id)}` : '';
   const assets = await request(`/api/automations/meta-ads${connection}`);

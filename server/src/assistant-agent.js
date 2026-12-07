@@ -34,7 +34,7 @@ const PENDING_TTL_MS = 10 * 60 * 1000;
 const MAX_TOOL_RESULT_CHARS = 12_000;
 const pendingActions = new Map();
 const PARALLEL_SAFE_TOOLS = new Set([
-  'driftpost_resolve_meta_ad_setup',
+  'driftpost_resolve_meta_ad_setup', 'driftpost_build_meta_ad_setup',
   'driftpost_list_accounts',
   'driftpost_search_accounts',
   'driftpost_get_brand_profile',
@@ -61,7 +61,7 @@ const PARALLEL_SAFE_TOOLS = new Set([
   'driftpost_search_meta_ad_library',
 ]);
 const META_ONLY_TOOLS = new Set([
-  'driftpost_resolve_meta_ad_setup',
+  'driftpost_resolve_meta_ad_setup', 'driftpost_build_meta_ad_setup',
   'driftpost_list_meta_campaigns', 'driftpost_list_meta_adsets', 'driftpost_search_meta_locations',
   'driftpost_search_meta_interests', 'driftpost_list_meta_page_posts', 'driftpost_get_meta_ad_details',
   'driftpost_search_meta_ad_library', 'driftpost_update_meta_ad_draft', 'driftpost_reject_meta_ad',
@@ -537,7 +537,7 @@ export async function runAssistantTurn({
   const readCache = new Map();
   const reusableReads = new Set(['driftpost_list_accounts', 'driftpost_list_account_groups',
     'driftpost_get_meta_ad_assets', 'driftpost_list_meta_campaigns', 'driftpost_list_meta_adsets',
-    'driftpost_resolve_meta_ad_setup', 'driftpost_get_brand_profile']);
+    'driftpost_resolve_meta_ad_setup', 'driftpost_build_meta_ad_setup', 'driftpost_get_brand_profile']);
   const readKey = (name, args) => `${name}:${JSON.stringify(Object.entries(args || {}).sort(([a], [b]) => a.localeCompare(b)))}`;
   const executeTool = async (name, args, auth, toolPort) => {
     if (!reusableReads.has(name)) return baseExecuteTool(name, args, auth, toolPort);
@@ -900,7 +900,7 @@ export async function runAssistantTurn({
 
       try {
         if (metaMode && ['driftpost_prepare_meta_ad', 'driftpost_prepare_meta_ad_in_adset'].includes(name)) {
-          const setup = await executeTool('driftpost_resolve_meta_ad_setup', {
+          const setup = await executeTool('driftpost_resolve_meta_ad_setup', 'driftpost_build_meta_ad_setup', {
             ad_account_id: args.ad_account_id, page_id: args.page_id,
             ...(args.existing_campaign_id || args.meta_campaign_id ? { campaign_id: args.existing_campaign_id || args.meta_campaign_id } : {}),
             existing_media_url: args.existing_media_url,

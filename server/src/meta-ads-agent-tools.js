@@ -1,7 +1,7 @@
 import { META_AD_DRAFT_DELIVERY_PROPERTIES, META_AD_REVIEW_PROPERTIES, normalizeMetaAdDraftChanges, validateExistingMetaMediaUrl, validateMetaObject } from './meta-ads-agent-validation.js';
 import { duplicateMetaChain } from './meta-ads-duplicate.js';
 import { marketOptimization, MARKET_OPTIMIZATION_TOOL } from './meta-ads-market.js';
-import { resolveMetaAdSetup } from './meta-ad-setup.js';
+import { buildMetaAdSetupPlan, resolveMetaAdSetup } from './meta-ad-setup.js';
 
 const BASE = '/api/automations/meta-ads';
 const text = (maxLength = 180) => ({ type: 'string', minLength: 1, maxLength });
@@ -13,6 +13,11 @@ const tool = (name, description, properties, required = []) => ({
 });
 
 export const META_ADS_TOOLS = [
+  tool('build_meta_ad_setup', 'Build one non-negotiable setup plan from verified account, campaign, Page and creative choices. Use once after resolving identity; never restart questions or alter confirmed selections. Does not prepare or publish.', {
+    ad_account_id: id(), ad_account_name: text(), page_id: id(), page_name: text(), confirmed_page_name: text(),
+    campaign_id: id(), campaign_name: text(), objective: text(60), destination: text(60), location: text(120),
+    existing_media_url: text(2000), ...connection,
+  }),
   tool('resolve_meta_ad_setup', 'FIRST resolve Meta ad identity before preparing: independently verify the requested ad account, Page, campaign, and ownership of the existing Reel. Pass only user-chosen IDs or names; do not turn an account name into a Page name. Returns exact selections, ranked campaign candidates, media checks and remaining blockers. Read-only; no analysis, upload or publishing.', {
     ad_account_id: id(), ad_account_name: text(), page_id: id(), page_name: text(),
     campaign_id: id(), campaign_name: text(), existing_media_url: text(2000), ...connection,
@@ -53,6 +58,10 @@ export async function executeMetaAdsTool(name, args, { request, auth = {} }) {
     case 'driftpost_resolve_meta_ad_setup':
       if (a.existing_media_url) validateExistingMetaMediaUrl(a.existing_media_url);
       return resolveMetaAdSetup(a, request);
+    case 'driftpost_build_meta_ad_setup': {
+      if (a.existing_media_url) validateExistingMetaMediaUrl(a.existing_media_url);
+      return buildMetaAdSetupPlan(a, await resolveMetaAdSetup(a, request));
+    }
     case 'driftpost_list_meta_campaigns':
       return request(getPath('campaigns', a, ['ad_account_id', 'connection_id']));
     case 'driftpost_list_meta_adsets':
