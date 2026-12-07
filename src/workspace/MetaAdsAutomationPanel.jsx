@@ -141,6 +141,8 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
   const [addingInterest, setAddingInterest] = useState(false);
   const [editPlacements, setEditPlacements] = useState(['instagram', 'facebook', 'reels']);
   const [editLaunchStatus, setEditLaunchStatus] = useState('ACTIVE');
+  const [regenInstruction, setRegenInstruction] = useState('');
+  const [regenerating, setRegenerating] = useState(false);
 
   const selectedAdAccount = useMemo(
     () => adAccounts.find((a) => a.id === adAccountId) || null,
@@ -187,6 +189,34 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
     );
     setEditLaunchStatus(camp.launch_status === 'PAUSED' ? 'PAUSED' : 'ACTIVE');
   }, []);
+
+  const handleRegenerateAi = async () => {
+    if (!reviewCampaign || regenerating) return;
+    setRegenerating(true);
+    setError('');
+    setNotice('');
+    try {
+      const res = await fetch(apiRequestUrl(`/api/automations/meta-ads/${encodeURIComponent(reviewCampaign.id)}/regenerate`), {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ instruction: regenInstruction.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not regenerate AI ad copy.');
+      if (data.campaign) {
+        hydrateReview(data.campaign);
+        setCampaigns((prev) => prev.map((c) => (c.id === data.campaign.id ? data.campaign : c)));
+        setNotice('AI regenerated fresh ad copy based on your creative.');
+      }
+    } catch (e) {
+      setError(e.message || 'Could not regenerate AI ad copy.');
+    } finally {
+      setRegenerating(false);
+    }
+  };
 
   const loadStatus = useCallback(async ({ silent = false, preserveError = false } = {}) => {
     if (!token) return;
@@ -1053,6 +1083,38 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
                   <div className="ma-subcard-title">
                     <Sparkles size={15} />
                     <span>AI Ad Copy & Pre-filled Message</span>
+                  </div>
+
+                  {reviewCampaign.media_analysis?.product_or_service ? (
+                    <div className="ma-muted-note" style={{ marginBottom: 10 }}>
+                      <strong>AI Detected:</strong> {reviewCampaign.media_analysis.product_or_service}
+                      {reviewCampaign.media_analysis.on_screen_text ? ` · On-screen: "${String(reviewCampaign.media_analysis.on_screen_text).slice(0, 70)}"` : ''}
+                      {reviewCampaign.media_analysis.transcript ? ' · Audio transcribed' : ''}
+                    </div>
+                  ) : null}
+
+                  <div className="ma-interest-add" style={{ marginBottom: 12 }}>
+                    <input
+                      type="text"
+                      placeholder="Optional AI tweak (e.g. Hinglish, shorter hook, focus on wholesale)…"
+                      value={regenInstruction}
+                      onChange={(e) => setRegenInstruction(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void handleRegenerateAi();
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="ma-btn-ghost"
+                      disabled={regenerating}
+                      onClick={handleRegenerateAi}
+                    >
+                      {regenerating ? <Loader2 size={13} className="ma-spin" /> : <RefreshCw size={13} />}
+                      <span>{regenerating ? 'Rewriting…' : 'Regenerate AI'}</span>
+                    </button>
                   </div>
 
                   <div className="ma-field">

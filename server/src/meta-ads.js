@@ -13,7 +13,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { buildChatBody, providerNotConfiguredMessage, resolveMetaAdsProvider, resolveProvider } from './ai-provider.js';
+import { buildChatBody, providerNotConfiguredMessage, resolveMetaAdsProvider } from './ai-provider.js';
+import { getFullBrand, resolveBrand } from './brand-memory/index.js';
 import { transcribeVideo } from './video-analysis.js';
 import { requireSelectedMetaAdAccount } from './meta-ad-account-selection.js';
 
@@ -586,15 +587,17 @@ export async function resolveExistingMetaVideoLink({ url, pageId, instagramActor
     // Try reading video metadata directly from Graph API (works for Page videos & Reels)
     let caption = '';
     let thumbnailUrl = '';
+    let mediaUrl = '';
     let permalink = raw;
     try {
       const vData = await graphFetchJson(
-        `${ADS_GRAPH}/${encodeURIComponent(numericId)}?fields=id,description,title,picture,permalink_url&access_token=${encodeURIComponent(userToken)}`,
+        `${ADS_GRAPH}/${encodeURIComponent(numericId)}?fields=id,description,title,picture,permalink_url,source&access_token=${encodeURIComponent(userToken)}`,
         {},
         12000
       );
       caption = String(vData.description || vData.title || '').slice(0, 1500);
       thumbnailUrl = String(vData.picture || '');
+      mediaUrl = String(vData.source || '');
       if (vData.permalink_url) {
         permalink = String(vData.permalink_url).startsWith('http')
           ? String(vData.permalink_url)
@@ -615,6 +618,7 @@ export async function resolveExistingMetaVideoLink({ url, pageId, instagramActor
         permalink,
         caption,
         thumbnail_url: thumbnailUrl,
+        media_url: mediaUrl,
         media_type: 'video',
       };
     }
@@ -628,6 +632,7 @@ export async function resolveExistingMetaVideoLink({ url, pageId, instagramActor
       permalink,
       caption,
       thumbnail_url: thumbnailUrl,
+      media_url: mediaUrl,
       media_type: 'video',
     };
   }
@@ -635,10 +640,87 @@ export async function resolveExistingMetaVideoLink({ url, pageId, instagramActor
   throw new Error('Could not recognize this link. Paste an Instagram Reel/Post link (instagram.com/reel/...) or a Facebook Reel/Video link (facebook.com/reel/... or facebook.com/.../videos/...).');
 }
 
-export async function analyzeExistingMetaPost({ resolvedPost, locationQuery, conversationPlatform, pageName = '', userBrief = '', objective = 'OUTCOME_ENGAGEMENT' }) {
+export function resolveBrandContextForMetaAd(pageName = '', userBrief = '') {
+  try {
+    const hit = (pageName && resolveBrand(String(pageName).trim(), 220))
+      || (userBrief && resolveBrand(String(userBrief).trim(), 380))
+      || null;
+    if (!hit?.brand) return null;
+    const compact = hit.brand;
+    const full = compact.id ? getFullBrand(compact.id) : null;
+    const cd = full?.caption_direction || {};
+    const facts = (full?.approved_facts || [])
+      .map((f) => (typeof f === 'string' ? f : f?.text || ''))
+      .filter(Boolean)
+      .slice(0, 6);
+    const lines = [
+      `Verified Brand: ${full?.name || compact.name}`,
+      (full?.category || compact.cat) ? `Category: ${full?.category || compact.cat}` : '',
+      (full?.location || compact.loc) ? `Location: ${full?.location || compact.loc}` : '',
+      cd.tone ? `Brand Voice/Tone: ${cd.tone}` : '',
+      cd.language ? `Preferred Language: ${cd.language}` : '',
+      cd.focus?.length ? `Key Focus: ${cd.focus.slice(0, 4).join('; ')}` : '',
+      facts.length ? `Verified Facts: ${facts.join('; ')}` : '',
+      cd.avoid?.length ? `Never Say: ${cd.avoid.slice(0, 4).join('; ')}` : '',
+      (full?.keyword_bank || compact.kw || []).length
+        ? `Core Keywords: ${(full?.keyword_bank || compact.kw).slice(0, 8).join(', ')}`
+        : '',
+    ].filter(Boolean);
+    return {
+      id: compact.id || '',
+      name: full?.name || compact.name,
+      category: full?.category || compact.cat || '',
+      location: full?.location || compact.loc || '',
+      keywords: (full?.keyword_bank || compact.kw || []).slice(0, 8),
+      summary: lines.join('\n').slice(0, 950),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function objectiveSummaryLabel(objective = 'OUTCOME_ENGAGEMENT', conversationPlatform = 'whatsapp') {
+  if (objective === 'OUTCOME_AWARENESS') return 'OUTCOME_AWARENESS (Reach & Brand Recall)';
+  if (objective === 'OUTCOME_LEADS' && conversationPlatform === 'lead_form') return 'OUTCOME_LEADS (Instant Lead Form)';
+  if (objective === 'OUTCOME_LEADS') return `OUTCOME_LEADS (Lead Generation via ${conversationPlatform === 'instagram' ? 'Instagram DM' : 'WhatsApp'})`;
+  return `OUTCOME_ENGAGEMENT (Click-to-${conversationPlatform === 'instagram' ? 'Instagram DM' : 'WhatsApp'})`;
+}
+
+export async function analyzeExistingMetaPost({ resolvedPost, locationQuery, objective = 'OUTCOME_ENGAGEMENT', conversationPlatform = 'whatsapp', pageName = '', userBrief = '' }) {
+  const brandCtx = resolveBrandContextForMetaAd(pageName, userBrief);
   let images = [];
-  let audioTranscript = '';
-  if (resolvedPost.thumbnail_url && /^https:\/\//i.test(resolvedPost.thumbnail_url)) {
+  let transcript = '';
+
+  // If this is a video/Reel with a direct media_url, sample real keyframes + audio transcript
+  // so the AI actually sees and hears the Reel instead of guessing from 1 thumbnail.
+  if (resolvedPost.media_type === 'video' && resolvedPost.media_url && /^https:\/\//i.test(resolvedPost.media_url)) {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'driftpost-extvid-'));
+    const tmpVid = path.join(tmpDir, 'reel.mp4');
+    try {
+      const vidRes = await fetch(resolvedPost.media_url, { signal: AbortSignal.timeout(45000) });
+      if (vidRes.ok) {
+        const contentLen = Number(vidRes.headers.get('content-length') || 0);
+        if (!contentLen || contentLen <= 100 * 1024 * 1024) {
+          const buf = Buffer.from(await vidRes.arrayBuffer());
+          if (buf.length > 0 && buf.length <= 100 * 1024 * 1024) {
+            await fs.writeFile(tmpVid, buf);
+            const [frames, tr] = await Promise.all([
+              extractVideoFrames(tmpVid, 6).catch(() => []),
+              transcribeVideo(tmpVid, 'reel.mp4', 'video/mp4').catch(() => ({ text: '' })),
+            ]);
+            if (frames.length) images = frames;
+            transcript = String(tr?.text || '').trim();
+          }
+        }
+      }
+    } catch {
+      // Fall back to thumbnail below
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  if (!images.length && resolvedPost.thumbnail_url && /^https:\/\//i.test(resolvedPost.thumbnail_url)) {
     try {
       const imgRes = await fetch(resolvedPost.thumbnail_url, { signal: AbortSignal.timeout(12000) });
       if (imgRes.ok) {
@@ -653,52 +735,43 @@ export async function analyzeExistingMetaPost({ resolvedPost, locationQuery, con
     }
   }
 
-  if (!images.length && resolvedPost.media_url && /^https:\/\//i.test(String(resolvedPost.media_url))) {
-    const tmp = path.join(os.tmpdir(), `driftpost-existing-${process.pid}-${Date.now()}.mp4`);
-    try {
-      const videoRes = await fetch(resolvedPost.media_url, { signal: AbortSignal.timeout(60000) });
-      if (videoRes.ok) {
-        const buf = Buffer.from(await videoRes.arrayBuffer());
-        if (buf.length > 0 && buf.length < 150 * 1024 * 1024) {
-          await fs.writeFile(tmp, buf);
-          images = await extractVideoFrames(tmp, 6);
-          try { audioTranscript = String((await transcribeVideo(tmp, 'existing-reel.mp4', 'video/mp4'))?.text || '').trim(); } catch { audioTranscript = ''; }
-        }
-      }
-    } catch { images = []; audioTranscript = ''; } finally { await fs.rm(tmp, { force: true }).catch(() => {}); }
-  }
-  const objectiveLabel = objective === 'OUTCOME_LEADS' ? 'OUTCOME_LEADS (lead generation)' : objective === 'OUTCOME_AWARENESS' ? 'OUTCOME_AWARENESS (reach)' : 'OUTCOME_ENGAGEMENT (Click-to-Message)';
-  const systemText = `You are a senior Meta Performance Marketer analyzing an EXISTING ${resolvedPost.kind === 'ig_media' ? 'Instagram Reel/Post' : 'Facebook Video/Reel'} to run an ${objectiveLabel} ad directly on it.
+  const goalLabel = objectiveSummaryLabel(objective, conversationPlatform);
+  const systemText = `You are a senior Meta Performance Marketer analyzing an EXISTING ${resolvedPost.kind === 'ig_media' ? 'Instagram Reel/Post' : 'Facebook Video/Reel'} for a ${goalLabel} ad.
 Return ONE valid JSON object only, no markdown:
 {
-  "product_or_service": "exact product or service the ADVERTISER (Business Page) is selling",
+  "product_or_service": "exact specific product, offer, or service the ADVERTISER (Business Page) is selling in this creative",
   "niche": "exact industry/niche of the ADVERTISER",
-  "visual_hook": "the strongest visual or caption hook in this post",
-  "offer_details": "any real offer, service, or benefit visible in the post caption/thumbnail (empty string if none)",
-  "ad_library_search_terms": ["2 to 3 short high-signal keywords to search Meta Ad Library"],
-  "interest_keywords": ["6 to 8 specific Meta Ads interest targeting keywords for the ADVERTISER's buyers"],
+  "visual_hook": "the strongest concrete visual, product, or testimonial moment seen in the frames",
+  "on_screen_text": "exact legible text, prices, offers, or titles visible on screen (empty string if none)",
+  "offer_details": "real offer, USP, proof, fabric/feature, or benefit clearly stated in transcript/caption/media (empty string if none)",
+  "audience_persona": "exact buyer profile and desire/pain point (e.g. 'Men in Navi Mumbai looking for breathable daily-wear pure cotton shirts')",
+  "ad_library_search_terms": ["2 to 3 short 1-3 word keywords to search Meta Ad Library"],
+  "interest_keywords": ["8 to 10 short 1-3 word REAL Meta Ads interest categories for buyers — NO city names, NO full sentences"],
   "recommended_age_min": 21,
   "recommended_age_max": 50,
   "recommended_genders": "all",
-  "tone": "confident, warm, authentic",
-  "language": "English"
+  "tone": "confident, warm, conversational, etc.",
+  "language": "English or Hinglish (match the creative/transcript)"
 }
-Rules:
-- Advertiser Business Page is "${pageName || 'the connected business'}". Write targeting for its buyers.
-- Base everything strictly on the thumbnail, existing post caption, and advertiser notes. Never invent fake prices.`;
+CRITICAL RULES:
+- Advertiser Business Page is "${pageName || 'the connected business'}". Always ground your analysis in what "${pageName || 'this business'}" sells.
+- If verified brand facts are supplied, use them accurately — never invent fake prices, percentages, or discounts not in the creative/caption/transcript.
+- Read Hindi, Hinglish, and English accurately from the audio transcript and on-screen text.
+- interest_keywords MUST be real 1-3 word Meta Ads Manager interest names (e.g. "Cotton", "Men's clothing", "Online shopping", "Fashion accessories", "Small business", "Digital marketing", "Interior design") so Meta /search?type=adinterest matches them.`;
 
   const userMsg = [
+    `Campaign Goal: ${goalLabel}`,
     `Advertiser Business Page: ${pageName || 'Connected Business'}`,
+    brandCtx?.summary ? `Verified Brand Profile:\n${brandCtx.summary}` : '',
     `Existing Post Link: ${resolvedPost.permalink}`,
     `Target location: ${locationQuery}`,
-    `Conversation platform: ${conversationPlatform}`,
     resolvedPost.caption ? `Existing post caption: ${resolvedPost.caption}` : '',
-    audioTranscript ? `Spoken audio transcript from the Reel itself (Hindi/Hinglish/English): ${audioTranscript.slice(0, 6000)}` : '',
+    transcript ? `Spoken audio transcript from the Reel itself (Hindi/Hinglish/English): ${transcript.slice(0, 6000)}` : '',
     userBrief ? `Advertiser notes: ${String(userBrief).slice(0, 800)}` : '',
-    'Analyze this existing post and return the JSON targeting & Ad Library brief.',
-  ].filter(Boolean).join('\n');
+    'Inspect the frames, on-screen text, audio transcript, and caption carefully, then return the JSON analysis.',
+  ].filter(Boolean).join('\n\n');
 
-  const parsed = await callAiJson({ systemText, userMsg, images, maxTokens: 850, temperature: 0.35 });
+  const parsed = await callAiJson({ systemText, userMsg, images, maxTokens: 1000, temperature: 0.3 });
   const ageMin = Math.max(18, Math.min(60, Number(parsed.recommended_age_min) || 21));
   const ageMax = Math.max(ageMin, Math.min(65, Number(parsed.recommended_age_max) || 55));
   const genders = ['all', 'male', 'female'].includes(String(parsed.recommended_genders || '').toLowerCase())
@@ -706,29 +779,32 @@ Rules:
     : 'all';
 
   return {
-    product_or_service: String(parsed.product_or_service || 'Featured service').trim(),
-    niche: String(parsed.niche || 'Local Business').trim(),
+    product_or_service: String(parsed.product_or_service || brandCtx?.category || 'Featured service').trim(),
+    niche: String(parsed.niche || brandCtx?.category || 'Local Business').trim(),
     visual_hook: String(parsed.visual_hook || '').trim(),
+    on_screen_text: String(parsed.on_screen_text || '').trim(),
     offer_details: String(parsed.offer_details || '').trim(),
+    audience_persona: String(parsed.audience_persona || '').trim(),
     ad_library_search_terms: Array.isArray(parsed.ad_library_search_terms)
       ? parsed.ad_library_search_terms.map((s) => String(s || '').trim()).filter(Boolean).slice(0, 3)
       : [String(parsed.niche || 'business').trim()],
     interest_keywords: Array.isArray(parsed.interest_keywords)
-      ? parsed.interest_keywords.map((s) => String(s || '').trim()).filter(Boolean).slice(0, 8)
+      ? parsed.interest_keywords.map((s) => String(s || '').trim()).filter(Boolean).slice(0, 10)
       : [],
     recommended_age_min: ageMin,
     recommended_age_max: ageMax,
     recommended_genders: genders,
     tone: String(parsed.tone || 'warm and clear').trim(),
     language: String(parsed.language || 'English').trim(),
-    transcript: String(audioTranscript || resolvedPost.caption || '').slice(0, 3000),
+    transcript: String(transcript || resolvedPost.caption || '').slice(0, 3000),
+    brand_context: brandCtx?.summary || '',
     existing_post: resolvedPost,
   };
 }
 
 // --- Media Frame Extraction (Video -> JPEG frames) + AI Vision Analysis ---
 
-async function extractVideoFrames(filePath, count = 4) {
+async function extractVideoFrames(filePath, count = 6) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'driftpost-adframes-'));
   try {
     let duration = 0;
@@ -744,8 +820,9 @@ async function extractVideoFrames(filePath, count = 4) {
       duration = 0;
     }
 
+    const ratios = [0.06, 0.22, 0.40, 0.58, 0.76, 0.90];
     const timestamps = duration > 1
-      ? [0.08, 0.25, 0.42, 0.6, 0.78, 0.92].slice(0, count).map((ratio) => Math.max(0.1, Number((duration * ratio).toFixed(2))))
+      ? ratios.slice(0, count).map((ratio) => Math.max(0.1, Number((duration * ratio).toFixed(2))))
       : [0.2, 1.5, 3.0, 4.5, 6.0].slice(0, count);
 
     const images = [];
@@ -757,8 +834,8 @@ async function extractVideoFrames(filePath, count = 4) {
           '-ss', String(timestamps[i]),
           '-i', filePath,
           '-vframes', '1',
-          '-vf', 'scale=720:-2',
-          '-q:v', '5',
+          '-vf', 'scale=1024:-2',
+          '-q:v', '3',
           outPath,
         ], { timeout: 20000 });
         const buf = await fs.readFile(outPath);
@@ -836,7 +913,8 @@ async function callAiJson({ systemText, userMsg, images = [], maxTokens = 1100, 
   }
 }
 
-export async function analyzeAdMedia({ filePath, mediaType, mimeType, originalName, locationQuery, conversationPlatform, pageName = '', userBrief = '' }) {
+export async function analyzeAdMedia({ filePath, mediaType, mimeType, originalName, locationQuery, objective = 'OUTCOME_ENGAGEMENT', conversationPlatform = 'whatsapp', pageName = '', userBrief = '' }) {
+  const brandCtx = resolveBrandContextForMetaAd(pageName, userBrief);
   let images = [];
   let transcript = '';
 
@@ -864,49 +942,55 @@ export async function analyzeAdMedia({ filePath, mediaType, mimeType, originalNa
       }];
     }
   } else {
-    images = await extractVideoFrames(filePath, 6);
-    try {
-      const tr = await transcribeVideo(filePath, originalName, mimeType);
-      transcript = String(tr?.text || '').trim();
-    } catch {
-      transcript = '';
-    }
+    const [frames, tr] = await Promise.all([
+      extractVideoFrames(filePath, 6),
+      transcribeVideo(filePath, originalName, mimeType).catch((err) => {
+        console.warn('[meta-ads] video transcription skipped/failed:', String(err?.message || err).slice(0, 180));
+        return { text: '' };
+      }),
+    ]);
+    images = frames;
+    transcript = String(tr?.text || '').trim();
   }
 
-  const systemText = `You are a senior Meta Performance Marketer analyzing an uploaded ad creative for an OUTCOME_ENGAGEMENT (Click-to-Message) campaign.
+  const goalLabel = objectiveSummaryLabel(objective, conversationPlatform);
+  const systemText = `You are a senior Meta Performance Marketer analyzing an uploaded ad creative for a ${goalLabel} campaign.
 Return ONE valid JSON object only, no markdown:
 {
-  "product_or_service": "exact product or service the ADVERTISER (Business Page) is selling",
-  "niche": "exact industry/niche of the ADVERTISER (e.g. Social Media Marketing Agency, Bridal Jewellery, Hair Salon)",
-  "visual_hook": "the strongest visual or testimonial element in the creative",
-  "offer_details": "any real proof, service, offer, or benefit clearly stated in the transcript/media (empty string if none)",
-  "ad_library_search_terms": ["2 to 3 short high-signal keywords to search Meta Ad Library for competitor ads"],
-  "interest_keywords": ["6 to 8 specific Meta Ads interest targeting keywords for the ADVERTISER's buyers"],
+  "product_or_service": "exact specific product, offer, or service the ADVERTISER (Business Page) is selling in this creative",
+  "niche": "exact industry/niche of the ADVERTISER (e.g. Men's Cotton Apparel, Social Media Marketing Agency, Bridal Jewellery, Hair Salon)",
+  "visual_hook": "the strongest concrete visual, product, or testimonial element seen in the frames",
+  "on_screen_text": "exact legible text, prices, offers, or titles visible on screen (empty string if none)",
+  "offer_details": "real proof, fabric/feature, service, offer, or benefit clearly stated in the transcript/media (empty string if none)",
+  "audience_persona": "exact buyer profile and desire/pain point (who buys this and why)",
+  "ad_library_search_terms": ["2 to 3 short 1-3 word keywords to search Meta Ad Library for competitor ads"],
+  "interest_keywords": ["8 to 10 short 1-3 word REAL Meta Ads interest categories for the ADVERTISER's buyers — NO city names, NO full sentences"],
   "recommended_age_min": 21,
   "recommended_age_max": 50,
   "recommended_genders": "all",
-  "tone": "confident, warm, authentic, etc.",
-  "language": "English"
+  "tone": "confident, warm, authentic, conversational, etc.",
+  "language": "English or Hinglish (match the creative/transcript)"
 }
 CRITICAL RULES:
 - WHO IS THE ADVERTISER: The Business Page running this ad is "${pageName || 'the connected business'}". Always determine what "${pageName || 'the business'}" is selling!
 - TESTIMONIAL / AGENCY DETECTION: If the video shows a client praising "${pageName || 'the team'}" (e.g. praising their shoots, models, social media, marketing, results, or recommending them to businesses/influencers/hotels), then the ad is for "${pageName || 'the agency'}'s" services — NOT for the client's shop in the background! Target business owners / decision-makers who would hire "${pageName || 'the agency'}".
-- Read Hindi, Hinglish, and English in the transcript accurately. Base everything strictly on visible media + transcript + advertiser notes. Never invent fake prices or discounts.
+- Read Hindi, Hinglish, and English in the transcript and on-screen text accurately. Base everything strictly on visible media + transcript + verified brand profile + advertiser notes. Never invent fake prices or discounts.
 - recommended_genders must be "all", "male", or "female".
 - recommended_age_min between 18 and 60, recommended_age_max between recommended_age_min and 65.
-- interest_keywords must be real Meta Ads interest names matching the actual buyer.`;
+- interest_keywords MUST be real 1-3 word Meta Ads Manager interest names (e.g. "Cotton", "Men's clothing", "Online shopping", "Small business", "Digital marketing", "Interior design", "Jewelry") so Meta /search?type=adinterest finds valid IDs.`;
 
   const userMsg = [
+    `Campaign Goal: ${goalLabel}`,
     `Advertiser Business Page: ${pageName || 'Connected Business'}`,
+    brandCtx?.summary ? `Verified Brand Profile:\n${brandCtx.summary}` : '',
     `Media type: ${mediaType}`,
     `Target location: ${locationQuery}`,
-    `Conversation platform: ${conversationPlatform}`,
     userBrief ? `Advertiser notes / text context: ${String(userBrief).slice(0, 800)}` : '',
     transcript ? `Video audio transcript (read carefully — may be Hindi/Hinglish/English): ${transcript.slice(0, 6000)}` : '',
-    'Analyze who is advertising, what exact service/product is being sold, who the buyers are, and return the JSON brief.',
-  ].filter(Boolean).join('\n');
+    'Inspect every frame, on-screen text, and transcript carefully. Identify who is advertising, what exact product/service is being sold, who the buyers are, and return the JSON brief.',
+  ].filter(Boolean).join('\n\n');
 
-  const parsed = await callAiJson({ systemText, userMsg, images, maxTokens: 900, temperature: 0.35 });
+  const parsed = await callAiJson({ systemText, userMsg, images, maxTokens: 1000, temperature: 0.3 });
 
   const ageMin = Math.max(18, Math.min(60, Number(parsed.recommended_age_min) || 21));
   const ageMax = Math.max(ageMin, Math.min(65, Number(parsed.recommended_age_max) || 55));
@@ -915,15 +999,17 @@ CRITICAL RULES:
     : 'all';
 
   return {
-    product_or_service: String(parsed.product_or_service || 'Featured product or service').trim(),
-    niche: String(parsed.niche || 'Local Business').trim(),
+    product_or_service: String(parsed.product_or_service || brandCtx?.category || 'Featured product or service').trim(),
+    niche: String(parsed.niche || brandCtx?.category || 'Local Business').trim(),
     visual_hook: String(parsed.visual_hook || '').trim(),
+    on_screen_text: String(parsed.on_screen_text || '').trim(),
     offer_details: String(parsed.offer_details || '').trim(),
+    audience_persona: String(parsed.audience_persona || '').trim(),
     ad_library_search_terms: Array.isArray(parsed.ad_library_search_terms)
       ? parsed.ad_library_search_terms.map((s) => String(s || '').trim()).filter(Boolean).slice(0, 3)
       : [String(parsed.niche || 'business').trim()],
     interest_keywords: Array.isArray(parsed.interest_keywords)
-      ? parsed.interest_keywords.map((s) => String(s || '').trim()).filter(Boolean).slice(0, 8)
+      ? parsed.interest_keywords.map((s) => String(s || '').trim()).filter(Boolean).slice(0, 10)
       : [],
     recommended_age_min: ageMin,
     recommended_age_max: ageMax,
@@ -931,6 +1017,7 @@ CRITICAL RULES:
     tone: String(parsed.tone || 'warm and clear').trim(),
     language: String(parsed.language || 'English').trim(),
     transcript: transcript.slice(0, 3000),
+    brand_context: brandCtx?.summary || '',
   };
 }
 
@@ -1090,42 +1177,101 @@ export async function resolveMetaGeoLocation(locationQuery, userToken) {
   };
 }
 
-export async function resolveMetaInterests(keywords, userToken) {
+export async function resolveMetaInterests(keywords, userToken, fallbackTerms = []) {
   const unique = new Map();
-  const terms = (Array.isArray(keywords) ? keywords : [])
-    .map((k) => String(k || '').trim())
-    .filter(Boolean)
-    .slice(0, 8);
+  const lookupBatch = async (rawTerms) => {
+    const terms = [...new Set((Array.isArray(rawTerms) ? rawTerms : [])
+      .map((k) => String(k || '').trim())
+      .filter((k) => k.length >= 2))]
+      .slice(0, 10);
 
-  await Promise.all(
-    terms.map(async (term) => {
-      try {
-        const p = new URLSearchParams({
-          type: 'adinterest',
-          q: term,
-          limit: '3',
-          access_token: userToken,
-        });
-        const data = await graphFetchJson(`${ADS_GRAPH}/search?${p}`, {}, 12000);
-        const best = (data.data || [])[0];
-        if (best?.id && best?.name && !unique.has(String(best.id))) {
-          unique.set(String(best.id), {
-            id: String(best.id),
-            name: String(best.name),
-            audience_size_lower_bound: Number(best.audience_size_lower_bound || 0),
-            audience_size_upper_bound: Number(best.audience_size_upper_bound || 0),
+    await Promise.all(
+      terms.map(async (term) => {
+        try {
+          const p = new URLSearchParams({
+            type: 'adinterest',
+            q: term,
+            limit: '5',
+            access_token: userToken,
           });
+          const data = await graphFetchJson(`${ADS_GRAPH}/search?${p}`, {}, 12000);
+          const candidates = (data.data || []).filter((c) => c?.id && c?.name);
+          if (!candidates.length) return;
+          // Prefer a real Meta interest with healthy audience scale (>= 50k), falling back to top hit
+          const best = candidates.find((c) => Number(c.audience_size_upper_bound || 0) >= 50000) || candidates[0];
+          if (best?.id && best?.name && !unique.has(String(best.id))) {
+            unique.set(String(best.id), {
+              id: String(best.id),
+              name: String(best.name),
+              audience_size_lower_bound: Number(best.audience_size_lower_bound || 0),
+              audience_size_upper_bound: Number(best.audience_size_upper_bound || 0),
+            });
+          }
+        } catch {
+          // ignore individual interest lookup errors
         }
-      } catch {
-        // ignore individual interest lookup errors
-      }
-    })
-  );
+      })
+    );
+  };
 
-  return [...unique.values()].slice(0, 8);
+  await lookupBatch(keywords);
+
+  // If fewer than 4 valid Meta interests matched (e.g. overly specific phrases),
+  // broaden with fallback terms and core words so targeting is never empty.
+  if (unique.size < 4) {
+    const broader = [
+      ...(Array.isArray(fallbackTerms) ? fallbackTerms : []),
+      ...(Array.isArray(keywords) ? keywords : []).flatMap((k) => String(k || '').split(/[\s,/&-]+/).filter((w) => w.length >= 4)),
+    ];
+    await lookupBatch(broader);
+  }
+
+  return [...unique.values()]
+    .sort((a, b) => (b.audience_size_upper_bound || 0) - (a.audience_size_upper_bound || 0))
+    .slice(0, 8);
 }
 
-// --- Synthesize Engagement Ad Copy + Pre-filled Message ---
+// --- Synthesize High-Converting Meta Ad Copy + Pre-filled Message ---
+
+const BANNED_AD_CLICHES = [
+  /\bstep into\b/i,
+  /\belevate\b/i,
+  /\bunlock\b/i,
+  /\bunleash\b/i,
+  /\bready to\b/i,
+  /\blook no further\b/i,
+  /\bgame[- ]?changer\b/i,
+  /\bdiscover\b/i,
+  /\bawaits\b/i,
+  /\bboost your\b/i,
+  /\bwhere\b[^.]{1,30}\bmeets\b/i,
+  /\bexperience the\b/i,
+  /\btransform your\b/i,
+  /\bembark\b/i,
+  /\bseamless(?:ly)?\b/i,
+  /\bcurated\b/i,
+  /\bdive into\b/i,
+  /\bnext level\b/i,
+  /\bstand out from the crowd\b/i,
+  /\bin today'?s\b/i,
+];
+
+function findAdCopyIssues(copy) {
+  const issues = [];
+  const combined = `${copy?.primary_text || ''}\n${copy?.headline || ''}`;
+  for (const re of BANNED_AD_CLICHES) {
+    const m = combined.match(re);
+    if (m) issues.push(`banned AI cliche "${m[0]}"`);
+  }
+  if (/—/.test(combined)) issues.push('em dash "—" (replace with natural punctuation)');
+  if (String(copy?.headline || '').trim().length > 42) {
+    issues.push(`headline is ${String(copy.headline).trim().length} chars (must be <= 38 chars)`);
+  }
+  if (String(copy?.primary_text || '').trim().length < 35) {
+    issues.push('primary_text is too short/generic');
+  }
+  return issues;
+}
 
 export async function generateEngagementAdCopy({
   mediaAnalysis,
@@ -1134,6 +1280,7 @@ export async function generateEngagementAdCopy({
   conversationPlatform = 'whatsapp',
   locationDisplay,
   pageName,
+  customInstruction = '',
 }) {
   const isAwareness = objective === 'OUTCOME_AWARENESS';
   const isLeadForm = objective === 'OUTCOME_LEADS' && conversationPlatform === 'lead_form';
@@ -1147,30 +1294,35 @@ export async function generateEngagementAdCopy({
         ? 'Instant Lead Form'
         : 'Facebook & Instagram';
 
-  const objectiveBrief = isAwareness
-    ? `an OUTCOME_AWARENESS (Reach & Brand Recall) ad for "${pageName || 'the business'}". Make people remember the brand and offer clearly; keep the closing line natural (e.g. "Learn more below.") without forcing a DM.`
-    : isLeadForm
-      ? `an OUTCOME_LEADS (Instant Lead Form) ad for "${pageName || 'the business'}". Lead with a strong reason to submit the quick inquiry form (callback, quote, booking, or catalog) and end with a clear CTA like "Tap Sign Up to get details."`
-      : isLeadsMessaging
-        ? `an OUTCOME_LEADS (Click-to-${platformLabel} Lead Generation) ad for "${pageName || 'the business'}". Qualify serious buyers and end with a direct CTA to message on ${platformLabel} for pricing/booking.`
-        : `a Click-to-${platformLabel} Engagement ad for "${pageName || 'the business'}". End with a direct CTA to message on ${platformLabel}.`;
+  const brandCtx = mediaAnalysis?.brand_context || resolveBrandContextForMetaAd(pageName)?.summary || '';
 
-  const systemText = `You are an elite Meta Ads direct-response copywriter writing ${objectiveBrief}
+  const objectiveBrief = isAwareness
+    ? `an OUTCOME_AWARENESS (Reach & Brand Recall) ad for "${pageName || 'the business'}". Make people remember the brand, product, and location/specialty clearly. End with a light, natural closing line without forcing a DM.`
+    : isLeadForm
+      ? `an OUTCOME_LEADS (Instant Lead Form) ad for "${pageName || 'the business'}". Lead with a concrete reason to submit the quick inquiry form (callback, quote, catalog, or booking) and end with a crisp CTA like "Tap Sign Up for details & pricing."`
+      : isLeadsMessaging
+        ? `an OUTCOME_LEADS (Click-to-${platformLabel} Lead Generation) ad for "${pageName || 'the business'}". Attract serious buyers and end with a direct, natural CTA to message on ${platformLabel} for pricing/booking.`
+        : `a Click-to-${platformLabel} Engagement ad for "${pageName || 'the business'}". Spark immediate curiosity and end with a natural CTA to message on ${platformLabel}.`;
+
+  const systemText = `You are a top-performing Indian & global Meta Ads media buyer and direct-response copywriter writing ${objectiveBrief}
 Return ONE valid JSON object only, no markdown:
 {
-  "primary_text": "3 short, human, high-converting lines separated by blank lines (max 340 chars total): Line 1 = concrete scroll-stopping hook from the actual video/proof (8-14 words). Line 2 = 1 clear sentence on what ${pageName || 'we'} deliver for the buyer. Line 3 = clear natural CTA.",
-  "headline": "sharp, specific headline for the ad card (max 38 chars — concrete benefit or offer, never generic)",
-  "prefilled_message": "short, natural first-person message the customer sends when tapping the ad (or short lead form intro if Instant Lead Form)",
-  "ice_breakers": ["3 short quick-reply customer questions, max 55 chars each"],
-  "lead_form_question": "1 short qualifying question to ask in an Instant Lead Form (e.g. 'What service or product are you looking for?')",
+  "primary_text": "3 short, sharp, human paragraphs separated by a single blank line (max 340 chars total): Paragraph 1 = concrete scroll-stopping hook grounded in what is ACTUALLY shown or spoken in the creative (6-14 words). Paragraph 2 = 1-2 tight sentences with the real product/service detail, proof, or buyer benefit. Paragraph 3 = crisp natural CTA matching the campaign goal.",
+  "headline": "punchy, specific headline for the ad card (STRICTLY <= 38 characters — concrete product, offer, or location, never generic)",
+  "prefilled_message": "natural first-person message a real customer would send when tapping the ad (referencing the actual product/service shown; or short 1-sentence lead form intro if Instant Lead Form)",
+  "ice_breakers": ["3 realistic buyer quick-reply questions specific to THIS product/service, max 55 chars each"],
+  "lead_form_question": "1 smart qualifying question for an Instant Lead Form tailored to THIS exact niche",
   "targeting_rationale": "1 concise sentence explaining why this audience targeting fits the creative"
 }
-STRICT QUALITY RULES:
-- Write specifically for the ADVERTISER ("${pageName || 'the business'}") and the EXACT product/service in Creative Analysis.
-- BANNED AI CLICHES (never use): "Step into", "Ready to", "Want your ... to shine", "Awaits", "Boost your", "Elevate", "Unlock", "Unleash", "Look no further", "Where ... meets ...", "Discover", "Game-changer".
-- If the creative is a client testimonial, lead with real client proof / opening-week results — never sound like a generic brochure.
-- Never copy competitor brand names. Never invent prices, percentages, or discounts not in the creative/transcript.
-- Keep headline <= 38 characters so Meta never truncates it on mobile Feed/Reels.`;
+NON-NEGOTIABLE COPYWRITING RULES:
+- Sound like a real human marketer who actually watched the video/image — NEVER like an AI template.
+- Ground every line in the actual creative (visual_hook, on_screen_text, transcript, offer_details) and Verified Brand Profile.
+- If the creative is a client testimonial, lead with the real client proof/results — never write a generic brochure pitch.
+- NEVER use em dashes (—). NEVER use exclamation spam. Use 0-2 tasteful emojis max (0 if serious/luxury).
+- BANNED AI CLICHES (ZERO TOLERANCE): "Step into", "Ready to", "Awaits", "Boost your", "Elevate", "Unlock", "Unleash", "Look no further", "Where ... meets ...", "Discover", "Game-changer", "Experience the", "Transform your", "Embark", "Seamless", "Curated", "Dive into", "Next level", "In today's".
+- Never copy competitor brand names. Never invent fake prices, discounts, or percentages not present in the creative/transcript/brand notes.
+- Match the natural register of the creative (clean everyday English, or natural Hinglish if the video/instruction asks for Hinglish).
+- Keep headline STRICTLY <= 38 characters so Meta never truncates it on mobile Feed/Reels.`;
 
   const librarySnippet = (adLibraryInsights?.ads || [])
     .slice(0, 5)
@@ -1180,55 +1332,54 @@ STRICT QUALITY RULES:
   const userMsg = [
     `Campaign Objective: ${objective}`,
     `Advertiser Business Page: ${pageName || 'Connected Business'}`,
+    brandCtx ? `Verified Brand Profile:\n${brandCtx}` : '',
     `Target Location: ${locationDisplay}`,
     `Destination: ${platformLabel}`,
     `Creative Analysis: ${JSON.stringify({
       product_or_service: mediaAnalysis.product_or_service,
       niche: mediaAnalysis.niche,
       visual_hook: mediaAnalysis.visual_hook,
+      on_screen_text: mediaAnalysis.on_screen_text || '',
       offer_details: mediaAnalysis.offer_details,
+      audience_persona: mediaAnalysis.audience_persona || '',
       tone: mediaAnalysis.tone,
       language: mediaAnalysis.language,
       transcript_excerpt: String(mediaAnalysis.transcript || '').slice(0, 2000),
     })}`,
-    librarySnippet ? `Active Meta Ad Library References:\n${librarySnippet}` : 'Use proven high-converting Meta ad patterns grounded in the creative and transcript.',
-  ].join('\n\n');
+    customInstruction ? `USER CUSTOM INSTRUCTION (MUST FOLLOW): ${String(customInstruction).slice(0, 400)}` : '',
+    librarySnippet ? `Active Meta Ad Library References (for structure inspiration only, never copy):\n${librarySnippet}` : '',
+  ].filter(Boolean).join('\n\n');
 
-  const BANNED = ['step into', 'ready to', 'awaits', 'boost your', 'elevate', 'unlock', 'unleash', 'look no further', 'game-changer', 'game changer'];
-  const qualityIssues = (candidate) => {
-    const issues = [];
-    const headlineText = String(candidate?.headline || '').trim();
-    const primary = String(candidate?.primary_text || '').trim();
-    if (!headlineText) issues.push('headline is empty');
-    if (headlineText.length > 38) issues.push(`headline is ${headlineText.length} chars (max 38)`);
-    if (primary.length < 40) issues.push('primary_text is too thin (under 40 chars)');
-    const haystack = `${primary} ${headlineText}`.toLowerCase();
-    const bannedHit = BANNED.find((word) => haystack.includes(word));
-    if (bannedHit) issues.push(`contains banned cliché "${bannedHit}"`);
-    if (!String(candidate?.prefilled_message || '').trim()) issues.push('prefilled_message is empty');
-    return issues;
-  };
   let parsed = await callAiJson({ systemText, userMsg, maxTokens: 900, temperature: 0.65 });
-  let issues = qualityIssues(parsed);
-  if (issues.length) {
+
+  // Automatic anti-slop quality pass: if any banned cliché, em dash, or long headline slipped through, rewrite once cleanly.
+  const issues = findAdCopyIssues(parsed);
+  if (issues.length > 0) {
     try {
-      const repaired = await callAiJson({
-        systemText,
-        userMsg: `${userMsg}\n\nYour previous draft was rejected for quality: ${issues.join('; ')}. Rewrite it fully fixing every issue. Previous draft: ${JSON.stringify({ primary_text: parsed.primary_text, headline: parsed.headline, prefilled_message: parsed.prefilled_message, ice_breakers: parsed.ice_breakers, lead_form_question: parsed.lead_form_question })}`,
-        maxTokens: 900, temperature: 0.5,
-      });
-      if (qualityIssues(repaired).length < issues.length) parsed = repaired;
-    } catch { /* keep the first draft; deterministic clamps below still apply */ }
+      const fixMsg = [
+        userMsg,
+        `PREVIOUS DRAFT HAD ISSUES: ${issues.join('; ')}.`,
+        `Previous draft: ${JSON.stringify({ primary_text: parsed.primary_text, headline: parsed.headline, prefilled_message: parsed.prefilled_message, ice_breakers: parsed.ice_breakers, lead_form_question: parsed.lead_form_question })}`,
+        'Rewrite to fix EVERY listed issue. Make it sharper, more specific to the actual creative, 100% human, zero AI clichés, and headline <= 38 chars. Return the same JSON shape.',
+      ].join('\n\n');
+      const repaired = await callAiJson({ systemText, userMsg: fixMsg, maxTokens: 900, temperature: 0.5 });
+      if (repaired?.primary_text && repaired?.headline && findAdCopyIssues(repaired).length <= issues.length) {
+        parsed = repaired;
+      }
+    } catch {
+      // Keep first draft if rewrite call fails
+    }
   }
+
   const clampHeadline = (value) => {
-    const text = String(value || '').trim().replace(/\s+/g, ' ');
+    const text = String(value || '').replace(/—/g, '-').trim().replace(/\s+/g, ' ');
     if (text.length <= 38) return text;
     const cut = text.slice(0, 38);
     const boundary = cut.lastIndexOf(' ');
     return (boundary > 12 ? cut.slice(0, boundary) : cut).trim();
   };
 
-  const primaryText = String(parsed.primary_text || '').trim().slice(0, 600);
+  const primaryText = String(parsed.primary_text || '').replace(/—/g, '-').trim().slice(0, 600);
   const headline = clampHeadline(parsed.headline);
   const prefilledMessage = String(parsed.prefilled_message || '').trim().slice(0, 300);
   const iceBreakers = Array.isArray(parsed.ice_breakers)
@@ -1237,8 +1388,8 @@ STRICT QUALITY RULES:
 
   return {
     primary_text: primaryText || `Interested in ${mediaAnalysis.product_or_service}? Tap below to connect with ${pageName || 'us'} today.`,
-    headline: headline || (isAwareness ? `${pageName || 'Featured'} · Learn More` : isLeadForm ? `Get Details & Pricing` : `Message us on ${platformLabel}`),
-    prefilled_message: prefilledMessage || `Hi! I saw your ad for ${mediaAnalysis.product_or_service} and would like to know more.`,
+    headline: headline || (isAwareness ? `${pageName || 'Featured'} · Learn More`.slice(0, 38) : isLeadForm ? 'Get Details & Pricing' : `Message us on ${platformLabel}`.slice(0, 38)),
+    prefilled_message: prefilledMessage || `Hi! I saw your ad for ${mediaAnalysis.product_or_service} and would like details.`,
     ice_breakers: iceBreakers.length ? iceBreakers : [
       'Can you share pricing & details?',
       'Is this available right now?',

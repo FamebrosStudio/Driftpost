@@ -2139,10 +2139,10 @@ app.post('/api/automations/meta-ads/prepare', requireUser, strictBurstLimit, upl
       mediaAnalysis = await analyzeExistingMetaPost({
         resolvedPost,
         locationQuery,
+        objective,
         conversationPlatform,
         pageName,
         userBrief,
-        objective,
       });
     } else {
       // 1. Store uploaded media in private Supabase Storage so it survives until user approval
@@ -2166,6 +2166,7 @@ app.post('/api/automations/meta-ads/prepare', requireUser, strictBurstLimit, upl
           mimeType,
           originalName: req.file.originalname,
           locationQuery,
+          objective,
           conversationPlatform,
           pageName,
           userBrief,
@@ -2189,7 +2190,11 @@ app.post('/api/automations/meta-ads/prepare', requireUser, strictBurstLimit, upl
         countryCode: locationResolved.country_code,
         userToken,
       }),
-      resolveMetaInterests(mediaAnalysis.interest_keywords, userToken),
+      resolveMetaInterests(
+        mediaAnalysis.interest_keywords,
+        userToken,
+        [mediaAnalysis.niche, mediaAnalysis.product_or_service]
+      ),
     ]);
 
     // 4. Generate Primary Text, Headline, Pre-filled Message / Lead Form Question
@@ -2792,6 +2797,7 @@ app.post('/api/automations/meta-ads/prepare-in-adset', requireUser, strictBurstL
       mediaAnalysis = await analyzeExistingMetaPost({
         resolvedPost,
         locationQuery: metaAdsetName || 'Existing AdSet audience',
+        objective,
         conversationPlatform,
         pageName,
         userBrief,
@@ -2813,6 +2819,7 @@ app.post('/api/automations/meta-ads/prepare-in-adset', requireUser, strictBurstL
         mimeType,
         originalName: req.file.originalname,
         locationQuery: metaAdsetName || 'Existing AdSet audience',
+        objective,
         conversationPlatform,
         pageName,
         userBrief,
@@ -2948,10 +2955,10 @@ app.post('/api/automations/meta-ads/:id/add-ad', requireUser, strictBurstLimit, 
       mediaAnalysis = await analyzeExistingMetaPost({
         resolvedPost,
         locationQuery: parent.location_query,
+        objective: parent.objective || 'OUTCOME_ENGAGEMENT',
         conversationPlatform: parent.conversation_platform,
         pageName: parent.page_name,
         userBrief,
-        objective: parent.objective || 'OUTCOME_ENGAGEMENT',
       });
     } else {
       const ext = path.extname(req.file.originalname || '').toLowerCase() || (isVideo ? '.mp4' : '.jpg');
@@ -2970,6 +2977,7 @@ app.post('/api/automations/meta-ads/:id/add-ad', requireUser, strictBurstLimit, 
         mimeType,
         originalName: req.file.originalname,
         locationQuery: parent.location_query,
+        objective: parent.objective,
         conversationPlatform: parent.conversation_platform,
         pageName: parent.page_name,
         userBrief,
@@ -3047,6 +3055,80 @@ app.post('/api/automations/meta-ads/:id/add-ad', requireUser, strictBurstLimit, 
     res.status(400).json({ error: e?.message || 'Could not prepare new Ad for existing AdSet.' });
   } finally {
     if (tempPath) await fs.unlink(tempPath).catch(() => {});
+  }
+});
+
+app.post('/api/automations/meta-ads/:id/regenerate', requireUser, strictBurstLimit, async (req, res) => {
+  try {
+    const id = String(req.params.id || '').trim();
+    const customInstruction = String(req.body?.instruction || '').trim().slice(0, 400);
+    const { data: row, error } = await supabase
+      .from('meta_ad_campaigns')
+      .select('*')
+      .eq('id', id)
+      .eq('user_id', req.user.id)
+      .single();
+    if (error || !row) return res.status(404).json({ error: 'Meta ad draft not found.' });
+    if (!['pending_approval', 'failed'].includes(row.status)) {
+      return res.status(400).json({ error: 'Only pending or failed drafts can be regenerated.' });
+    }
+
+    const mediaAnalysis = row.media_analysis || {};
+    const copy = await generateEngagementAdCopy({
+      mediaAnalysis,
+      adLibraryInsights: row.ad_library_insights || null,
+      objective: row.objective || 'OUTCOME_ENGAGEMENT',
+      conversationPlatform: row.conversation_platform || 'whatsapp',
+      locationDisplay: row.location_resolved?.display_name || row.location_query || '',
+      pageName: row.page_name || '',
+      customInstruction,
+    });
+
+    const nextTargeting = {
+      ...(row.targeting || {}),
+      lead_form_question: copy.lead_form_question || row.targeting?.lead_form_question || '',
+      rationale: copy.targeting_rationale || row.targeting?.rationale || '',
+    };
+
+    // If targeting had zero interests on a new-campaign draft, backfill from Meta now
+    if (!row.parent_campaign_row_id && !mediaAnalysis.use_existing_adset && (!Array.isArray(nextTargeting.interests) || nextTargeting.interests.length === 0)) {
+      try {
+        const conn = await getLatestMetaAdConnection(req.user.id, row.connection_id);
+        const userToken = conn?.encrypted_tokens ? String(decryptJson(conn.encrypted_tokens)?.access_token || '').trim() : '';
+        if (userToken) {
+          const backfilled = await resolveMetaInterests(
+            mediaAnalysis.interest_keywords || [],
+            userToken,
+            [mediaAnalysis.niche, mediaAnalysis.product_or_service]
+          );
+          if (backfilled.length) nextTargeting.interests = backfilled;
+        }
+      } catch {
+        // non-blocking
+      }
+    }
+
+    const { data: updated, error: updateErr } = await supabase
+      .from('meta_ad_campaigns')
+      .update({
+        primary_text: copy.primary_text,
+        headline: copy.headline,
+        prefilled_message: copy.prefilled_message,
+        ice_breakers: copy.ice_breakers,
+        targeting: nextTargeting,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', row.id)
+      .eq('user_id', req.user.id)
+      .select('*')
+      .single();
+
+    if (updateErr || !updated) {
+      return res.status(500).json({ error: updateErr?.message || 'Could not save regenerated ad copy.' });
+    }
+    res.json({ campaign: updated });
+  } catch (e) {
+    res.status(400).json({ error: e?.message || 'Could not regenerate ad copy.' });
   }
 });
 

@@ -21,7 +21,7 @@ export async function transcribeVideo(filePath, originalName = 'video', mimeType
     return await transcribeWithXai(provider, filePath, originalName, mimeType);
   } catch (primaryErr) {
     const fallbackId = provider.id === 'openai' ? 'xai' : 'openai';
-    const fallback = resolveProvider(fallbackId);
+    const fallback = resolveProvider({ ...process.env, AI_PROVIDER: fallbackId });
     if (!fallback.hasKey) throw primaryErr;
     if (fallback.id === 'openai') return await transcribeWithOpenAI(fallback, filePath, originalName);
     return await transcribeWithXai(fallback, filePath, originalName, mimeType);
