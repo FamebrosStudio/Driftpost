@@ -1566,8 +1566,8 @@ export function buildTargetingSpec(row) {
   if (includeIg) {
     publisherPlatforms.push('instagram');
     spec.instagram_positions = includeReels
-      ? ['stream', 'story', 'reels']
-      : ['stream', 'story'];
+      ? ['stream', 'story', 'reels', 'explore_home']
+      : ['stream', 'story', 'explore_home'];
   }
   spec.publisher_platforms = publisherPlatforms.length ? publisherPlatforms : ['facebook', 'instagram'];
 
@@ -1802,7 +1802,22 @@ export async function publishEngagementAdToMeta({
         }
       }
 
-      const adset = await postForm(`${encodeURIComponent(adAccountId)}/adsets`, adsetFields);
+      let adset;
+      try {
+        adset = await postForm(`${encodeURIComponent(adAccountId)}/adsets`, adsetFields);
+      } catch (adsetErr) {
+        const msg = String(adsetErr?.message || '');
+        const igPos = adsetFields.targeting?.instagram_positions;
+        if (Array.isArray(igPos) && igPos.includes('explore_home') && /explore|instagram_positions|placement|2490589/i.test(msg)) {
+          adsetFields.targeting = {
+            ...adsetFields.targeting,
+            instagram_positions: igPos.filter((p) => p !== 'explore_home'),
+          };
+          adset = await postForm(`${encodeURIComponent(adAccountId)}/adsets`, adsetFields);
+        } else {
+          throw adsetErr;
+        }
+      }
       adsetId = String(adset.id);
       createdNewAdset = true;
     }
