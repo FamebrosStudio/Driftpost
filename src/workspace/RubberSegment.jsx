@@ -58,7 +58,13 @@ export default function RubberSegment({
     };
     measure();
     window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
+    const container = containerRef.current;
+    const observer = typeof ResizeObserver !== 'undefined' && container ? new ResizeObserver(measure) : null;
+    if (observer && container) observer.observe(container);
+    return () => {
+      window.removeEventListener('resize', measure);
+      observer?.disconnect();
+    };
   }, [activeIndex, normalized.length, size]);
 
   const indexFromPointer = (clientX) => {

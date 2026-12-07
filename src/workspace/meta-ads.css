@@ -16,7 +16,7 @@
 .ma-root .ma-prompt-assets .ma-conn-actions { flex-wrap: wrap; }
 .ma-root .ma-prompt-assets .ma-muted-note { overflow-wrap: anywhere; }
 .ma-root .ma-prompt-assets :focus-visible,
-.ma-root .ma-advanced-toggle:focus-visible { outline: 2px solid #9bb3ff; outline-offset: 3px; }
+.ma-root .ma-advanced-toggle:focus-visible { outline: 1.5px solid rgba(255,255,255,.55); outline-offset: 2px; }
 
 .ma-card {
   background: #09090b;
@@ -1270,3 +1270,12 @@ html body #root .ma-root button:focus-visible { outline: 1.5px solid rgba(255,25
 html body #root .ma-root .rubber-segment-btn:focus,
 html body #root .ma-root .rubber-segment-btn:focus-visible { outline: none !important; }
 html body #root .ma-root .rubber-segment-btn:active:not(:disabled) { transform: none !important; }
+
+/* Monochrome input focus on the Meta Ads page: neutral border, no blue ring */
+html body #root .ma-root input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):focus,
+html body #root .ma-root select:focus,
+html body #root .ma-root textarea:focus {
+  border-color: rgba(255,255,255,.45) !important;
+  box-shadow: none !important;
+  outline: none !important;
+}

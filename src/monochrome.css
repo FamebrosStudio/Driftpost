@@ -33,7 +33,7 @@ body,
   --mono-accent-soft: rgba(37, 99, 235, 0.16);
   --mono-accent-border: rgba(96, 165, 250, 0.42);
   --mono-accent-cool: #43cdbd;
-  --mono-ring: rgba(96, 165, 250, 0.76);
+  --mono-ring: rgba(255, 255, 255, 0.55);
   --mono-radius-sm: 6px;
   --mono-radius-md: 8px;
   --mono-radius-lg: 12px;
@@ -601,12 +601,6 @@ html body #root .assistant-welcome-mark {
   background: linear-gradient(145deg, rgba(111, 107, 250, .22), rgba(48, 166, 189, .1)) !important;
 }
 
-html body #root .assistant-trust-note {
-  border-color: var(--mono-accent-border) !important;
-  background: var(--mono-accent-soft) !important;
-}
-
-html body #root .assistant-trust-note svg,
 html body #root .assistant-composer-foot > span svg {
   color: var(--mono-primary-bg) !important;
 }
@@ -629,7 +623,6 @@ html body #root .assistant-composer textarea::placeholder {
   color: var(--mono-ink-2) !important;
 }
 
-html body #root .assistant-trust-note,
 html body #root .assistant-suggestions button,
 html body #root .assistant-approval-card,
 html body #root .assistant-composer,
@@ -638,8 +631,6 @@ html body #root .assistant-message--user .assistant-message-body {
   background: var(--mono-surface-2) !important;
 }
 
-html body #root .assistant-trust-note,
-html body #root .assistant-trust-note svg,
 html body #root .assistant-suggestions button {
   color: var(--mono-ink-2) !important;
 }
