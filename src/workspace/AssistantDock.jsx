@@ -548,7 +548,7 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
             placeholder={inline ? 'Describe your ad: goal, audience, locations, budget, dates and creative…' : 'Ask Driftpost to do something…'}
             aria-label="Message Driftpost assistant"
             maxLength={3000}
-            rows={inline ? 5 : 2}
+            rows={inline ? 3 : 2}
             disabled={busy}
           />
           <div className="assistant-composer-foot">

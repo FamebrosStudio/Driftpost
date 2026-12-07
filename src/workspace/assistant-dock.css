@@ -44,7 +44,7 @@
 .assistant-inline .assistant-trust-note { margin: 8px 14px 0; padding: 6px 10px; }
 .assistant-inline .assistant-composer textarea { min-height: 64px !important; }
 .assistant-message { animation: maRise .25s ease both; }
-.assistant-inline .assistant-composer { margin: 0 20px 20px; padding: 14px; }
+.assistant-inline .assistant-composer { margin: 0 14px 14px; padding: 10px; }
 .assistant-inline .assistant-composer textarea { min-height: 115px; max-height: 260px; font-size: 15px; box-sizing: border-box; }
 .assistant-approval-details { display: grid; gap: 8px; margin: 0; font-size: 12px; }
 .assistant-approval-details > div { display: grid; gap: 3px; }
@@ -483,8 +483,8 @@
 .assistant-thinking > span { width: 6px; height: 6px; animation-duration: .9s; }
 .assistant-activity.is-done svg { animation: assistant-pop .3s ease both; }
 .assistant-attach-chip { animation: assistant-pop .25s ease both; }
-.assistant-composer { transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease; }
-.assistant-composer:focus-within { transform: translateY(-1px); }
+.assistant-composer { transition: border-color .18s ease, box-shadow .18s ease; }
+html body #root .assistant-inline .assistant-composer textarea { min-height: 44px !important; }
 .assistant-send-btn { transition: filter .15s ease, transform .15s ease; }
 .assistant-send-btn:hover:not(:disabled) { transform: translateY(-1px) scale(1.05); }
 .assistant-send-btn:active:not(:disabled) { transform: scale(.94); }
@@ -494,5 +494,5 @@
 @media (prefers-reduced-motion: reduce) {
   .assistant-message--assistant, .assistant-message--user, .assistant-attach-chip, .assistant-activity.is-done svg { animation: none; }
   .assistant-messages { scroll-behavior: auto; }
-  .assistant-composer:focus-within, .assistant-send-btn:hover:not(:disabled), .assistant-send-btn:active:not(:disabled) { transform: none; }
+  .assistant-send-btn:hover:not(:disabled), .assistant-send-btn:active:not(:disabled) { transform: none; }
 }
