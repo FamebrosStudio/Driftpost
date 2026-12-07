@@ -26,10 +26,10 @@ function followsMetaAdsClarification(text, history) {
     : [];
   const latest = messages.at(-1);
   const assistantAskedMetaQuestion = latest?.role === 'assistant'
-    && (latest.content.includes('?') || /\b(?:please confirm|confirm if|choose|select|which|do you want)\b/i.test(latest.content))
-    && /\b(?:meta|campaign|adset|facebook page|instagram|whatsapp|ad account|page identity|destination)\b/i.test(latest.content);
+    && (latest.content.includes('?') || /\b(?:please confirm|confirm if|choose|select|which|do you want|if you want|send|provide|share|upload)\b/i.test(latest.content))
+    && /\b(?:meta|campaign|adset|facebook page|instagram|whatsapp|ad account|page identity|destination|reel|partnership|creative)\b/i.test(latest.content);
   const isShortSelection = text.length <= 220 && (
-    /^(?:no|yes|ok(?:ay)?|use|choose|pick|select|the)\b/i.test(text)
+    /^(?:no|yes|ok(?:ay)?|sure|yep|yeah|use|choose|pick|select|the|send|submit|publish|launch|prepare|create|stage|proceed|confirm|go ahead|do it)\b/i.test(text)
     || /\b(?:page|account|campaign|adset|whatsapp|instagram|instant form)\b/i.test(text)
   );
   return assistantAskedMetaQuestion && isShortSelection;
@@ -47,11 +47,13 @@ export function classifyAssistantRequest(message, { currentView = '', history = 
   if (DRIFTPOST_SCOPE_SIGNALS.some((pattern) => pattern.test(text))) {
     return { allowed: true, reason: 'driftpost' };
   }
-  if (currentView === 'meta-ads' && /\b(?:promote|campaigns?|adsets?|advertis(?:e|ing)|budgets?|spend(?:ing)?|audiences?|target(?:ing)?|placements?|creative|conversions?|leads?|whatsapp|cost per|currency|daily|paused?|resume|headlines?|interest|radius|cities|locations?|timezones?)\b|(?:₹|\$|€|£)\s*\d/i.test(text)) {
+  if (currentView === 'meta-ads' && /\b(?:promote|campaigns?|adsets?|advertis(?:e|ing)|budgets?|spend(?:ing)?|audiences?|target(?:ing)?|placements?|creative|conversions?|leads?|whatsapp|cost per|currency|daily|paused?|resume|headlines?|interest|radius|cities|locations?|timezones?|partner\s*ship|partnership|ad\s*code)\b|(?:₹|\$|€|£)\s*\d/i.test(text)) {
     return { allowed: true, reason: 'meta_ads_context' };
   }
   if (currentView === 'meta-ads' && (
-    /^(?:yes|no|ok(?:ay)?|proceed|not now)[.! ]*$/i.test(text)
+    /^(?:yes|no|ok(?:ay)?|proceed|not now|sure|yep|yeah)[.! ]*$/i.test(text)
+    || /^(?:ok(?:ay)?|sure|yep|yeah)?\s*(?:send|submit|publish|launch|prepare|create|stage|proceed|confirm|go ahead|do it)\b/i.test(text)
+    || /\b(?:send|submit|publish|launch)\s+(?:it|that|this|them|now)\b/i.test(text)
     || /\b(?:use|want|prefer|choose|pick|select)\b.{0,100}\b(?:page|account|campaign|adset|whatsapp|instagram|instant form)\b/i.test(text)
     || /\b(?:pick|choose|use|select)\s+(?:the\s+)?(?:closest|best|nearest|top)\s+(?:match|option|campaign)\b/i.test(text)
     || /\b(?:first|second|third|same|that|this)\s+(?:one|account|page|adset|campaign|option)\b/i.test(text)

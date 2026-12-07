@@ -250,6 +250,18 @@ test('a hallucinated non-Meta mutation is not executable from the Meta tool surf
   assert.ok(!h.executions.some(({ name }) => name === 'driftpost_publish_post'));
 });
 
+test('short send/partnership follow-ups in the screenshot continue in Meta Ads', async () => {
+  for (const message of ['send it', 'ok send the partner ship code']) {
+    assert.equal(classifyAssistantRequest(message, { currentView: 'meta-ads' }).allowed, true, message);
+  }
+  const h = harness({ role: 'assistant', content: 'Okay — send the partnership ad code and I will retry preparation with it.' });
+  const result = await h.run({
+    message: 'send it', currentView: 'meta-ads',
+    history: [{ role: 'assistant', content: 'If you want, send the partnership-ad code and I will retry preparation with it for Famebros Studio.' }],
+  });
+  assert.doesNotMatch(result.message, /couldn.t confidently connect|outside my scope/);
+});
+
 test('batch Meta mutations cannot execute before explicit server-bound confirmation', async () => {
   const h = harness(call('driftpost_batch_meta_operation', {
     operation: 'duplicate', target_type: 'campaign', target_ids: ['campaign_123'],

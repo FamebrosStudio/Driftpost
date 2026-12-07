@@ -607,10 +607,14 @@ export async function runAssistantTurn({
           scope = { allowed: true, reason: 'contextual_intent' };
           semanticMetaMode = parsed.meta_ads;
         } else if (parsed.decision !== 'reject') {
-          return { type: 'final', message: 'What would you like me to change or do in Driftpost? I couldn’t confidently connect that message to the current task.' };
+          if (!explicitMetaMode) return { type: 'final', message: 'What would you like me to change or do in Driftpost? I couldn’t confidently connect that message to the current task.' };
+          scope = { allowed: true, reason: 'contextual_intent' };
+          semanticMetaMode = true;
         }
       } catch {
-        return { type: 'final', message: 'I couldn’t interpret that follow-up reliably. Which Driftpost task or earlier choice are you referring to?' };
+        if (!explicitMetaMode) return { type: 'final', message: 'I couldn’t interpret that follow-up reliably. Which Driftpost task or earlier choice are you referring to?' };
+        scope = { allowed: true, reason: 'contextual_intent' };
+        semanticMetaMode = true;
       }
     }
   }
