@@ -437,26 +437,56 @@ export async function partnershipAdPermissionStatus({ pageId, instagramActorId, 
 }
 export async function resolveInstagramPartnershipMedia({ url, pageId, instagramActorId, userToken }) {
   if (!pageId || !instagramActorId) throw new Error('Partnership ads require a verified brand Page and its linked Instagram account.');
-  // Discover the Page's business, not the billing account's business: they may
-  // differ. This also lets personal ad accounts use eligible brand content.
-  let content;
+  const fields = 'content_id,platform,media_type,permalink,caption,author{display_name,ig_user_id},partnership_info{ad_eligibility,tagged_partner{ig_user_id,fb_page_id},permission_status,eligibility_errors{message,severity}}';
+  const shortcode = extractInstagramShortcode(url);
+  const matches = (item) => item?.platform === 'INSTAGRAM' && shortcode && extractInstagramShortcode(item.permalink || '') === shortcode;
+  let businessId = '';
+  let lastError = null;
+  let anySuccess = false;
   try {
     const page = await graphFetchJson(`${ADS_GRAPH}/${encodeURIComponent(pageId)}?fields=business&access_token=${encodeURIComponent(userToken)}`, {}, 15000);
     if (!page.business?.id) throw new Error('No accessible Business portfolio was returned for this Page.');
-    const params = new URLSearchParams({
-      fb_page_id: String(pageId), ig_user_id: String(instagramActorId),
-      permalinks: JSON.stringify([String(url).split('?')[0]]),
-      fields: 'content_id,platform,media_type,permalink,caption,author{display_name,ig_user_id},partnership_info{ad_eligibility,tagged_partner{ig_user_id,fb_page_id},permission_status,eligibility_errors{message,severity}}',
-      access_token: userToken,
-    });
-    const data = await graphFetchJson(`${PARTNERSHIP_GRAPH}/${encodeURIComponent(page.business.id)}/partnership-ads-advertisable-content?${params}`, {}, 20000);
-    const shortcode = extractInstagramShortcode(url);
-    content = (Array.isArray(data.data) ? data.data : []).find((item) => item.platform === 'INSTAGRAM'
-      && shortcode && extractInstagramShortcode(item.permalink || '') === shortcode);
-  } catch (error) {
-    throw new Error(`This Reel is not in the Page’s ordinary media, and partnership eligibility could not be checked. Use Enable collaboration ads to reconnect with business_management, instagram_basic and instagram_branded_content_ads_brand; the Meta app must have permission approval and access to the Page’s Business portfolio. ${String(error.message || '').slice(0, 220)}`);
+    businessId = String(page.business.id);
+  } catch (error) { lastError = error; }
+  let content = null;
+  if (businessId) {
+    const endpoint = `${PARTNERSHIP_GRAPH}/${encodeURIComponent(businessId)}/partnership-ads-advertisable-content`;
+    const base = { fb_page_id: String(pageId), ig_user_id: String(instagramActorId), fields, access_token: userToken };
+    const attempts = [];
+    // 1) Direct lookup by full permalink URL.
+    attempts.push(new URLSearchParams({ ...base, permalinks: JSON.stringify([String(url).split('?')[0]]) }));
+    // 2) Direct lookup by shortcode (legacy permalink style).
+    if (shortcode) attempts.push(new URLSearchParams({ ...base, permalinks: JSON.stringify([shortcode]) }));
+    for (const params of attempts) {
+      try {
+        const data = await graphFetchJson(`${endpoint}?${params}`, {}, 20000);
+        anySuccess = true;
+        content = (Array.isArray(data.data) ? data.data : []).find(matches) || content;
+        if (content) break;
+      } catch (error) { lastError = error; }
+    }
+    // 3) Search collaboration/branded posts for this brand and match the Reel.
+    if (!content) {
+      let after = '';
+      for (let pageIndex = 0; pageIndex < 4 && !content; pageIndex += 1) {
+        const params = new URLSearchParams({ ...base, limit: '50' });
+        params.append('content_types', 'COLLAB_POST');
+        params.append('content_types', 'BRANDED_CONTENT');
+        if (after) params.set('after', after);
+        try {
+          const data = await graphFetchJson(`${endpoint}?${params}`, {}, 20000);
+          anySuccess = true;
+          content = (Array.isArray(data.data) ? data.data : []).find(matches) || null;
+          after = String(data.paging?.cursors?.after || '');
+          if (!after) break;
+        } catch (error) { lastError = error; break; }
+      }
+    }
   }
-  if (!content?.content_id) throw new Error('Meta did not return this Reel as partnership content for the selected brand. Collaboration visibility alone does not grant ad permission. Have the creator authorize this brand for partnership ads, then check again; keep the selected Page and campaign.');
+  if (!content?.content_id) {
+    if (!anySuccess) throw new Error(`Partnership eligibility could not be checked. Use Enable collaboration ads to reconnect with business_management, instagram_basic and instagram_branded_content_ads_brand; the Meta app must have permission approval and access to the Page's Business portfolio.${lastError ? ` ${String(lastError.message || '').slice(0, 220)}` : ''}`);
+    throw new Error('Meta did not return this Reel as partnership content for the selected brand. Collaboration visibility alone does not grant ad permission. Next steps: ask the creator to grant this brand partnership-ad permission or share the Reel partnership ad code, then retry with that code; or upload the original file you have permission to advertise. Keep the selected Page and campaign.');
+  }
   const partners = Array.isArray(content.partnership_info) ? content.partnership_info : [];
   const partner = partners.find((item) => String(item.tagged_partner?.ig_user_id || '') === String(instagramActorId)
     || String(item.tagged_partner?.fb_page_id || '') === String(pageId));
@@ -478,12 +508,19 @@ export async function resolveInstagramPartnershipMedia({ url, pageId, instagramA
   };
 }
 
-export async function resolveExistingMetaVideoLink({ url, pageId, instagramActorId, userToken }) {
+export async function resolveExistingMetaVideoLink({ url, pageId, instagramActorId, userToken, partnershipAdCode = '' }) {
   const raw = String(url || '').trim();
   if (!raw) throw new Error('Paste an existing Instagram or Facebook video/reel link.');
 
   const igShortcode = extractInstagramShortcode(raw);
   const isInstagramLink = Boolean(igShortcode) || /instagram\.com/i.test(raw);
+  const cleanAdCode = String(partnershipAdCode || '').trim().slice(0, 64);
+  if (cleanAdCode && isInstagramLink) {
+    if (!/^\d{4,64}$/.test(cleanAdCode) && !/^[A-Za-z0-9_-]{4,64}$/.test(cleanAdCode)) throw new Error('That partnership ad code looks invalid. Ask the creator for the current ad code for this Reel.');
+    return { kind: 'ig_media', id: `partnership:${igShortcode || 'code'}`, source_instagram_media_id: '',
+      object_story_id: '', video_id: '', permalink: raw, caption: '', thumbnail_url: '', media_type: 'video',
+      partnership_ad: true, partnership_ad_code: cleanAdCode };
+  }
 
   // 1. Instagram Reel / Post URL -> match to source_instagram_media_id on connected IG account
   if (isInstagramLink) {
@@ -1453,7 +1490,7 @@ export async function publishEngagementAdToMeta({
   };
 
   try {
-    if (row.media_analysis?.existing_post?.partnership_ad) {
+    if (row.media_analysis?.existing_post?.partnership_ad && !row.media_analysis.existing_post.partnership_ad_code) {
       const source = row.media_analysis.existing_post;
       const verified = await resolveInstagramPartnershipMedia({
         url: source.permalink, pageId: row.page_id, instagramActorId: row.instagram_actor_id, userToken,
@@ -1583,17 +1620,17 @@ export async function publishEngagementAdToMeta({
     const isMessagingAd = !isAwareness && !isLeadForm;
     const welcomePayload = isMessagingAd ? buildWelcomeMessagePayload(row.prefilled_message, row.ice_breakers) : null;
 
-    if (existingPost?.kind === 'ig_media' && existingPost.source_instagram_media_id) {
+    if (existingPost?.kind === 'ig_media' && (existingPost.source_instagram_media_id || existingPost.partnership_ad_code)) {
       // Meta official docs: promote existing Instagram Reel/Post directly via source_instagram_media_id
-      mediaRef = existingPost.source_instagram_media_id;
+      mediaRef = existingPost.partnership_ad_code ? String(existingPost.permalink || '') : existingPost.source_instagram_media_id;
       const creativePayload = {
         name: `${campaignName} - IG Existing Creative`,
-        source_instagram_media_id: String(existingPost.source_instagram_media_id),
+        ...(existingPost.partnership_ad_code ? {} : { source_instagram_media_id: String(existingPost.source_instagram_media_id) }),
         object_id: String(row.page_id),
         ...(existingPost.partnership_ad ? {
           facebook_branded_content: { sponsor_page_id: String(row.page_id) },
           instagram_branded_content: { sponsor_id: String(row.instagram_actor_id) },
-          branded_content: { ad_format: 1 },
+          branded_content: existingPost.partnership_ad_code ? { instagram_boost_post_access_token: String(existingPost.partnership_ad_code), ad_format: 1 } : { ad_format: 1 },
         } : row.instagram_actor_id ? { instagram_user_id: String(row.instagram_actor_id) } : {}),
         call_to_action: cta,
       };

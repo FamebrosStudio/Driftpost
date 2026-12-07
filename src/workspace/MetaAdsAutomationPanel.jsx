@@ -112,6 +112,7 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
   const [adNote, setAdNote] = useState('');
   const [mediaSource, setMediaSource] = useState('upload'); // 'upload' | 'existing'
   const [existingVideoUrl, setExistingVideoUrl] = useState('');
+  const [partnershipAdCode, setPartnershipAdCode] = useState('');
   const [recentPosts, setRecentPosts] = useState([]);
   const [loadingPosts, setLoadingPosts] = useState(false);
   const [mediaFile, setMediaFile] = useState(null);
@@ -379,7 +380,7 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
       setPrepareStage('Analyzing new creative for existing AdSet…');
       try {
         const form = new FormData();
-        if (mediaSource === 'existing') form.append('existing_video_url', existingVideoUrl.trim());
+        if (mediaSource === 'existing') { form.append('existing_video_url', existingVideoUrl.trim()); if (partnershipAdCode.trim()) form.append('partnership_ad_code', partnershipAdCode.trim()); }
         else form.append('media', mediaFile);
         if (adNote.trim()) form.append('ad_note', adNote.trim());
 
@@ -419,7 +420,7 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
       setPrepareStage('Analyzing new media for your selected Meta AdSet…');
       try {
         const form = new FormData();
-        if (mediaSource === 'existing') form.append('existing_video_url', existingVideoUrl.trim());
+        if (mediaSource === 'existing') { form.append('existing_video_url', existingVideoUrl.trim()); if (partnershipAdCode.trim()) form.append('partnership_ad_code', partnershipAdCode.trim()); }
         else form.append('media', mediaFile);
         form.append('ad_account_id', adAccountId);
         form.append('ad_account_name', selectedAdAccount?.name || '');
@@ -489,6 +490,7 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
       const form = new FormData();
       if (mediaSource === 'existing') {
         form.append('existing_video_url', existingVideoUrl.trim());
+        if (partnershipAdCode.trim()) form.append('partnership_ad_code', partnershipAdCode.trim());
       } else {
         form.append('media', mediaFile);
       }
@@ -821,7 +823,7 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
           </div>
         </div>
         <input id="ma-prompt-upload" type="file" accept="image/*,video/*" hidden onChange={(e) => { handleFilePick(e.target.files?.[0]); setReselectUpload(''); }} />
-        {mediaSource === 'existing' ? <div className="ma-field"><label htmlFor="ma-prompt-link">Existing Instagram / Facebook creative link</label><input id="ma-prompt-link" type="url" value={existingVideoUrl} onChange={(e) => setExistingVideoUrl(e.target.value)} /></div> : null}
+        {mediaSource === 'existing' ? <div className="ma-field"><label htmlFor="ma-prompt-link">Existing Instagram / Facebook creative link</label><input id="ma-prompt-link" type="url" value={existingVideoUrl} onChange={(e) => setExistingVideoUrl(e.target.value)} /><label htmlFor="ma-prompt-code">Creator partnership ad code (only for collaboration Reels)</label><input id="ma-prompt-code" value={partnershipAdCode} onChange={(e) => setPartnershipAdCode(e.target.value)} placeholder="Optional — ask the Reel creator for this code" /></div> : null}
         <p className="ma-muted-note">{mediaSource === 'existing' ? 'The assistant can use this link; Prepare review analyzes the existing creative without uploading a local file.' : mediaFile ? `${mediaFile.name} · selected locally, not uploaded. Click Prepare review to upload and analyze it.` : reselectUpload ? `Reselect ${reselectUpload} — saved setup does not include the file.` : 'Choose a file or paste a post link. File metadata alone is not an upload.'}</p>
         <div className="ma-media-head"><span className="ma-muted-note">{selectedAdAccount?.name || 'Choose an ad account in Advanced setup'} · {selectedPage?.name || 'Choose a Page'} · {pageContext.meta_ads.timezone}</span>
           <button type="button" className="ma-btn-primary" disabled={!connected || preparing} onClick={handlePrepare}>{preparing ? prepareStage || 'Preparing…' : 'Prepare review'}</button>

@@ -100,3 +100,39 @@ test('collaboration permission is opt-in during reconnect, not forced on ordinar
   assert.ok(partnership.includes('instagram_branded_content_ads_brand'));
   assert.equal(ordinary.includes('instagram_branded_content_ads_brand'), Boolean((process.env.META_ADS_SCOPES || '').includes('instagram_branded_content_ads_brand')));
 });
+
+test('collaboration search fallback finds the Reel when direct permalink lookup returns nothing', async (t) => {
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (rawUrl) => {
+    const parsed = new URL(rawUrl);
+    requests.push(parsed);
+    if (parsed.searchParams.get('fields') === 'business') return new Response(JSON.stringify({ business: { id: 'business_1' } }));
+    if (parsed.pathname.endsWith('/partnership-ads-advertisable-content')) {
+      if (parsed.searchParams.has('permalinks')) return new Response(JSON.stringify({ data: [] }));
+      return new Response(JSON.stringify({ data: [content()] }));
+    }
+    if (parsed.pathname.endsWith('/media')) return new Response(JSON.stringify({ data: [] }));
+    throw new Error('unexpected');
+  });
+  const resolved = await resolveInstagramPartnershipMedia({ url, pageId: 'brand_page', instagramActorId: 'brand_ig', userToken: 'test' });
+  assert.equal(resolved.partnership_ad, true);
+  assert.equal(resolved.creator_username, 's_bilal24');
+  assert.ok(requests.some((call) => call.searchParams.getAll('content_types').includes('COLLAB_POST')));
+});
+
+test('creator partnership ad code resolves without owned-media or discovery calls and publishes with the token', async (t) => {
+  const resolved = await resolveExistingMetaVideoLink({
+    url, pageId: 'brand_page', instagramActorId: 'brand_ig', userToken: 'test', partnershipAdCode: '99887766',
+  });
+  assert.equal(resolved.partnership_ad_code, '99887766');
+  assert.equal(resolved.source_instagram_media_id, '');
+  const calls = mockMeta(t);
+  const codeRow = { ...row, media_analysis: { use_existing_adset: true, existing_post: { ...source, source_instagram_media_id: '', partnership_ad_code: '99887766' } } };
+  await publishEngagementAdToMeta({ row: codeRow, userToken: 'test' });
+  const creative = calls.find((call) => call.url.pathname.endsWith('/adcreatives'));
+  const fields = new URLSearchParams(creative.options.body);
+  assert.equal(fields.get('source_instagram_media_id'), null);
+  assert.equal(JSON.parse(fields.get('branded_content')).instagram_boost_post_access_token, '99887766');
+  assert.equal(JSON.parse(fields.get('instagram_branded_content')).sponsor_id, 'brand_ig');
+  assert.ok(!calls.some((call) => call.url.pathname.includes('partnership-ads-advertisable-content')));
+});

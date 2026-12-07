@@ -620,6 +620,7 @@ export const MCP_TOOLS = [
         connection_id: { type: 'string', minLength: 1, maxLength: 80 },
         page_id: { type: 'string' },
         existing_campaign_id: { type: 'string', pattern: '^[A-Za-z0-9_-]+$' },
+        partnership_ad_code: { type: 'string', pattern: '^[A-Za-z0-9_-]{4,64}$', description: 'Optional creator-issued partnership ad code for a collaboration Reel that Meta does not return as advertisable media.' },
         whatsapp_number: { type: 'string', maxLength: 40 },
         locations: {
           type: 'array',
@@ -1080,6 +1081,7 @@ export async function executeMcpTool(name, args, auth, port) {
     form.append('ad_account_id', String(safeArgs.ad_account_id || ''));
     form.append('page_id', String(safeArgs.page_id || ''));
     if (safeArgs.existing_campaign_id) form.append('create_adset_under_campaign', String(safeArgs.existing_campaign_id));
+    if (safeArgs.partnership_ad_code) form.append('partnership_ad_code', String(safeArgs.partnership_ad_code));
     if (safeArgs.connection_id) form.append('connection_id', String(safeArgs.connection_id));
     form.append('whatsapp_number', String(safeArgs.whatsapp_number || ''));
     form.append('locations', JSON.stringify(Array.isArray(safeArgs.locations) ? safeArgs.locations : []));

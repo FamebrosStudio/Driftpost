@@ -2125,7 +2125,7 @@ app.post('/api/automations/meta-ads/prepare', requireUser, strictBurstLimit, upl
           url: existingVideoUrl,
           pageId,
           instagramActorId,
-          userToken,
+          userToken, partnershipAdCode: String(req.body?.partnership_ad_code || ''),
         }),
           resolveMetaGeoLocation(locationSearchQuery, userToken),
       ]);
@@ -2783,7 +2783,7 @@ app.post('/api/automations/meta-ads/prepare-in-adset', requireUser, strictBurstL
         url: existingVideoUrl,
         pageId,
         instagramActorId,
-        userToken,
+        userToken, partnershipAdCode: String(req.body?.partnership_ad_code || ''),
       });
       finalMediaType = resolvedPost.media_type === 'image' ? 'image' : 'video';
       storagePath = `external:${resolvedPost.kind}:${resolvedPost.id}`;
@@ -2939,7 +2939,7 @@ app.post('/api/automations/meta-ads/:id/add-ad', requireUser, strictBurstLimit, 
         url: existingVideoUrl,
         pageId: parent.page_id,
         instagramActorId: parent.instagram_actor_id || '',
-        userToken,
+        userToken, partnershipAdCode: String(req.body?.partnership_ad_code || ''),
       });
       finalMediaType = resolvedPost.media_type === 'image' ? 'image' : 'video';
       storagePath = `external:${resolvedPost.kind}:${resolvedPost.id}`;
