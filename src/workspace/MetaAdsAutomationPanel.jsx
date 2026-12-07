@@ -590,7 +590,9 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
           age_min: Number(editAgeMin),
           age_max: Number(editAgeMax),
           genders: editGender,
-          interests: editInterests,
+          interests: (Array.isArray(editInterests) ? editInterests : [])
+            .filter((i) => i?.id && i?.name)
+            .map((i) => ({ id: String(i.id), name: String(i.name) })),
           placements: editPlacements,
           launch_status: editLaunchStatus,
         }),

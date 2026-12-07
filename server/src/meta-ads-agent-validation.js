@@ -56,7 +56,13 @@ export function validateMetaObject(value, schema, field = 'arguments') {
 }
 
 export function normalizeMetaAdReviewChanges(input, existing = null) {
-  const changes = validateMetaObject(input, { properties: META_AD_REVIEW_PROPERTIES });
+  const sanitized = input && typeof input === 'object' && !Array.isArray(input) ? { ...input } : input;
+  if (sanitized && Array.isArray(sanitized.interests)) {
+    sanitized.interests = sanitized.interests
+      .filter((item) => item && typeof item === 'object' && item.id && item.name)
+      .map((item) => ({ id: String(item.id).trim(), name: String(item.name).trim() }));
+  }
+  const changes = validateMetaObject(sanitized, { properties: META_AD_REVIEW_PROPERTIES });
   const min = changes.age_min ?? existing?.targeting?.age_min;
   const max = changes.age_max ?? existing?.targeting?.age_max;
   if (min !== undefined && max !== undefined && min > max) throw new Error('Minimum age cannot exceed maximum age.');
@@ -81,7 +87,13 @@ function normalizeDraftDate(value, field) {
 }
 
 export function normalizeMetaAdDraftChanges(input, existing = null, { now = Date.now() } = {}) {
-  const changes = validateMetaObject(input, { properties: { ...META_AD_REVIEW_PROPERTIES, ...META_AD_DRAFT_DELIVERY_PROPERTIES } });
+  const sanitized = input && typeof input === 'object' && !Array.isArray(input) ? { ...input } : input;
+  if (sanitized && Array.isArray(sanitized.interests)) {
+    sanitized.interests = sanitized.interests
+      .filter((item) => item && typeof item === 'object' && item.id && item.name)
+      .map((item) => ({ id: String(item.id).trim(), name: String(item.name).trim() }));
+  }
+  const changes = validateMetaObject(sanitized, { properties: { ...META_AD_REVIEW_PROPERTIES, ...META_AD_DRAFT_DELIVERY_PROPERTIES } });
   const review = {};
   for (const key of Object.keys(META_AD_REVIEW_PROPERTIES)) if (changes[key] !== undefined) review[key] = changes[key];
   Object.assign(changes, normalizeMetaAdReviewChanges(review, existing));
