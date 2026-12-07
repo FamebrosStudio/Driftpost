@@ -188,6 +188,10 @@ export function safeMetaAdDetail(row) {
   campaign.location_resolved.geo_locations = safeGeoLocations(row.location_resolved?.geo_locations);
   campaign.ice_breakers = (Array.isArray(row.ice_breakers) ? row.ice_breakers : []).filter((value) => typeof value === 'string').slice(0, 3);
   campaign.media_analysis = projectScalars(row.media_analysis, ['use_existing_adset', 'existing_adset_name', 'create_adset_under_existing_campaign', 'campaign_budget_managed', 'parent_campaign_name', 'parent_campaign_status', 'product_or_service', 'niche', 'visual_hook', 'offer_details', 'recommended_age_min', 'recommended_age_max', 'recommended_genders', 'tone', 'language', 'transcript']);
+  if (row.media_analysis?.existing_post?.partnership_ad) {
+    campaign.media_analysis.existing_post = projectScalars(row.media_analysis.existing_post,
+      ['partnership_ad', 'creator_username', 'creator_instagram_id', 'sponsor_page_id', 'sponsor_instagram_id', 'permalink', 'source_instagram_media_id']);
+  }
   if (row.ad_library_insights) {
     campaign.ad_library_insights = projectScalars(row.ad_library_insights, ['status', 'country', 'note']);
     campaign.ad_library_insights.ads = (Array.isArray(row.ad_library_insights.ads) ? row.ad_library_insights.ads : []).slice(0, 8)

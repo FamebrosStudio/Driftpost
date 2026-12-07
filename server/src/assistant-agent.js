@@ -322,6 +322,10 @@ export function metaActionReview(name, args, campaign) {
         : `${campaign?.currency || 'UNKNOWN CURRENCY'} ${budget ?? 'unknown'}` },
     { label: 'Schedule', value: inherited && name === 'driftpost_approve_meta_ad' ? 'Inherited from existing AdSet; inspect live AdSet before confirming.' : `${campaign?.start_time || 'unknown'} → ${args.end_time || campaign?.end_time || 'unknown'}` },
   ];
+  if (campaign?.media_analysis?.existing_post?.partnership_ad) {
+    const source = campaign.media_analysis.existing_post;
+    review.push({ label: 'Partnership ad identity', value: `Creator ${source.creator_username || source.creator_instagram_id}; sponsoring brand ${campaign.page_name || source.sponsor_page_id}. Both identities are displayed. Partnership permission is rechecked before publishing.` });
+  }
   for (const key of ['primary_text', 'headline', 'prefilled_message', 'lead_form_question', 'age_min', 'age_max', 'genders', 'interests', 'placements', 'status', 'name']) {
     const value = args[key] ?? campaign?.[key] ?? campaign?.targeting?.[key];
     if (value !== undefined) review.push({ label: key.replaceAll('_', ' '), value: typeof value === 'object' ? JSON.stringify(value) : String(value) });

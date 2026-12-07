@@ -103,7 +103,8 @@ test('campaign-managed budget edits reject before any live mutation', async (t) 
 
 test('Instagram media verification finds an older Reel beyond the first 50 posts and requires an exact shortcode', async (t) => {
   let requests = 0;
-  t.mock.method(globalThis, 'fetch', async () => {
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (new URL(url).searchParams.get('fields') === 'business') return new Response(JSON.stringify({}));
     requests += 1;
     return new Response(JSON.stringify(requests === 1 ? {
       data: [{ id: 'wrong', permalink: 'https://www.instagram.com/reel/abcLonger/' }],

@@ -304,10 +304,10 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
     };
   }, [mediaPreviewUrl]);
 
-  const connectMetaAds = async () => {
+  const connectMetaAds = async (partnershipAds = false) => {
     setError('');
     try {
-      const data = await api('/api/oauth/meta-ads/start', token, { method: 'POST' });
+      const data = await api('/api/oauth/meta-ads/start', token, { method: 'POST', body: { partnership_ads: partnershipAds === true } });
       if (data?.url) window.location.assign(data.url);
     } catch (e) {
       setError(e.message || 'Could not start Meta Ads connection.');
@@ -828,6 +828,9 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
           </div>
         </div>
         <div className="ma-conn-actions">
+          {connected ? <button type="button" className="ma-btn-ghost" onClick={() => connectMetaAds(true)}>
+            Enable collaboration ads
+          </button> : null}
           {connected ? (
             <button type="button" className="ma-btn-ghost" onClick={loadStatus}>
               <RefreshCw size={14} />
@@ -868,6 +871,11 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
                 <div className="ma-existing-box">
                   This creates a separate AdSet under <b>{reviewCampaign.media_analysis.parent_campaign_name || reviewCampaign.meta_campaign_id}</b>, using Page <b>{reviewCampaign.page_name || reviewCampaign.page_id}</b>. The existing campaign and its other AdSets will not be edited.
                   {reviewCampaign.media_analysis.parent_campaign_status !== 'ACTIVE' ? ' The parent campaign is not currently active; this does not change its status.' : ''}
+                </div>
+              ) : null}
+              {reviewCampaign.media_analysis?.existing_post?.partnership_ad ? (
+                <div className="ma-existing-box">
+                  Partnership ad: creator <b>{reviewCampaign.media_analysis.existing_post.creator_username || reviewCampaign.media_analysis.existing_post.creator_instagram_id}</b> with sponsoring Page <b>{reviewCampaign.page_name || reviewCampaign.page_id}</b>. Both identities will be displayed. Meta permission will be checked again before publishing.
                 </div>
               ) : null}
 

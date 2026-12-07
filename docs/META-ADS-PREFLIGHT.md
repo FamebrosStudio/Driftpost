@@ -28,6 +28,36 @@ tool; a failed check cannot start costly media analysis.
 - Facebook URL resolution is labeled separately from ownership verification.
 - Preparation creates a local review; publishing still requires approval.
 
+## Collaboration / partnership Reels
+
+An Instagram Collab byline is not the same as ownership or advertising
+authorization. If a Reel is absent from the brand's first owned-media page, the
+resolver now checks the current Content Discovery API by exact permalink:
+`/{business-id}/partnership-ads-advertisable-content`. The Page's associated
+business is read independently of the ad account's business. The returned
+partnership must match the selected brand identity and be `AD_READY`; blocking
+eligibility errors, another brand's permissions, and missing permission are not
+accepted.
+
+The deprecated `branded_content_advertisable_medias` endpoint is not used; Meta
+documents its removal on December 1, 2026. Partnership discovery defaults to
+Graph v27.0 (`META_ADS_PARTNERSHIP_GRAPH_VERSION` can explicitly override it).
+
+Eligible collaboration media is prepared with the creator's source media ID and
+the brand's sponsor Page/Instagram IDs. Review shows both identities, and the
+permission/source/creator are checked again before publishing. Ordinary owned
+media and older owned posts remain supported without partnership permission.
+
+The **Enable collaboration ads** button starts an explicit reconnect requesting
+`instagram_branded_content_ads_brand` in addition to the normal Meta Ads scopes.
+It cannot grant app-level permission approval, business access, or creator
+authorization. If any of those are missing, the app reports the actual blocker
+instead of silently substituting another Page or downloading/reuploading a Reel.
+
+Official references:
+- https://developers.facebook.com/documentation/ads-commerce/marketing-api/ad-creative/partnership-ads/content-discovery-api
+- https://developers.facebook.com/documentation/ads-commerce/marketing-api/ad-creative/partnership-ads/ads-creation/boost-existing-post
+
 ## Context and latency
 
 The turn uses the verified workspace inventory, Page/account selection, selected

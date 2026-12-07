@@ -1776,7 +1776,7 @@ app.post('/api/oauth/meta-ads/start', requireUser, oauthLimit, (req, res) => {
     nonce: crypto.randomUUID(),
     exp: Date.now() + 10 * 60 * 1000,
   });
-  res.json({ url: metaAdsAuthorizationUrl(state) });
+  res.json({ url: metaAdsAuthorizationUrl(state, { partnershipAds: req.body?.partnership_ads === true }) });
 });
 
 async function getLatestMetaAdConnection(userId, connectionId = null) {
@@ -3074,7 +3074,9 @@ app.get('/api/automations/meta-ads/media-check', requireUser, burstLimit, async 
           message: 'The Facebook link was resolved, but this read helper does not verify that the selected Page owns it. Choose a verified Page post or upload the original creative.' });
       }
       res.json({ status: 'verified', page_id: page.id, page_name: page.name, connection_id: conn.id,
-        media: { id: media.id, kind: media.kind, permalink: media.permalink, media_type: media.media_type } });
+        media: { id: media.id, kind: media.kind, permalink: media.permalink, media_type: media.media_type,
+          usage: media.partnership_ad ? 'partnership_ad' : 'owned_media',
+          ...(media.partnership_ad ? { creator_username: media.creator_username, sponsor_page_id: page.id } : {}) } });
     } catch (error) {
       res.json({ status: 'unverified', page_id: page.id, message: String(error.message || 'Could not verify the source media.').slice(0, 500),
         next_step: 'Keep the selected account and Page. Choose media owned by this Page/linked Instagram, or upload the original file you have permission to advertise.' });
