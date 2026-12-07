@@ -45,7 +45,7 @@ export default function RubberSegment({
     const item = normalized[nextIndex];
     if (!item) return;
     if (value === undefined) setInternalValue(item.value);
-    if (fire) onChange?.(item.value, nextIndex);
+    if (fire && item.value !== activeValue) onChange?.(item.value, nextIndex);
     setAnimating(true);
     window.clearTimeout(timerRef.current);
     timerRef.current = window.setTimeout(() => setAnimating(false), Math.max(120, 220 * speed));
@@ -79,7 +79,13 @@ export default function RubberSegment({
     const next = indexFromPointer(event.clientX);
     if (next !== activeIndex) select(next);
   };
-  const endDrag = () => setDragging(false);
+  const endDrag = (event) => {
+    // Pointer capture retargets the release to the container, so a plain
+    // click never reaches the inner button. Select on release instead;
+    // pointer-cancel (no trustworthy position) only ends the drag.
+    if (event?.type === 'pointerup') select(indexFromPointer(event.clientX));
+    setDragging(false);
+  };
 
   const onKeyDown = (event) => {
     if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {

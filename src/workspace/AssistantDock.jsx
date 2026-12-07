@@ -439,11 +439,6 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
           </div>
         </header>
 
-        <div className="assistant-trust-note">
-          <ShieldCheck size={14} />
-          <span>Private to your workspace. Publishing and other high-impact actions ask first.</span>
-        </div>
-
         <div className="assistant-messages" ref={listRef} aria-live="polite">
           {!messages.length ? (
             <div className="assistant-welcome">
@@ -469,10 +464,10 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
               <div className="assistant-message-body">
                 {message.content && <p>{message.content}</p>}
                 {message.at && !message.busy ? <time className="assistant-msg-time">{new Date(message.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time> : null}
-                {message.role === 'assistant' ? (
+                {message.role === 'assistant' && !message.activities?.length ? (
                   <ThoughtLine
                     working={!!message.busy}
-                    steps={message.activities?.length ? [] : ['Reading your request', 'Checking your workspace', 'Working on it']}
+                    steps={['Reading your request', 'Checking your workspace', 'Working on it']}
                     label="Thinking…"
                     doneLabel="Thought for"
                     glyph="sparkle"
@@ -481,9 +476,9 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
                     breathDepth={0.45}
                     settleDuration={350}
                     settleBlur={2}
-                    collapsible={!message.activities?.length}
-                    collapseOnSettle={!message.activities?.length}
-                    showTimer={!message.activities?.length}
+                    collapsible
+                    collapseOnSettle
+                    showTimer
                   />
                 ) : null}
                 {message.activities?.length > 0 && (
@@ -493,7 +488,6 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
                         <CallChip
                           icon={iconForTool(activity.tool)}
                           name={activity.label}
-                          argument={String(activity.tool || '').replace(/^driftpost_/, '').replaceAll('_', ' ')}
                           status={activity.state}
                           durationMs={activity.endedAt && activity.startedAt ? activity.endedAt - activity.startedAt : undefined}
                           expectedMs={4000}
@@ -583,7 +577,7 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
             placeholder={inline ? 'Describe your ad: goal, audience, locations, budget, dates and creative…' : 'Ask Driftpost to do something…'}
             aria-label="Message Driftpost assistant"
             maxLength={3000}
-            rows={inline ? 3 : 2}
+            rows={2}
             disabled={busy}
           />
           <div className="assistant-composer-foot">

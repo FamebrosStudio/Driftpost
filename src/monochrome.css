@@ -656,14 +656,14 @@ html body #root .assistant-suggestions button:hover {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--mono-primary-bg) 10%, transparent) !important;
 }
 html body #root .assistant-composer:focus-within {
-  border-color: var(--mono-ink-2) !important;
+  border-color: var(--mono-border) !important;
   background: var(--mono-surface-2) !important;
   box-shadow: none !important;
 }
 
 html body #root .assistant-composer textarea {
-  min-height: 52px !important;
-  padding: 6px !important;
+  min-height: 38px !important;
+  padding: 2px 4px !important;
   border: 0 !important;
   border-radius: 0 !important;
   color: var(--mono-ink) !important;
@@ -713,9 +713,9 @@ html body #root .assistant-approval-card p {
 html body #root .assistant-approve,
 html body #root .assistant-approve:hover:not(:disabled),
 html body #root .assistant-composer-foot .assistant-send-btn {
-  border-color: var(--mono-primary-bg) !important;
-  color: #ffffff !important;
-  background: var(--mono-primary-bg) !important;
+  border-color: #fafafa !important;
+  color: #18181b !important;
+  background: #fafafa !important;
 }
 
 html body #root .assistant-decline,

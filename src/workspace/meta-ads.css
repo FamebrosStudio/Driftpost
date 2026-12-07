@@ -1263,3 +1263,10 @@ html body #root .ma-root .ma-mode-btn.is-active {
 .ma-location-remove:hover { color: #fff; background: rgba(239,68,68,.85); }
 .ma-location-search input { border-radius: 12px; background: #17171c; border-color: rgba(255,255,255,.16); }
 .ma-location-search input:focus { border-color: rgba(255,255,255,.45); outline: none; }
+
+/* Monochrome focus: neutral ring on every Meta Ads button, never blue.
+   Segmented controls show selection via the thumb, so no outline there. */
+html body #root .ma-root button:focus-visible { outline: 1.5px solid rgba(255,255,255,.55) !important; outline-offset: 2px !important; }
+html body #root .ma-root .rubber-segment-btn:focus,
+html body #root .ma-root .rubber-segment-btn:focus-visible { outline: none !important; }
+html body #root .ma-root .rubber-segment-btn:active:not(:disabled) { transform: none !important; }

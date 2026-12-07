@@ -44,8 +44,8 @@
 .assistant-inline .assistant-trust-note { margin: 8px 14px 0; padding: 6px 10px; }
 .assistant-inline .assistant-composer textarea { min-height: 64px !important; }
 .assistant-message { animation: maRise .25s ease both; }
-.assistant-inline .assistant-composer { margin: 0 14px 14px; padding: 10px; }
-.assistant-inline .assistant-composer textarea { min-height: 115px; max-height: 260px; font-size: 15px; box-sizing: border-box; }
+.assistant-inline .assistant-composer { margin: 0 12px 12px; padding: 8px; }
+.assistant-inline .assistant-composer textarea { min-height: 38px; max-height: 120px; font-size: 13px; box-sizing: border-box; }
 .assistant-approval-details { display: grid; gap: 8px; margin: 0; font-size: 12px; }
 .assistant-approval-details > div { display: grid; gap: 3px; }
 .assistant-approval-details dt { font-weight: 650; color: #f1c982; }
@@ -365,7 +365,7 @@
   background: rgba(22, 26, 38, .94);
   box-shadow: 0 8px 28px rgba(0,0,0,.2), inset 0 1px 0 rgba(255,255,255,.025);
 }
-.assistant-composer:focus-within { border-color: rgba(212, 216, 225, .6); box-shadow: none; }
+.assistant-composer:focus-within { border-color: rgba(164, 177, 209, .2); box-shadow: none; }
 #root .assistant-composer textarea:focus {
   border: 0;
   outline: none;
@@ -373,13 +373,12 @@
   background: transparent;
 }
 #root .assistant-composer:has(textarea:focus-visible) {
-  outline: 1px solid rgba(212, 216, 225, .65);
-  outline-offset: 2px;
+  outline: none;
 }
 .assistant-composer textarea {
   width: 100%;
-  min-height: 43px;
-  max-height: 130px;
+  min-height: 36px;
+  max-height: 110px;
   resize: vertical;
   padding: 5px 5px 0;
   border: 0;
@@ -399,14 +398,14 @@
   width: 32px;
   height: 32px;
   place-items: center;
-  border: 1px solid rgba(176, 166, 255, .34);
+  border: 1px solid #fafafa;
   border-radius: 10px;
-  color: #fff;
-  background: linear-gradient(145deg, #7664ea, #4c62da);
+  color: #18181b;
+  background: #fafafa;
   cursor: pointer;
 }
-.assistant-composer-foot .assistant-send-btn:disabled { opacity: .45; cursor: not-allowed; }
-.assistant-composer-foot .assistant-send-btn:not(:disabled):hover { filter: brightness(1.12); }
+.assistant-composer-foot .assistant-send-btn:disabled { opacity: .35; cursor: not-allowed; }
+.assistant-composer-foot .assistant-send-btn:not(:disabled):hover { filter: brightness(.92); }
 .assistant-attach-btn { flex: 0 0 auto; width: auto; min-height: 32px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; padding: 4px 10px; border: 1px solid rgba(164,177,209,.25); border-radius: 9px; background: transparent; color: #c9d2e6; font: inherit; font-size: 11px; cursor: pointer; }
 .assistant-attach-btn:hover:not(:disabled) { border-color: rgba(212,216,225,.55); }
 .assistant-attach-btn:disabled { opacity: .45; cursor: not-allowed; }
@@ -483,10 +482,9 @@
 .assistant-thinking > span { width: 6px; height: 6px; animation-duration: .9s; }
 .assistant-activity.is-done svg { animation: assistant-pop .3s ease both; }
 .assistant-attach-chip { animation: assistant-pop .25s ease both; }
-.assistant-composer { transition: border-color .18s ease, box-shadow .18s ease; }
-html body #root .assistant-inline .assistant-composer textarea { min-height: 44px !important; }
-.assistant-send-btn { transition: filter .15s ease, transform .15s ease; }
-.assistant-send-btn:hover:not(:disabled) { transform: translateY(-1px) scale(1.05); }
+html body #root .assistant-inline .assistant-composer textarea { min-height: 38px !important; }
+.assistant-send-btn { transition: filter .15s ease; }
+.assistant-send-btn:hover:not(:disabled) { filter: brightness(.92); }
 .assistant-send-btn:active:not(:disabled) { transform: scale(.94); }
 @keyframes assistant-in-left { from { opacity: 0; transform: translateX(-10px) scale(.98); } to { opacity: 1; transform: none; } }
 @keyframes assistant-in-right { from { opacity: 0; transform: translateX(10px) scale(.98); } to { opacity: 1; transform: none; } }
@@ -527,8 +525,15 @@ html body #root .assistant-inline .assistant-composer textarea { min-height: 44p
 .rubber-thumb.is-dragging { transition-duration: .08s; }
 .rubber-segment-btn { position: relative; z-index: 1; border: 0; background: transparent; font: inherit; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: center; min-width: 0; transition: color .25s ease; }
 .rubber-segment-btn span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rubber-segment-btn:focus-visible { outline: 2px solid #9bb3ff; outline-offset: -2px; border-radius: 6px; }
+.rubber-segment-btn:focus,
+.rubber-segment-btn:focus-visible { outline: none !important; }
+.rubber-segment-btn:active:not(:disabled) { transform: none !important; }
 .assistant-activity .call-chip { width: 100%; }
+
+/* Monochrome focus: every dock button uses a neutral ring, never blue */
+html body #root .assistant-panel button:focus-visible { outline: 1.5px solid rgba(255, 255, 255, .55) !important; outline-offset: 2px !important; }
+html body #root .assistant-panel .rubber-segment-btn:focus,
+html body #root .assistant-panel .rubber-segment-btn:focus-visible { outline: none !important; }
 @media (prefers-reduced-motion: reduce) {
   .thought-glyph, .thought-step, .call-chip.is-error .call-chip-box, .call-chip-badge { animation: none; }
   .rubber-thumb { transition: none; }
