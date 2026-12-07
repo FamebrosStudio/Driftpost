@@ -851,28 +851,8 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
       {notice ? <div className="auto-banner is-success">{notice}</div> : null}
       <AssistantDock session={session} currentView="meta-ads" presentation="inline"
         pageContext={pageContext} onNavigate={onNavigate} onMetaAdsDraft={applyAssistantDraft}
-        onMediaAttach={(file) => { setMediaSource('upload'); handleFilePick(file); }}
+        onMediaAttach={(file) => { setMediaSource('upload'); handleFilePick(file); setNotice('Attached from chat: ' + file.name + '. Open Advanced setup and click Prepare when ready.'); }}
         onActionComplete={refreshAssistantResult} />
-      <section className="ma-card ma-prompt-assets" aria-label="Ad creative">
-        <div className="ma-media-head">
-          <strong>Creative for your ad</strong>
-            {partnershipStatus && !partnershipStatus.ready ? <div className="ma-existing-box">
-            <b>Collaboration-ad access needed</b>
-            <ul>{partnershipStatus.requirements.map((item) => <li key={item}>{item}</li>)}</ul>
-            <small>{partnershipStatus.action}</small>
-          </div> : null}
-        <div className="ma-conn-actions">
-            <button type="button" className="ma-btn-ghost" onClick={() => { setMediaSource('upload'); document.getElementById('ma-prompt-upload')?.click(); }}><Upload size={14} /> Upload image / video</button>
-            <button type="button" className="ma-btn-ghost" onClick={() => { setMediaSource('existing'); setAdvancedOpen(true); }}><Link2 size={14} /> Use post / Reel link</button>
-          </div>
-        </div>
-        <input id="ma-prompt-upload" type="file" accept="image/*,video/*" hidden onChange={(e) => { handleFilePick(e.target.files?.[0]); setReselectUpload(''); }} />
-        {mediaSource === 'existing' ? <div className="ma-field"><label htmlFor="ma-prompt-link">Existing Instagram / Facebook creative link</label><input id="ma-prompt-link" type="url" value={existingVideoUrl} onChange={(e) => setExistingVideoUrl(e.target.value)} /><label htmlFor="ma-prompt-code">Creator partnership ad code (only for collaboration Reels)</label><input id="ma-prompt-code" value={partnershipAdCode} onChange={(e) => setPartnershipAdCode(e.target.value)} placeholder="Optional — ask the Reel creator for this code" /></div> : null}
-        <p className="ma-muted-note">{mediaSource === 'existing' ? 'Linking an existing Reel/post.' : mediaFile ? mediaFile.name + ' selected' : reselectUpload ? 'Reselect ' + reselectUpload : 'Attach in chat or upload here.'}</p>
-        <div className="ma-media-head"><span className="ma-muted-note">{selectedAdAccount?.name || 'Choose an ad account in Advanced setup'} · {selectedPage?.name || 'Choose a Page'} · {pageContext.meta_ads.timezone}</span>
-          <button type="button" className="ma-btn-primary" disabled={!connected || preparing} onClick={handlePrepare}>{preparing ? prepareStage || 'Preparing…' : 'Prepare review'}</button>
-        </div>
-      </section>
 
       {/* Top Connection Bar */}
       <section className="ma-card ma-conn-bar">
