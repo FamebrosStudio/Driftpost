@@ -25,7 +25,7 @@ const call = (name, args) => ({ role: 'assistant', content: '', tool_calls: [
   { id: `call-${name}`, type: 'function', function: { name, arguments: JSON.stringify(args) } },
 ] });
 
-function harness(firstCall, brandProfile = assistantBrandProfile({ query: 'reshine clinic' })) {
+function harness(firstCall, brandProfile = assistantBrandProfile({ query: 'reshine clinic' }), overrides = {}) {
   const events = [];
   const executions = [];
   const prompts = [];
@@ -33,6 +33,7 @@ function harness(firstCall, brandProfile = assistantBrandProfile({ query: 'reshi
   let rounds = 0;
   const executeTool = async (name, args, auth) => {
     executions.push({ name, args, userId: auth.userId });
+    if (overrides[name]) return overrides[name](args);
     if (name === 'driftpost_list_accounts') return { accounts: [], total: 0 };
     if (name === 'driftpost_list_account_groups') return { groups: [] };
     if (name === 'driftpost_get_meta_ad_assets') return {
@@ -41,6 +42,9 @@ function harness(firstCall, brandProfile = assistantBrandProfile({ query: 'reshi
       campaigns: [campaign],
     };
     if (name === 'driftpost_get_brand_profile') return brandProfile;
+    if (name === 'driftpost_resolve_meta_ad_setup') return {
+      identity_ready: false, missing: ['The chosen Page cannot verify the source Reel. Upload the original creative.'],
+    };
     if (name === 'driftpost_get_meta_ad_details') return { campaign: structuredClone(campaign) };
     if (name === 'driftpost_approve_meta_ad') return { campaign: { ...campaign, status: 'published' } };
     throw new Error(`Unexpected tool: ${name}`);
@@ -72,6 +76,14 @@ test('Meta assistant does not infer a saved brand from the selected Page name', 
   assert.equal(brandLookups.length, 1);
   assert.equal(brandLookups[0].args.brand_name, 'Prepare this Meta Ads campaign for review');
   assert.match(h.prompts[0][0].content, /not_matched/);
+});
+
+test('turn context reuses inventory reads instead of loading the same workspace twice', async () => {
+  const h = harness(call('driftpost_list_accounts', {}));
+  await h.run();
+  for (const name of ['driftpost_list_accounts', 'driftpost_list_account_groups', 'driftpost_get_meta_ad_assets']) {
+    assert.equal(h.executions.filter((execution) => execution.name === name).length, 1, name);
+  }
 });
 
 test('Meta page context is bounded, typed, secret-free and never treats a local file as an uploaded asset', () => {
@@ -247,6 +259,35 @@ test('batch Meta mutations cannot execute before explicit server-bound confirmat
   assert.equal(result.pending_action.tool, 'driftpost_batch_meta_operation');
   assert.ok(!h.executions.some(({ name }) => name === 'driftpost_batch_meta_operation'));
   assert.match(JSON.stringify(result.pending_action.review), /campaign_123/);
+});
+
+test('assistant cannot start costly preparation before identity and creative preflight passes', async () => {
+  const h = harness(call('driftpost_prepare_meta_ad', {
+    existing_media_url: 'https://www.instagram.com/reel/abc/', objective: 'OUTCOME_ENGAGEMENT',
+    conversation_platform: 'whatsapp', ad_account_id: 'act_1', page_id: 'page_1',
+    locations: [{ label: 'Mumbai', lat: 19, lng: 72, radius_km: 10 }],
+    budget_amount: 500, start_time: '2027-01-01T00:00:00Z', end_time: '2027-01-08T00:00:00Z',
+  }));
+  await h.run();
+  assert.ok(h.executions.some(({ name }) => name === 'driftpost_resolve_meta_ad_setup'));
+  assert.ok(!h.executions.some(({ name }) => name === 'driftpost_prepare_meta_ad'));
+  assert.ok(h.events.some((event) => event.type === 'tool_error' && /before analysis/.test(event.summary)));
+});
+
+test('a successful preflight proceeds to a real preparation tool result, without publishing', async () => {
+  const h = harness(call('driftpost_prepare_meta_ad', {
+    existing_media_url: 'https://www.instagram.com/reel/abc/', objective: 'OUTCOME_ENGAGEMENT',
+    conversation_platform: 'whatsapp', ad_account_id: 'act_1', page_id: 'page_1', existing_campaign_id: 'parent_1',
+    locations: [{ label: 'Mumbai', lat: 19, lng: 72, radius_km: 10 }],
+    budget_amount: 500, start_time: '2027-01-01T00:00:00Z', end_time: '2027-01-08T00:00:00Z',
+  }), undefined, {
+    driftpost_resolve_meta_ad_setup: async () => ({ identity_ready: true }),
+    driftpost_prepare_meta_ad: async () => ({ campaign: draft() }),
+  });
+  await h.run();
+  assert.equal(h.executions.filter(({ name }) => name === 'driftpost_prepare_meta_ad').length, 1);
+  assert.ok(h.events.some((event) => event.type === 'meta_ads_result'));
+  assert.ok(!h.executions.some(({ name }) => name === 'driftpost_approve_meta_ad'));
 });
 
 test('review explains inherited budget uncertainty and shared-object impact', () => {

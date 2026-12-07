@@ -25,7 +25,7 @@ import { consentState, forgetUser, hasPersonalisationConsent, recordConsent, POL
 import { setVideoThumbnail, uploadVideoResumable, validAccessToken } from './youtube-upload.js';
 import { deleteFacebookPost, discoverInstagramAccount, exchangeMetaCode, facebookAuthorizationUrl, getMetaPages, longLivedToken, metaAuthorizationUrl, metaBusinessLoginUrl, metaConnectionErrorMessage, publishFacebook, publishInstagram, subscribeInstagramWebhooks, sendInstagramPrivateReply, subscribeFacebookWebhooks } from './meta.js';
 import { ALLOWED_OBJECTIVES, analyzeAdMedia, analyzeExistingMetaPost, CONVERSATION_PLATFORMS, DEFAULT_PLACEMENTS, extractVideoThumbnailBuffer, fetchMetaAdAssets, fetchMetaAdsets, fetchMetaCampaigns, fetchMetaMe, fromMinorBudget, generateEngagementAdCopy, listPageRecentMedia, metaAdsAuthorizationUrl, pauseMetaAdCampaign, publishWithFundingCascade, resolveExistingMetaVideoLink, resolveMetaGeoLocation, resolveMetaInterests, searchMetaAdLibrary, updatePublishedMetaAd } from './meta-ads.js';
-import { assertMetaAdDraftVersion, buildMetaAdDraftUpdate, normalizeMetaAdDraftChanges, normalizeMetaAdReviewChanges, safeMetaAdDetail } from './meta-ads-agent-validation.js';
+import { assertMetaAdDraftVersion, buildMetaAdDraftUpdate, normalizeMetaAdDraftChanges, normalizeMetaAdReviewChanges, safeMetaAdDetail, validateExistingMetaMediaUrl } from './meta-ads-agent-validation.js';
 import { normalizeMetaAdLocations, toMetaCustomGeoLocations } from './meta-ad-locations.js';
 import { requireSelectedMetaAdAccount, requireSelectedMetaAdset, validateMetaAdBudget } from './meta-ad-account-selection.js';
 import { createPkcePair, exchangeXCode, getXUser, xAuthorizationUrl } from './x.js';
@@ -3056,6 +3056,31 @@ app.get('/api/automations/meta-ads/interests', requireUser, burstLimit, async (r
     res.json({ interests, total: interests.length, connection_id: conn.id, incomplete: true, warnings: ['Existing helper returns only best matches and may suppress individual lookup errors.'] });
   } catch (e) {
     res.status(e.status || 500).json({ error: e?.message || 'Could not search Meta interests.' });
+  }
+});
+
+app.get('/api/automations/meta-ads/media-check', requireUser, burstLimit, async (req, res) => {
+  try {
+    const pageId = String(req.query?.page_id || '').trim();
+    const url = validateExistingMetaMediaUrl(String(req.query?.url || '').trim());
+    if (!pageId || !url) return res.status(400).json({ error: 'Select a Page and provide the existing media URL.' });
+    const { userToken, conn, assets } = await getMetaAdReadContext(req, { pageId });
+    const page = assets.pages.find((item) => item.id === pageId);
+    if (!page) return res.status(403).json({ error: 'Choose a Page from the verified accessible Page list.' });
+    try {
+      const media = await resolveExistingMetaVideoLink({ url, pageId, instagramActorId: page.instagram_actor_id || '', userToken });
+      if (media.kind !== 'ig_media') {
+        return res.json({ status: 'resolved', ownership_verified: false, page_id: page.id,
+          message: 'The Facebook link was resolved, but this read helper does not verify that the selected Page owns it. Choose a verified Page post or upload the original creative.' });
+      }
+      res.json({ status: 'verified', page_id: page.id, page_name: page.name, connection_id: conn.id,
+        media: { id: media.id, kind: media.kind, permalink: media.permalink, media_type: media.media_type } });
+    } catch (error) {
+      res.json({ status: 'unverified', page_id: page.id, message: String(error.message || 'Could not verify the source media.').slice(0, 500),
+        next_step: 'Keep the selected account and Page. Choose media owned by this Page/linked Instagram, or upload the original file you have permission to advertise.' });
+    }
+  } catch (error) {
+    res.status(error.status || 502).json({ error: error.message || 'Could not verify media identity.' });
   }
 });
 

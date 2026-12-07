@@ -1,9 +1,9 @@
 export const MAX_ASSISTANT_CHATS = 15;
 export const MAX_MESSAGES_PER_CHAT = 60;
-const MAX_MESSAGE_CHARS = 1800;
+const MAX_MESSAGE_CHARS = 3000;
 const MAX_SAVED_MESSAGE_CHARS = 6000;
-const MAX_HISTORY_MESSAGES = 26;
-const MAX_HISTORY_CHARS = 24_000;
+const MAX_HISTORY_MESSAGES = 40;
+const MAX_HISTORY_CHARS = 48_000;
 
 const safeText = (value, max = MAX_MESSAGE_CHARS) => (
   typeof value === 'string' ? value.slice(0, max) : ''

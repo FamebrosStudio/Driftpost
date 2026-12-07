@@ -650,11 +650,15 @@ html body #root .assistant-composer-foot > span svg {
   color: var(--mono-primary-bg) !important;
 }
 
-html body #root .assistant-suggestions button:hover,
-html body #root .assistant-composer:focus-within {
+html body #root .assistant-suggestions button:hover {
   border-color: var(--mono-accent-border) !important;
   background: var(--mono-accent-soft) !important;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--mono-primary-bg) 10%, transparent) !important;
+}
+html body #root .assistant-composer:focus-within {
+  border-color: var(--mono-ink-2) !important;
+  background: var(--mono-surface-2) !important;
+  box-shadow: none !important;
 }
 
 html body #root .assistant-composer textarea {

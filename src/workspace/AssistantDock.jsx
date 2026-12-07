@@ -7,6 +7,7 @@ import { metaAdsStorageKey } from './metaAdsAssistantContext.js';
 import { buildAssistantHistory, MAX_ASSISTANT_CHATS, normalizeAssistantChats } from './assistantChatHistory.js';
 
 const TOOL_LABELS = {
+  driftpost_resolve_meta_ad_setup: 'Verifying ad account, Page, campaign and creative',
   driftpost_list_meta_campaigns: 'Loading Meta campaigns',
   driftpost_list_meta_adsets: 'Loading Meta AdSets',
   driftpost_search_meta_locations: 'Finding audience locations',

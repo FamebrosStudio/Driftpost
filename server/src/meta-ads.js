@@ -219,7 +219,7 @@ export async function fetchMetaAdAssets(userToken) {
   return { adAccounts, pages, assetErrors, assetWarnings };
 }
 
-async function fetchAllMetaPages(firstUrl, label) {
+async function fetchAllMetaPages(firstUrl, label, until = null) {
   let nextUrl = firstUrl;
   const rows = [];
   const seenUrls = new Set();
@@ -228,6 +228,7 @@ async function fetchAllMetaPages(firstUrl, label) {
     seenUrls.add(nextUrl);
     const data = await graphFetchJson(nextUrl, {}, 20000);
     rows.push(...(Array.isArray(data.data) ? data.data : []));
+    if (until && rows.some(until)) return rows;
     const rawNext = String(data.paging?.next || '');
     if (!rawNext) {
       nextUrl = '';
@@ -397,13 +398,15 @@ export async function resolveExistingMetaVideoLink({ url, pageId, instagramActor
       throw new Error('The selected Facebook Page does not have a linked Instagram Business account. Pick the Page linked to this Instagram account.');
     }
     const igUrl = `${ADS_GRAPH}/${encodeURIComponent(instagramActorId)}/media?fields=id,permalink,caption,media_type,thumbnail_url,media_url,timestamp&limit=50&access_token=${encodeURIComponent(userToken)}`;
-    const data = await graphFetchJson(igUrl, {}, 18000);
-    const match = (data.data || []).find((m) => {
+    const matchesLink = (m) => {
       const p = String(m.permalink || '');
-      return (igShortcode && p.includes(`/${igShortcode}`)) || p.replace(/\/$/, '') === raw.replace(/\/$/, '');
-    });
+      const shortcode = extractInstagramShortcode(p);
+      return Boolean(igShortcode && shortcode === igShortcode) || p.replace(/\/$/, '') === raw.replace(/\/$/, '');
+    };
+    const media = await fetchAllMetaPages(igUrl, 'Instagram media', matchesLink);
+    const match = media.find(matchesLink);
     if (!match?.id) {
-      throw new Error('Could not find this Instagram Reel/Post on the selected Page’s linked Instagram account. Make sure the Reel belongs to this connected Instagram account.');
+      throw new Error('This Reel/Post was not found in the accessible media of the selected Page’s linked Instagram account. This does not prove it belongs to another Page; check account permissions or upload the original creative while keeping your selected identity.');
     }
     return {
       kind: 'ig_media',

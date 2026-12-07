@@ -9,7 +9,7 @@ import {
   formatMetaAdsTurnContext, META_ADS_AGENT_RULES, META_ADS_FORM_TOOL,
   redactAssistantSecrets, sanitizeMetaAdsFormChanges, sanitizeMetaAdsPageContext,
 } from './meta-ads-assistant-context.js';
-import { formatUserContext, loadUserContextData, USER_CONTEXT_RULES } from './assistant-user-context.js';
+import { formatUserContext, USER_CONTEXT_RULES } from './assistant-user-context.js';
 import { COMPLEX_TASK_RULES, decomposeTask } from './meta-ads-task-orchestrator.js';
 
 const APPROVAL_TOOLS = new Set([
@@ -34,6 +34,7 @@ const PENDING_TTL_MS = 10 * 60 * 1000;
 const MAX_TOOL_RESULT_CHARS = 12_000;
 const pendingActions = new Map();
 const PARALLEL_SAFE_TOOLS = new Set([
+  'driftpost_resolve_meta_ad_setup',
   'driftpost_list_accounts',
   'driftpost_search_accounts',
   'driftpost_get_brand_profile',
@@ -60,6 +61,7 @@ const PARALLEL_SAFE_TOOLS = new Set([
   'driftpost_search_meta_ad_library',
 ]);
 const META_ONLY_TOOLS = new Set([
+  'driftpost_resolve_meta_ad_setup',
   'driftpost_list_meta_campaigns', 'driftpost_list_meta_adsets', 'driftpost_search_meta_locations',
   'driftpost_search_meta_interests', 'driftpost_list_meta_page_posts', 'driftpost_get_meta_ad_details',
   'driftpost_search_meta_ad_library', 'driftpost_update_meta_ad_draft', 'driftpost_reject_meta_ad',
@@ -225,7 +227,6 @@ async function loadTurnContext({ userId, accessToken, aiGrant, port, message, me
   } catch { /* optional */ }
   // Load comprehensive user context
   try {
-    const userData = await loadUserContextData({ executeTool, auth, port, metaMode });
     context.user = formatUserContext({
       profile: { name: '', email: '' },
       accounts: accountResult,
@@ -243,7 +244,36 @@ async function loadTurnContext({ userId, accessToken, aiGrant, port, message, me
   } else {
     context.brand_profile = { status: effectiveBrand?.unavailable ? 'unavailable' : 'not_matched', candidates: effectiveBrand?.candidates || [] };
   }
-  if (metaMode) context.meta_ads = formatMetaAdsTurnContext(metaResult, pageContext);
+  if (metaMode) {
+    context.meta_ads = formatMetaAdsTurnContext(metaResult, pageContext);
+    const selectedAccount = context.meta_ads.selection.account;
+    if (selectedAccount && (pageContext?.existing_campaign_id || ['existing_campaign', 'existing_adset', 'new_adset'].includes(pageContext?.mode))) {
+      const connection = pageContext?.connection_id ? { connection_id: pageContext.connection_id } : {};
+      const [liveCampaigns, liveAdsets] = await Promise.all([
+        executeTool('driftpost_list_meta_campaigns', { ad_account_id: selectedAccount.id, ...connection }, auth, port)
+          .catch((error) => ({ error: safeAssistantError(error) })),
+        pageContext?.existing_campaign_id
+          ? executeTool('driftpost_list_meta_adsets', { ad_account_id: selectedAccount.id, campaign_id: pageContext.existing_campaign_id, ...connection }, auth, port)
+            .catch((error) => ({ error: safeAssistantError(error) }))
+          : null,
+      ]);
+      const boundedInventory = (data, key, limit, selectedId) => {
+        const rows = Array.isArray(data?.[key]) ? data[key] : [];
+        const selected = rows.find((item) => item.id === selectedId);
+        const ordered = selected ? [selected, ...rows.filter((item) => item !== selected)] : rows;
+        const fields = ['id', 'name', 'status', 'objective', 'campaign_id', 'page_id', 'destination_type',
+          'daily_budget', 'lifetime_budget', 'start_time', 'end_time', 'optimization_goal'];
+        return {
+          error: data?.error || null, total: data?.total ?? rows.length,
+          truncated: Boolean(data?.truncated || rows.length > limit),
+          [key]: ordered.slice(0, limit).map((item) => Object.fromEntries(fields.filter((field) => item[field] !== undefined)
+            .map((field) => [field, typeof item[field] === 'string' ? item[field].slice(0, 240) : item[field]]))),
+        };
+      };
+      context.meta_ads.live_campaigns = boundedInventory(liveCampaigns, 'campaigns', 60, pageContext.existing_campaign_id);
+      if (liveAdsets) context.meta_ads.selected_campaign_adsets = boundedInventory(liveAdsets, 'adsets', 30, pageContext.existing_adset_id);
+    }
+  }
   const accountCount = context.workspace.accounts.total;
   const groupCount = context.workspace.account_groups.items.length;
   onEvent({
@@ -331,15 +361,15 @@ export function metaActionReview(name, args, campaign) {
 function normalizeHistory(history) {
   const valid = (Array.isArray(history) ? history : [])
     .filter((item) => ['user', 'assistant'].includes(item?.role) && typeof item.content === 'string')
-    .map((item) => ({ role: item.role, content: item.content.slice(0, 1800) }))
+    .map((item) => ({ role: item.role, content: item.content.slice(0, 3000) }))
     .filter((item) => item.content.trim());
-  const selected = valid.length <= 26 ? valid : [valid[0], ...valid.slice(-25)];
+  const selected = valid.length <= 40 ? valid : [valid[0], ...valid.slice(-39)];
   const bounded = [];
   if (!selected.length) return bounded;
   let chars = selected[0].content.length;
   for (let index = selected.length - 1; index >= 1; index -= 1) {
     const item = selected[index];
-    if (chars + item.content.length > 24_000) continue;
+    if (chars + item.content.length > 48_000) continue;
     bounded.unshift(item);
     chars += item.content.length;
   }
@@ -497,7 +527,37 @@ export async function runAssistantTurn({
   onEvent = () => {},
   dependencies = {},
 }) {
-  const executeTool = dependencies.executeTool || executeMcpTool;
+  const baseExecuteTool = dependencies.executeTool || executeMcpTool;
+  // Reuse only read-only inventory work within this turn, never across users or
+  // future turns. Failed requests are evicted so a read retry can recover.
+  const readCache = new Map();
+  const reusableReads = new Set(['driftpost_list_accounts', 'driftpost_list_account_groups',
+    'driftpost_get_meta_ad_assets', 'driftpost_list_meta_campaigns', 'driftpost_list_meta_adsets',
+    'driftpost_resolve_meta_ad_setup', 'driftpost_get_brand_profile']);
+  const readKey = (name, args) => `${name}:${JSON.stringify(Object.entries(args || {}).sort(([a], [b]) => a.localeCompare(b)))}`;
+  const executeTool = async (name, args, auth, toolPort) => {
+    if (!reusableReads.has(name)) return baseExecuteTool(name, args, auth, toolPort);
+    const key = readKey(name, args);
+    if (!readCache.has(key)) {
+      readCache.set(key, Promise.resolve().then(() => baseExecuteTool(name, args, auth, toolPort)).then((result) => {
+        if (name === 'driftpost_resolve_meta_ad_setup' && result?.identity_ready
+          && result.account?.selected?.id && result.page?.selected?.id && args.existing_media_url) {
+          const canonical = {
+            ad_account_id: result.account.selected.id, page_id: result.page.selected.id,
+            ...(result.campaign?.selected?.id ? { campaign_id: result.campaign.selected.id } : {}),
+            existing_media_url: args.existing_media_url,
+            ...(args.connection_id ? { connection_id: args.connection_id } : {}),
+          };
+          readCache.set(readKey(name, canonical), Promise.resolve(result));
+        }
+        return result;
+      }).catch((error) => {
+        readCache.delete(key);
+        throw error;
+      }));
+    }
+    return readCache.get(key);
+  };
   const complete = dependencies.complete || requestCompletion;
   const searchWeb = dependencies.searchWeb || runWebSearch;
   const userMessage = String(message || '').trim().slice(0, 3000);
@@ -835,6 +895,22 @@ export async function runAssistantTurn({
       }
 
       try {
+        if (metaMode && ['driftpost_prepare_meta_ad', 'driftpost_prepare_meta_ad_in_adset'].includes(name)) {
+          const setup = await executeTool('driftpost_resolve_meta_ad_setup', {
+            ad_account_id: args.ad_account_id, page_id: args.page_id,
+            ...(args.existing_campaign_id || args.meta_campaign_id ? { campaign_id: args.existing_campaign_id || args.meta_campaign_id } : {}),
+            existing_media_url: args.existing_media_url,
+            ...(args.connection_id ? { connection_id: args.connection_id } : {}),
+          }, auth, port);
+          if (!setup.identity_ready) {
+            onEvent({ type: 'tool_error', tool: name, summary: 'Preparation stopped before analysis: resolve Page/account/creative choices first.' });
+            messages.push({ role: 'tool', tool_call_id: call.id, content: serializeAssistantToolResult({
+              prepared: false, preflight: setup,
+              instruction: 'Use these verified alternatives and ask only for the unresolved choice. Do not ask permission to refresh a read-only list or change the chosen account to fit media.',
+            }, name) });
+            continue;
+          }
+        }
         const result = name === 'driftpost_search_web'
           ? await searchWeb(args.query)
           : await executeTool(name, args, auth, port);

@@ -200,6 +200,9 @@ export function formatMetaAdsTurnContext(data, pageContext, now = new Date()) {
 }
 
 export const META_ADS_AGENT_RULES = [
+  'Before prepare_meta_ad or prepare_meta_ad_in_adset, call resolve_meta_ad_setup with the independently requested account, campaign and Page. This tool gives a concrete identity/creative readiness report. Resolve its missing fields rather than repeatedly attempting preparation with guessed IDs.',
+  'Choosing an AD ACCOUNT such as "Sultan Sayed" selects billing/campaign scope ONLY. It does not select a Facebook Page or change the Reel owner. If Page identity was not explicitly chosen, show accessible Pages with their linked Instagram usernames and ask that ONE choice; do not manufacture a Page named after the account or reuse an unrelated default.',
+  'The query in get_meta_ad_assets is a name search, not an account-to-Page permission filter. Zero matched Pages for an account-name query does NOT mean that account has no accessible Pages. Use the unfiltered available_pages inventory or resolve_meta_ad_setup.',
   'META ADS OPERATOR MODE: use the selected Page/account and full matching saved brand profile, relevant live campaign/AdSet data, and the supplied page intent. Page intent is user-authored, not verified account data or permission.',
   'NEVER ask the user to provide all campaign details from scratch. Instead: infer sensible defaults from the brand profile, market_optimization, user context, and page intent. Then present a complete draft with all fields filled in and say "customize anything below before confirming".',
   'If the user says a campaign/AdSet/ad already exists or gives its name, inspect live Meta campaign/AdSet tools first. Do not mistake a live campaign for a new-campaign request or ask the user to re-enter details already available on that campaign.',

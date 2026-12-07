@@ -13,7 +13,7 @@ test('assistant history preserves the opening brief and recent selected-chat con
   const history = buildAssistantHistory(messages);
   assert.equal(history[0].content, 'message-0');
   assert.equal(history.at(-1).content, 'message-39');
-  assert.ok(history.length <= 26);
+  assert.ok(history.length <= 40);
 });
 
 test('saved chats are bounded, user/assistant-only, and never restore expired approval actions', () => {
@@ -51,6 +51,6 @@ test('opening brief survives both a long conversation and a saturated context bu
   assert.equal(saved[0].content, 'Original preferences');
   const history = buildAssistantHistory(saved);
   assert.equal(history[0].content, 'Original preferences');
-  assert.ok(history.reduce((sum, message) => sum + message.content.length, 0) <= 24_000);
+  assert.ok(history.reduce((sum, message) => sum + message.content.length, 0) <= 48_000);
   assert.match(history.at(-1).content, /^99:/);
 });

@@ -1,6 +1,7 @@
 import { META_AD_DRAFT_DELIVERY_PROPERTIES, META_AD_REVIEW_PROPERTIES, normalizeMetaAdDraftChanges, validateExistingMetaMediaUrl, validateMetaObject } from './meta-ads-agent-validation.js';
 import { duplicateMetaChain } from './meta-ads-duplicate.js';
 import { marketOptimization, MARKET_OPTIMIZATION_TOOL } from './meta-ads-market.js';
+import { resolveMetaAdSetup } from './meta-ad-setup.js';
 
 const BASE = '/api/automations/meta-ads';
 const text = (maxLength = 180) => ({ type: 'string', minLength: 1, maxLength });
@@ -12,6 +13,10 @@ const tool = (name, description, properties, required = []) => ({
 });
 
 export const META_ADS_TOOLS = [
+  tool('resolve_meta_ad_setup', 'FIRST resolve Meta ad identity before preparing: independently verify the requested ad account, Page, campaign, and ownership of the existing Reel. Pass only user-chosen IDs or names; do not turn an account name into a Page name. Returns exact selections, ranked campaign candidates, media checks and remaining blockers. Read-only; no analysis, upload or publishing.', {
+    ad_account_id: id(), ad_account_name: text(), page_id: id(), page_name: text(),
+    campaign_id: id(), campaign_name: text(), existing_media_url: text(2000), ...connection,
+  }),
   tool('list_meta_campaigns', 'Read all campaigns in a verified connected Meta ad account. Use this to resolve campaign names against live candidates, including closest-match requests. No performance insights.', { ad_account_id: id(), ...connection }, ['ad_account_id']),
   tool('list_meta_adsets', 'Read all AdSets in a verified account; optionally filter by campaign.', { ad_account_id: id(), campaign_id: id(), ...connection }, ['ad_account_id']),
   tool('search_meta_locations', 'Resolve a location using the existing Meta geo helper. Inspect matched=false: fallback is not verified targeting.', { query: text(180), ...connection }, ['query']),
@@ -45,6 +50,9 @@ export async function executeMetaAdsTool(name, args, { request, auth = {} }) {
   if (!schema) throw new Error(`Unsupported Meta Ads tool: ${name}`);
   const a = validateMetaObject(args || {}, schema);
   switch (name) {
+    case 'driftpost_resolve_meta_ad_setup':
+      if (a.existing_media_url) validateExistingMetaMediaUrl(a.existing_media_url);
+      return resolveMetaAdSetup(a, request);
     case 'driftpost_list_meta_campaigns':
       return request(getPath('campaigns', a, ['ad_account_id', 'connection_id']));
     case 'driftpost_list_meta_adsets':

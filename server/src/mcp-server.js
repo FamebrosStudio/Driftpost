@@ -1056,6 +1056,11 @@ export async function executeMcpTool(name, args, auth, port) {
         total_pages: pages.length,
         ad_accounts: rankMetaAssetCandidates(adAccounts, query),
         pages: rankMetaAssetCandidates(pages, query),
+        page_search_note: 'These are name-search matches, NOT Pages accessible to the matched ad account. An ad account name need not match a Page name. Use available_pages or resolve_meta_ad_setup to choose Page identity separately.',
+        available_pages: pages.map((page) => ({
+          id: page.id, name: page.name, instagram_actor_id: page.instagram_actor_id,
+          instagram_username: page.instagram_username, whatsapp_number: page.whatsapp_number,
+        })),
       } : {
         ad_accounts: adAccounts,
         pages,

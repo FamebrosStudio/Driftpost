@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fetchMetaAdAssets, fetchMetaAdsets, fetchMetaCampaigns, fromMinorBudget, publishEngagementAdToMeta, updatePublishedMetaAd } from '../src/meta-ads.js';
+import { fetchMetaAdAssets, fetchMetaAdsets, fetchMetaCampaigns, fromMinorBudget, publishEngagementAdToMeta, resolveExistingMetaVideoLink, updatePublishedMetaAd } from '../src/meta-ads.js';
 
 test('Meta asset discovery distinguishes an empty Page list from a failed Page lookup', async () => {
   const originalFetch = globalThis.fetch;
@@ -99,6 +99,22 @@ test('campaign-managed budget edits reject before any live mutation', async (t) 
     userToken: 'test', updates: { daily_budget: 500, status: 'ACTIVE' },
   }), /parent campaign manages/);
   assert.equal(requests, 0);
+});
+
+test('Instagram media verification finds an older Reel beyond the first 50 posts and requires an exact shortcode', async (t) => {
+  let requests = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    requests += 1;
+    return new Response(JSON.stringify(requests === 1 ? {
+      data: [{ id: 'wrong', permalink: 'https://www.instagram.com/reel/abcLonger/' }],
+      paging: { next: 'https://graph.facebook.com/v26.0/ig_1/media?after=next' },
+    } : { data: [{ id: 'correct', permalink: 'https://www.instagram.com/reel/abc/', media_type: 'VIDEO' }] }));
+  });
+  const media = await resolveExistingMetaVideoLink({
+    url: 'https://www.instagram.com/reel/abc/', pageId: 'page_1', instagramActorId: 'ig_1', userToken: 'test',
+  });
+  assert.equal(media.id, 'correct');
+  assert.equal(requests, 2);
 });
 
 test('Meta campaign discovery returns campaigns across all account pagination pages', async () => {
