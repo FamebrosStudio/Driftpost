@@ -826,10 +826,22 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
 
   if (loading && !restoredSetupRef.current) {
     return (
-      <section className="ma-card ma-loading" role="status" aria-live="polite">
-        <span className="ma-loading-mark"><Loader2 size={17} className="ma-spin" /></span>
-        <span><b>Loading Meta Ads</b><small>Checking your connection, ad accounts, and drafts…</small></span>
-      </section>
+      <div className="ma-root" role="status" aria-label="Loading Meta Ads">
+        <section className="ma-card" aria-hidden="true">
+          <div className="dp-skeleton" style={{ height: 22, width: '45%', maxWidth: 320 }} />
+          <div className="dp-skeleton" style={{ height: 72 }} />
+          <div className="dp-skeleton" style={{ height: 44, width: '60%' }} />
+        </section>
+        <section className="ma-card" aria-hidden="true">
+          <div className="dp-skeleton" style={{ height: 18, width: '35%', maxWidth: 220 }} />
+          <div className="dp-skeleton" style={{ height: 44 }} />
+          <div className="dp-skeleton" style={{ height: 44, width: '70%' }} />
+        </section>
+        <section className="ma-card" aria-hidden="true">
+          <div className="dp-skeleton" style={{ height: 18, width: '40%', maxWidth: 260 }} />
+          <div className="dp-skeleton" style={{ height: 120 }} />
+        </section>
+      </div>
     );
   }
 
