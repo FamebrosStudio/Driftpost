@@ -1,5 +1,13 @@
 # Meta Ads assistant: identity before preparation
 
+## Task model
+
+Meta Ads operator turns use OpenAI `gpt-5.4-mini` by default, independently of
+`AI_PROVIDER` / `OPENAI_MODEL` used by routine AI work. `META_ADS_MODEL` can
+explicitly override the task model. The backend needs `OPENAI_API_KEY`; absence
+is reported as a configuration error, not a silent fallback. Deployment must
+pick up the updated backend code before the change is live.
+
 The assistant has a read-only `driftpost_resolve_meta_ad_setup` tool. It resolves
 the user-requested ad account, Facebook Page, and optional existing campaign
 independently, then checks an existing Instagram creative against the Page's linked

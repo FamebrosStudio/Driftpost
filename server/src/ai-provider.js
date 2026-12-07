@@ -82,6 +82,16 @@ export function resolveProvider(env = process.env) {
   };
 }
 
+// Keep the more capable task model isolated from captions and other routine AI
+// work. Do not silently fall back to another vendor/model when its key is absent.
+export function resolveMetaAdsProvider(env = process.env) {
+  return resolveProvider({
+    ...env,
+    AI_PROVIDER: 'openai',
+    OPENAI_MODEL: String(env.META_ADS_MODEL || '').trim() || 'gpt-5.4-mini',
+  });
+}
+
 // Same shape for the Chat Completions call, with the vendor differences
 // applied: token budget field, temperature support and response storage.
 export function buildChatBody({ provider, model, systemText, userMsg, images = [], maxTokens, temperature = 0.7 }) {

@@ -5,6 +5,7 @@ import {
   buildSearchBody,
   isReasoningModel,
   resolveProvider,
+  resolveMetaAdsProvider,
   supportsTemperature,
 } from '../src/ai-provider.js';
 
@@ -32,6 +33,22 @@ test('a configured xAI key is used when OpenAI is not configured', () => {
 test('the model can be overridden per provider', () => {
   assert.equal(resolveProvider({ OPENAI_API_KEY: 'k', OPENAI_MODEL: 'gpt-5.4-mini' }).model, 'gpt-5.4-mini');
   assert.equal(resolveProvider({ AI_PROVIDER: 'xai', XAI_API_KEY: 'k', XAI_MODEL: 'grok-4' }).model, 'grok-4');
+});
+
+test('Meta Ads uses GPT-5.4 mini independently of the routine model/provider', () => {
+  const env = { AI_PROVIDER: 'xai', XAI_API_KEY: 'x-key', OPENAI_API_KEY: 'o-key', OPENAI_MODEL: 'gpt-4.1-mini' };
+  assert.equal(resolveMetaAdsProvider(env).id, 'openai');
+  assert.equal(resolveMetaAdsProvider(env).model, 'gpt-5.4-mini');
+  assert.equal(resolveMetaAdsProvider(env).hasKey, true);
+  assert.equal(resolveProvider(env).id, 'xai');
+  assert.equal(resolveMetaAdsProvider({ ...env, META_ADS_MODEL: 'gpt-5.4' }).model, 'gpt-5.4');
+});
+
+test('Meta Ads reports a missing OpenAI key instead of silently using another model', () => {
+  const provider = resolveMetaAdsProvider({ XAI_API_KEY: 'x-key', AI_PROVIDER: 'xai' });
+  assert.equal(provider.model, 'gpt-5.4-mini');
+  assert.equal(provider.hasKey, false);
+  assert.equal(provider.apiKeyEnv, 'OPENAI_API_KEY');
 });
 
 test('reasoning models are detected and do not accept a custom temperature', () => {

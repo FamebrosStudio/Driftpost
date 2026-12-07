@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { buildSearchBody, resolveProvider, supportsTemperature } from './ai-provider.js';
+import { buildSearchBody, resolveMetaAdsProvider, resolveProvider, supportsTemperature } from './ai-provider.js';
 import { executeMcpTool, MCP_TOOLS } from './mcp-server.js';
 import { detectWorkspaceNavigation, isNavigationOnlyRequest } from './assistant-intents.js';
 import { assistantScopeRefusal, classifyAssistantRequest } from './assistant-scope.js';
@@ -638,7 +638,7 @@ export async function runAssistantTurn({
         : `Opened ${pageLabel}.`,
     };
   }
-  const provider = dependencies.provider || resolveProvider();
+  const provider = dependencies.provider || (metaMode ? resolveMetaAdsProvider() : resolveProvider());
   if (!provider.hasKey) throw new Error(`AI is not configured yet (${provider.apiKeyEnv} missing).`);
   const turnContext = await loadTurnContext({
     userId,
