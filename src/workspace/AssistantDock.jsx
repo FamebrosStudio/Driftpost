@@ -204,9 +204,10 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
     const controller = new AbortController();
     requestRef.current = controller;
     if (mediaFile) callbacksRef.current.onMediaAttach?.(mediaFile);
-    const userMessage = { id: makeId(), role: 'user', content: mediaFile ? `${text}\n[Attached media: ${mediaFile.name}]` : text };
+    const userMessage = { id: makeId(), role: 'user', at: Date.now(), content: mediaFile ? `${text}\n[Attached media: ${mediaFile.name}]` : text };
     const assistantMessage = {
       id: makeId(),
+      at: Date.now(),
       role: 'assistant',
       content: '',
       activities: [],
@@ -455,6 +456,7 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
               {message.role === 'assistant' && <span className="assistant-message-avatar"><Sparkles size={13} /></span>}
               <div className="assistant-message-body">
                 {message.content && <p>{message.content}</p>}
+                {message.at && !message.busy ? <time className="assistant-msg-time">{new Date(message.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time> : null}
                 {message.activities?.length > 0 && (
                   <div className="assistant-activity-list">
                     {message.activities.map((activity, index) => (

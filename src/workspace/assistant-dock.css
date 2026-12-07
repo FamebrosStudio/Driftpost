@@ -445,3 +445,54 @@
   .assistant-spin,
   .assistant-thinking > span { animation: none; }
 }
+
+/* --- Chat feel: real bubbles, tails, typing bubble, directional entrances --- */
+.assistant-messages {
+  background:
+    radial-gradient(circle at 1px 1px, rgba(255,255,255,.05) 1px, transparent 0),
+    linear-gradient(180deg, rgba(13,15,21,.85), rgba(9,10,14,.95));
+  background-size: 22px 22px, 100% 100%;
+  gap: 12px;
+  scroll-behavior: smooth;
+}
+.assistant-message--assistant { animation: assistant-in-left .28s cubic-bezier(.22,1,.36,1) both; }
+.assistant-message--user { animation: assistant-in-right .28s cubic-bezier(.22,1,.36,1) both; }
+.assistant-message--assistant .assistant-message-body {
+  max-width: 85%;
+  padding: 10px 12px;
+  border: 1px solid rgba(164,177,209,.16);
+  border-radius: 14px 14px 14px 4px;
+  color: #e3e8f4;
+  background: linear-gradient(145deg, rgba(255,255,255,.06), rgba(255,255,255,.025));
+  box-shadow: 0 4px 14px rgba(0,0,0,.18);
+}
+.assistant-message--user .assistant-message-body {
+  border-radius: 14px 14px 4px 14px;
+  box-shadow: 0 4px 14px rgba(40,50,140,.25);
+}
+.assistant-msg-time { display: block; margin-top: 5px; font-size: 9px; line-height: 1; opacity: .55; }
+.assistant-message--user .assistant-msg-time { text-align: right; }
+.assistant-message--assistant .assistant-msg-time { text-align: left; }
+.assistant-thinking {
+  width: fit-content;
+  padding: 11px 14px;
+  border: 1px solid rgba(164,177,209,.16);
+  border-radius: 14px 14px 14px 4px;
+  background: linear-gradient(145deg, rgba(255,255,255,.06), rgba(255,255,255,.025));
+}
+.assistant-thinking > span { width: 6px; height: 6px; animation-duration: .9s; }
+.assistant-activity.is-done svg { animation: assistant-pop .3s ease both; }
+.assistant-attach-chip { animation: assistant-pop .25s ease both; }
+.assistant-composer { transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease; }
+.assistant-composer:focus-within { transform: translateY(-1px); }
+.assistant-send-btn { transition: filter .15s ease, transform .15s ease; }
+.assistant-send-btn:hover:not(:disabled) { transform: translateY(-1px) scale(1.05); }
+.assistant-send-btn:active:not(:disabled) { transform: scale(.94); }
+@keyframes assistant-in-left { from { opacity: 0; transform: translateX(-10px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes assistant-in-right { from { opacity: 0; transform: translateX(10px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes assistant-pop { 0% { opacity: 0; transform: scale(.7); } 60% { transform: scale(1.12); } 100% { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .assistant-message--assistant, .assistant-message--user, .assistant-attach-chip, .assistant-activity.is-done svg { animation: none; }
+  .assistant-messages { scroll-behavior: auto; }
+  .assistant-composer:focus-within, .assistant-send-btn:hover:not(:disabled), .assistant-send-btn:active:not(:disabled) { transform: none; }
+}
