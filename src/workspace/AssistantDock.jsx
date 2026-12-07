@@ -472,7 +472,7 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
                 {message.role === 'assistant' ? (
                   <ThoughtLine
                     working={!!message.busy}
-                    steps={[...new Set((message.activities || []).map((activity) => activity.label))]}
+                    steps={message.activities?.length ? [] : ['Reading your request', 'Checking your workspace', 'Working on it']}
                     label="Thinking…"
                     doneLabel="Thought for"
                     glyph="sparkle"
@@ -481,9 +481,9 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
                     breathDepth={0.45}
                     settleDuration={350}
                     settleBlur={2}
-                    collapsible
-                    collapseOnSettle
-                    showTimer
+                    collapsible={!message.activities?.length}
+                    collapseOnSettle={!message.activities?.length}
+                    showTimer={!message.activities?.length}
                   />
                 ) : null}
                 {message.activities?.length > 0 && (

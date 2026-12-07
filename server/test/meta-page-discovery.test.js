@@ -48,3 +48,20 @@ test('when the exact named Page is absent, setup reports it and forbids substitu
   assert.match(result.missing.join(' '), /Do not substitute/);
   assert.equal(result.identity_ready, false);
 });
+
+test('asset discovery is cached briefly per token and incomplete results are not cached', async (t) => {
+  let pageCalls = 0;
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (String(url).includes('/me/accounts?')) pageCalls += 1;
+    return new Response(JSON.stringify({ data: [{ id: 'page_1', name: 'Famebros Studio', instagram_business_account: { id: 'ig_1', username: 'famebrosstudio' } }] }));
+  });
+  const first = await fetchMetaAdAssets('cache-token-a');
+  const second = await fetchMetaAdAssets('cache-token-a');
+  assert.equal(pageCalls, 1);
+  assert.equal(second.pages[0].id, 'page_1');
+  second.pages[0].name = 'Mutated';
+  const third = await fetchMetaAdAssets('cache-token-a');
+  assert.equal(third.pages[0].name, 'Famebros Studio');
+  await fetchMetaAdAssets('cache-token-b');
+  assert.equal(pageCalls, 2);
+});

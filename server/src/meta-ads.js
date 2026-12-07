@@ -8,6 +8,7 @@
 // 6. Synthesize Primary Text, Headline, Pre-filled Message & Ice-Breakers
 // 7. Mandatory user approval gate -> Transactional 5-step Meta Marketing API launch with rollback
 
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -158,9 +159,24 @@ async function fetchAssetRows(url, label) {
   catch { return graphFetchJson(url, {}, 20000); }
 }
 
+const metaAssetCache = new Map();
+const META_ASSET_CACHE_MS = 45_000;
 export async function fetchMetaAdAssets(userToken) {
+  const key = crypto.createHash('sha256').update(String(userToken || '')).digest('hex').slice(0, 16);
+  const cached = metaAssetCache.get(key);
+  if (cached && Date.now() - cached.at < META_ASSET_CACHE_MS) return structuredClone(await cached.promise);
+  const promise = fetchMetaAdAssetsUncached(userToken);
+  metaAssetCache.set(key, { at: Date.now(), promise });
+  try {
+    const value = await promise;
+    if (value.assetErrors?.length || (!value.adAccounts?.length && !value.pages?.length)) metaAssetCache.delete(key);
+    return structuredClone(value);
+  } catch (error) { metaAssetCache.delete(key); throw error; }
+}
+
+async function fetchMetaAdAssetsUncached(userToken) {
   const adAccountsUrl = `${ADS_GRAPH}/me/adaccounts?fields=${encodeURIComponent(AD_ACCOUNT_FIELDS)}&limit=100&access_token=${encodeURIComponent(userToken)}`;
-  const businessesUrl = `${ADS_GRAPH}/me/businesses?fields=${encodeURIComponent(`id,name,owned_ad_accounts.limit(50){${AD_ACCOUNT_FIELDS}},client_ad_accounts.limit(50){${AD_ACCOUNT_FIELDS}},owned_pages{id,name,instagram_business_account{id,username},whatsapp_number},client_pages{id,name,instagram_business_account{id,username},whatsapp_number}`)}&limit=25&access_token=${encodeURIComponent(userToken)}`;
+  const businessesUrl = `${ADS_GRAPH}/me/businesses?fields=${encodeURIComponent(`id,name,owned_ad_accounts.limit(50){${AD_ACCOUNT_FIELDS}},client_ad_accounts.limit(50){${AD_ACCOUNT_FIELDS}},owned_pages{id,name,instagram_business_account{id,username},whatsapp_number}`)}&limit=25&access_token=${encodeURIComponent(userToken)}`;
   const pagesUrl = `${ADS_GRAPH}/me/accounts?fields=id,name,instagram_business_account{id,username},whatsapp_number&limit=100&access_token=${encodeURIComponent(userToken)}`;
 
   const [adAccountsResult, businessesResult, pagesResult] = await Promise.allSettled([
