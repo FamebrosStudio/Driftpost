@@ -435,7 +435,7 @@ export async function partnershipAdPermissionStatus({ pageId, instagramActorId, 
     action: fields.length ? 'Use Enable collaboration ads in Meta Ads, then retry. Meta app approval and creator partnership authorization may also be required.' : 'Partnership permissions are ready; the Reel must still be AD_READY for this brand.',
   };
 }
-export async function resolveInstagramPartnershipMedia({ url, pageId, instagramActorId, userToken }) {
+export async function resolveInstagramPartnershipMedia({ url, pageId, instagramActorId, userToken, businessIdHint = '' }) {
   if (!pageId || !instagramActorId) throw new Error('Partnership ads require a verified brand Page and its linked Instagram account.');
   const fields = 'content_id,platform,media_type,permalink,caption,author{display_name,ig_user_id},partnership_info{ad_eligibility,tagged_partner{ig_user_id,fb_page_id},permission_status,eligibility_errors{message,severity}}';
   const shortcode = extractInstagramShortcode(url);
@@ -449,14 +449,18 @@ export async function resolveInstagramPartnershipMedia({ url, pageId, instagramA
     businessId = String(page.business.id);
   } catch (error) { lastError = error; }
   let content = null;
-  if (businessId) {
-    const endpoint = `${PARTNERSHIP_GRAPH}/${encodeURIComponent(businessId)}/partnership-ads-advertisable-content`;
-    const base = { fb_page_id: String(pageId), ig_user_id: String(instagramActorId), fields, access_token: userToken };
-    const attempts = [];
-    // 1) Direct lookup by full permalink URL.
-    attempts.push(new URLSearchParams({ ...base, permalinks: JSON.stringify([String(url).split('?')[0]]) }));
-    // 2) Direct lookup by shortcode (legacy permalink style).
-    if (shortcode) attempts.push(new URLSearchParams({ ...base, permalinks: JSON.stringify([shortcode]) }));
+  const businessIds = [...new Set([businessId, String(businessIdHint || '')].filter(Boolean))];
+  const cleanUrl = String(url).split('?')[0];
+  for (const candidateBusiness of businessIds) {
+    if (content) break;
+    const endpoint = `${PARTNERSHIP_GRAPH}/${encodeURIComponent(candidateBusiness)}/partnership-ads-advertisable-content`;
+    const both = { fb_page_id: String(pageId), ig_user_id: String(instagramActorId), fields, access_token: userToken };
+    const igOnly = { ig_user_id: String(instagramActorId), fields, access_token: userToken };
+    const attempts = [
+      new URLSearchParams({ ...both, permalinks: JSON.stringify([cleanUrl]) }),
+      ...(shortcode ? [new URLSearchParams({ ...both, permalinks: JSON.stringify([shortcode]) })] : []),
+      new URLSearchParams({ ...igOnly, permalinks: JSON.stringify([cleanUrl]) }),
+    ];
     for (const params of attempts) {
       try {
         const data = await graphFetchJson(`${endpoint}?${params}`, {}, 20000);
@@ -465,13 +469,13 @@ export async function resolveInstagramPartnershipMedia({ url, pageId, instagramA
         if (content) break;
       } catch (error) { lastError = error; }
     }
-    // 3) Search collaboration/branded posts for this brand and match the Reel.
-    if (!content) {
+    // Search variants: collab-filtered, then unfiltered advertisable content.
+    for (const variant of ['filtered', 'plain']) {
+      if (content) break;
       let after = '';
       for (let pageIndex = 0; pageIndex < 4 && !content; pageIndex += 1) {
-        const params = new URLSearchParams({ ...base, limit: '50' });
-        params.append('content_types', 'COLLAB_POST');
-        params.append('content_types', 'BRANDED_CONTENT');
+        const params = new URLSearchParams({ ...both, limit: '50' });
+        if (variant === 'filtered') { params.append('content_types', 'COLLAB_POST'); params.append('content_types', 'BRANDED_CONTENT'); }
         if (after) params.set('after', after);
         try {
           const data = await graphFetchJson(`${endpoint}?${params}`, {}, 20000);
@@ -485,7 +489,7 @@ export async function resolveInstagramPartnershipMedia({ url, pageId, instagramA
   }
   if (!content?.content_id) {
     if (!anySuccess) throw new Error(`Partnership eligibility could not be checked. Use Enable collaboration ads to reconnect with business_management, instagram_basic and instagram_branded_content_ads_brand; the Meta app must have permission approval and access to the Page's Business portfolio.${lastError ? ` ${String(lastError.message || '').slice(0, 220)}` : ''}`);
-    throw new Error('Meta did not return this Reel as partnership content for the selected brand. Collaboration visibility alone does not grant ad permission. Next steps: ask the creator to grant this brand partnership-ad permission or share the Reel partnership ad code, then retry with that code; or upload the original file you have permission to advertise. Keep the selected Page and campaign.');
+    throw new Error('Meta did not return this Reel as partnership content for the selected brand. Collaboration visibility alone does not grant ad permission. Ask the Reel creator to open the Reel in Instagram and share its partnership ad code (Reel \u2022\u2022\u2022 \u2192 ad tools/partnership ad code) or grant this brand partnership-ad permission in Partnership Ads Hub, then retry here with that code; or upload the original file you have permission to advertise. Keep the selected Page and campaign.');
   }
   const partners = Array.isArray(content.partnership_info) ? content.partnership_info : [];
   const partner = partners.find((item) => String(item.tagged_partner?.ig_user_id || '') === String(instagramActorId)
@@ -508,7 +512,7 @@ export async function resolveInstagramPartnershipMedia({ url, pageId, instagramA
   };
 }
 
-export async function resolveExistingMetaVideoLink({ url, pageId, instagramActorId, userToken, partnershipAdCode = '' }) {
+export async function resolveExistingMetaVideoLink({ url, pageId, instagramActorId, userToken, partnershipAdCode = '', businessIdHint = '' }) {
   const raw = String(url || '').trim();
   if (!raw) throw new Error('Paste an existing Instagram or Facebook video/reel link.');
 
@@ -540,7 +544,7 @@ export async function resolveExistingMetaVideoLink({ url, pageId, instagramActor
       // Direct partnership lookup is one request by permalink, not an expensive
       // crawl of the brand's entire owned-media archive.
       try {
-        return await resolveInstagramPartnershipMedia({ url: raw, pageId, instagramActorId, userToken });
+        return await resolveInstagramPartnershipMedia({ url: raw, pageId, instagramActorId, userToken, businessIdHint });
       } catch (error) { partnershipError = error; }
     }
     const media = await fetchAllMetaPages(igUrl, 'Instagram media', matchesLink, firstPage);

@@ -3083,7 +3083,7 @@ app.get('/api/automations/meta-ads/media-check', requireUser, burstLimit, async 
     const page = assets.pages.find((item) => item.id === pageId);
     if (!page) return res.status(403).json({ error: 'Choose a Page from the verified accessible Page list.' });
     try {
-      const media = await resolveExistingMetaVideoLink({ url, pageId, instagramActorId: page.instagram_actor_id || '', userToken });
+      const media = await resolveExistingMetaVideoLink({ url, pageId, instagramActorId: page.instagram_actor_id || '', userToken, businessIdHint: String(req.query?.business_id || '').trim() });
       if (media.kind !== 'ig_media') {
         return res.json({ status: 'resolved', ownership_verified: false, page_id: page.id,
           message: 'The Facebook link was resolved, but this read helper does not verify that the selected Page owns it. Choose a verified Page post or upload the original creative.' });
@@ -3093,8 +3093,13 @@ app.get('/api/automations/meta-ads/media-check', requireUser, burstLimit, async 
           usage: media.partnership_ad ? 'partnership_ad' : 'owned_media',
           ...(media.partnership_ad ? { creator_username: media.creator_username, sponsor_page_id: page.id } : {}) } });
     } catch (error) {
+      let partnershipPermission = null;
+      try { partnershipPermission = await partnershipAdPermissionStatus({ pageId, instagramActorId: page.instagram_actor_id || '', userToken }); } catch { partnershipPermission = null; }
       res.json({ status: 'unverified', page_id: page.id, message: String(error.message || 'Could not verify the source media.').slice(0, 500),
-        next_step: 'Keep the selected account and Page. Choose media owned by this Page/linked Instagram, or upload the original file you have permission to advertise.' });
+        ...(partnershipPermission ? { partnership_permission: partnershipPermission } : {}),
+        next_step: partnershipPermission && !partnershipPermission.ready
+          ? 'Use Enable collaboration ads in Meta Ads to reconnect with partnership permissions, then retry. Keep the selected account and Page.'
+          : 'Ask the Reel creator for the partnership ad code or partnership-ad permission for this Page, then retry with that code; or upload the original file you have permission to advertise.' });
     }
   } catch (error) {
     res.status(error.status || 502).json({ error: error.message || 'Could not verify media identity.' });

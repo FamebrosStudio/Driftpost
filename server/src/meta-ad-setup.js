@@ -67,7 +67,7 @@ export async function resolveMetaAdSetup(args, request) {
   const connection = args.connection_id ? `?connection_id=${encodeURIComponent(args.connection_id)}` : '';
   const assets = await request(`/api/automations/meta-ads${connection}`);
   const fields = (rows, keys) => (Array.isArray(rows) ? rows : []).map((row) => Object.fromEntries(keys.filter((key) => row[key] !== undefined).map((key) => [key, row[key]])));
-  const accounts = fields(assets.ad_accounts, ['id', 'name', 'currency', 'min_daily_budget', 'timezone_name', 'account_status']);
+  const accounts = fields(assets.ad_accounts, ['id', 'name', 'currency', 'min_daily_budget', 'timezone_name', 'account_status', 'business_id']);
   const pages = fields(assets.pages, ['id', 'name', 'instagram_actor_id', 'instagram_username', 'whatsapp_number']);
   const account = resolveMetaSetupAsset(accounts, { id: args.ad_account_id, name: args.ad_account_name });
   const page = resolveMetaSetupAsset(pages, { id: args.page_id, name: args.page_name });
@@ -81,6 +81,7 @@ export async function resolveMetaAdSetup(args, request) {
   let media = { status: args.existing_media_url ? 'page_required' : 'not_supplied' };
   if (page.selected && args.existing_media_url) {
     const query = new URLSearchParams({ page_id: page.selected.id, url: args.existing_media_url });
+    if (account.selected?.business_id) query.set('business_id', account.selected.business_id);
     if (args.connection_id) query.set('connection_id', args.connection_id);
     media = await request(`/api/automations/meta-ads/media-check?${query}`);
   }

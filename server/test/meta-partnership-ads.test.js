@@ -136,3 +136,16 @@ test('creator partnership ad code resolves without owned-media or discovery call
   assert.equal(JSON.parse(fields.get('instagram_branded_content')).sponsor_id, 'brand_ig');
   assert.ok(!calls.some((call) => call.url.pathname.includes('partnership-ads-advertisable-content')));
 });
+
+test('discovery falls back to the ad account Business portfolio when the Page business returns nothing', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (rawUrl) => {
+    const parsed = new URL(rawUrl);
+    if (parsed.searchParams.get('fields') === 'business') return new Response(JSON.stringify({ business: { id: 'page_biz' } }));
+    if (parsed.pathname.includes('/page_biz/partnership-ads-advertisable-content')) return new Response(JSON.stringify({ data: [] }));
+    if (parsed.pathname.includes('/account_biz/partnership-ads-advertisable-content')) return new Response(JSON.stringify({ data: [content()] }));
+    throw new Error('unexpected ' + parsed.pathname);
+  });
+  const resolved = await resolveInstagramPartnershipMedia({ url, pageId: 'brand_page', instagramActorId: 'brand_ig', userToken: 'test', businessIdHint: 'account_biz' });
+  assert.equal(resolved.partnership_ad, true);
+  assert.equal(resolved.creator_username, 's_bilal24');
+});
