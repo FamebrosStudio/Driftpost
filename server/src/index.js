@@ -25,6 +25,7 @@ import { consentState, forgetUser, hasPersonalisationConsent, recordConsent, POL
 import { setVideoThumbnail, uploadVideoResumable, validAccessToken } from './youtube-upload.js';
 import { deleteFacebookPost, discoverInstagramAccount, exchangeMetaCode, facebookAuthorizationUrl, getMetaPages, longLivedToken, metaAuthorizationUrl, metaBusinessLoginUrl, metaConnectionErrorMessage, publishFacebook, publishInstagram, subscribeInstagramWebhooks, sendInstagramPrivateReply, subscribeFacebookWebhooks } from './meta.js';
 import { ALLOWED_OBJECTIVES, analyzeAdMedia, analyzeExistingMetaPost, CONVERSATION_PLATFORMS, DEFAULT_PLACEMENTS, extractVideoThumbnailBuffer, fetchMetaAdAssets, fetchMetaAdsets, fetchMetaCampaigns, fetchMetaMe, fromMinorBudget, generateEngagementAdCopy, listPageRecentMedia, metaAdsAuthorizationUrl, pauseMetaAdCampaign, publishWithFundingCascade, resolveExistingMetaVideoLink, resolveMetaGeoLocation, resolveMetaInterests, searchMetaAdLibrary, updatePublishedMetaAd } from './meta-ads.js';
+import { retryIntakeJob } from './intake-retry.js';
 import { assertMetaAdDraftVersion, buildMetaAdDraftUpdate, normalizeMetaAdDraftChanges, normalizeMetaAdReviewChanges, safeMetaAdDetail, validateExistingMetaMediaUrl } from './meta-ads-agent-validation.js';
 import { normalizeMetaAdLocations, toMetaCustomGeoLocations } from './meta-ad-locations.js';
 import { requireSelectedMetaAdAccount, requireSelectedMetaAdset, validateMetaAdBudget } from './meta-ad-account-selection.js';
@@ -183,7 +184,7 @@ function parseInstagramCollaborators(raw) {
   const usernames = [];
   for (const name of entries) {
     if (!/^[A-Za-z0-9._]{1,30}$/.test(name) || name.startsWith('.') || name.endsWith('.') || name.includes('..')) {
-      return { usernames: [], error: `“${name}” is not a valid Instagram username. Use letters, numbers, periods or underscores.` };
+      return { usernames: [], error: `â€œ${name}â€ is not a valid Instagram username. Use letters, numbers, periods or underscores.` };
     }
     const normalized = name.toLowerCase();
     if (!seen.has(normalized)) { seen.add(normalized); usernames.push(name); }
@@ -533,7 +534,7 @@ async function requireUser(req, res, next) {
       return next();
     } catch (e) {
       console.error('[mcp auth] token lookup failed:', e?.message || e);
-      return res.status(503).json({ error: 'Login service unreachable — try again in a minute.' });
+      return res.status(503).json({ error: 'Login service unreachable â€” try again in a minute.' });
     }
   }
   try {
@@ -554,7 +555,7 @@ async function requireUser(req, res, next) {
       console.error('[auth] getUser failed:', error?.message || 'no user', '| status:', error?.status ?? '', '| code:', error?.code ?? '');
       const status = Number(error?.status);
       if (status >= 500 || status === 0 || /fetch failed|network error/i.test(error?.message || '')) {
-        return res.status(503).json({ error: 'Login service unreachable — try again in a minute.' });
+        return res.status(503).json({ error: 'Login service unreachable â€” try again in a minute.' });
       }
       return res.status(401).json({ error: 'Session expired' });
     }
@@ -562,7 +563,7 @@ async function requireUser(req, res, next) {
     next();
   } catch (e) {
     console.error('[auth] getUser threw:', e?.message || e);
-    return res.status(503).json({ error: 'Login service unreachable — try again in a minute.' });
+    return res.status(503).json({ error: 'Login service unreachable â€” try again in a minute.' });
   }
 }
 
@@ -588,7 +589,7 @@ function mcpScopeForRequest(req) {
 
 // --- Abuse guards: in-memory sliding-window limits (single instance) ---
 // Cheap endpoints get a wide burst allowance; money/queue endpoints are tight.
-// Each limiter owns a namespaced bucket — cheap-endpoint traffic can never
+// Each limiter owns a namespaced bucket â€” cheap-endpoint traffic can never
 // trip (or dodge) an unrelated endpoint's limit.
 const buckets = new Map();
 function limit({ windowMs, max, key, ns }) {
@@ -620,7 +621,7 @@ const burstLimit = limit({ windowMs: 60 * 1000, max: 180, ns: 'burst', key: (req
 const strictBurstLimit = limit({ windowMs: 60 * 1000, max: 30, ns: 'strict', key: (req) => `ip:${req.ip}` });
 const publishLimit = limit({ windowMs: 60 * 1000, max: 10, ns: 'pub', key: userKey });
 // Group scheduling makes one authenticated request per account. Keep a
-// dedicated bound high enough for a 20–25-account batch without weakening the
+// dedicated bound high enough for a 20â€“25-account batch without weakening the
 // immediate-publish limit.
 const scheduleRequestLimit = limit({ windowMs: 60 * 1000, max: 30, ns: 'schedule', key: userKey });
 // A Post All fan-out may legitimately submit dozens of independent account
@@ -636,7 +637,7 @@ const connectionsLimit = limit({ windowMs: 60 * 1000, max: 60, ns: 'conn', key: 
 const musicLimit = limit({ windowMs: 60 * 1000, max: 30, ns: 'music', key: userKey });
 const musicPreviewResourceLimit = limit({ windowMs: 60 * 1000, max: 1200, ns: 'music-preview', key: (req) => `ip:${req.ip}` });
 // The collaborator picker asks Meta on every settled keystroke, so it needs
-// more headroom than the other read endpoints — while still being bounded.
+// more headroom than the other read endpoints â€” while still being bounded.
 const igLookupLimit = limit({ windowMs: 60 * 1000, max: 120, ns: 'iglookup', key: userKey });
 const jobsLimit = limit({ windowMs: 60 * 1000, max: 180, ns: 'jobs', key: userKey });
 const callbackLimit = limit({ windowMs: 60 * 1000, max: 30, ns: 'cb', key: (req) => `ip:${req.ip}` });
@@ -825,7 +826,7 @@ function pumpPublishQueue() {
     activePublishes++;
     if (task.job) {
       task.job.startedAt = Date.now();
-      task.job.message = 'Publishing…';
+      task.job.message = 'Publishingâ€¦';
     }
     Promise.resolve().then(task.run).then(task.resolve, task.reject).finally(() => {
       activePublishes--;
@@ -849,7 +850,7 @@ setInterval(() => {
     const runningTooLong = j.startedAt && !['completed', 'failed'].includes(j.state) && now - j.startedAt > 20 * 60 * 1000;
     if (queuedTooLong || runningTooLong) {
       j.state = 'failed';
-      j.message = 'Publish timed out — check the platform, it may still have posted.';
+      j.message = 'Publish timed out â€” check the platform, it may still have posted.';
       j.completedAt = now;
     }
   }
@@ -871,7 +872,7 @@ app.get('/health', (_req, res) => res.set('Cache-Control', 'no-store').json({
   },
 }));
 
-// Public (unauthenticated) configuration status. Booleans only — never secrets.
+// Public (unauthenticated) configuration status. Booleans only â€” never secrets.
 // Lets admins/users diagnose why a platform (especially Meta) won't connect
 // without exposing keys. Used by the Connect page and uptime checks.
 app.get('/api/config', (_req, res) => res.set('Cache-Control', 'no-store').json({
@@ -1224,7 +1225,7 @@ app.get('/api/instagram/collaborators', requireUser, connectionsLimit, igLookupL
       if (found.ok) { account = found.account; usedConnection = usedConnection || connection.id; break; }
       reason = found.reason;
       // A token that cannot read other accounts will not do better on the next
-      // account — stop instead of burning one Graph call per connection.
+      // account â€” stop instead of burning one Graph call per connection.
       if (reason === 'permission') break;
     }
     if (!account) lastReason = reason;
@@ -1869,10 +1870,10 @@ app.patch('/api/automations/meta-ads/drafts/:id', requireUser, strictBurstLimit,
     let account;
     if (changes.budget_amount !== undefined) {
       // Never substitute the latest connection when the draft's original connection is gone.
-      if (!row.connection_id) return res.status(400).json({ error: 'The draft’s original Meta connection is missing. Reconnect and prepare a new draft.' });
+      if (!row.connection_id) return res.status(400).json({ error: 'The draftâ€™s original Meta connection is missing. Reconnect and prepare a new draft.' });
       const conn = await getLatestMetaAdConnection(req.user.id, row.connection_id);
       const userToken = conn?.encrypted_tokens ? String(decryptJson(conn.encrypted_tokens)?.access_token || '').trim() : '';
-      if (!userToken) return res.status(400).json({ error: 'Reconnect the draft’s original Meta connection before changing budget.' });
+      if (!userToken) return res.status(400).json({ error: 'Reconnect the draftâ€™s original Meta connection before changing budget.' });
       const assets = await fetchMetaAdAssets(userToken);
       account = requireSelectedMetaAdAccount(assets.adAccounts, row.ad_account_id);
     }
@@ -2079,7 +2080,7 @@ app.post('/api/automations/meta-ads/prepare', requireUser, strictBurstLimit, upl
       if (!requestedLocations.length) return resolved;
       return {
         ...resolved,
-        display_name: requestedLocations.map((item) => `${item.label} · ${item.radius_km} km`).join(' / '),
+        display_name: requestedLocations.map((item) => `${item.label} Â· ${item.radius_km} km`).join(' / '),
         country_code: requestedLocations.find((item) => item.country_code)?.country_code || resolved.country_code,
         locations: requestedLocations,
         geo_locations: toMetaCustomGeoLocations(requestedLocations),
@@ -2130,7 +2131,7 @@ app.post('/api/automations/meta-ads/prepare', requireUser, strictBurstLimit, upl
       ]);
       locationResolved = applyRequestedLocations(geo);
       if (!requestedLocations.length && !geo.matched) {
-        return res.status(400).json({ error: `Meta could not verify “${locationQuery}” as a specific audience location. Choose a location from the map instead of targeting a broader country.` });
+        return res.status(400).json({ error: `Meta could not verify â€œ${locationQuery}â€ as a specific audience location. Choose a location from the map instead of targeting a broader country.` });
       }
       finalMediaType = resolvedPost.media_type === 'image' ? 'image' : 'video';
       storagePath = `external:${resolvedPost.kind}:${resolvedPost.id}`;
@@ -2172,7 +2173,7 @@ app.post('/api/automations/meta-ads/prepare', requireUser, strictBurstLimit, upl
       ]);
       locationResolved = applyRequestedLocations(locationResolved);
       if (!requestedLocations.length && !locationResolved.matched) {
-        return res.status(400).json({ error: `Meta could not verify “${locationQuery}” as a specific audience location. Choose a location from the map instead of targeting a broader country.` });
+        return res.status(400).json({ error: `Meta could not verify â€œ${locationQuery}â€ as a specific audience location. Choose a location from the map instead of targeting a broader country.` });
       }
     }
 
@@ -3103,7 +3104,7 @@ app.get('/api/automations/meta-ads/posts', requireUser, burstLimit, async (req, 
 app.get('/api/automations/meta-ads/locations', requireUser, burstLimit, async (req, res) => {
   try {
     const q = String(req.query?.q || '').trim();
-    if (!q || q.length > 180) return res.status(400).json({ error: 'Provide a location query of 1–180 characters.' });
+    if (!q || q.length > 180) return res.status(400).json({ error: 'Provide a location query of 1â€“180 characters.' });
     const { userToken, conn } = await getMetaAdReadContext(req);
     const location = await resolveMetaGeoLocation(q, userToken);
     res.json({ location, connection_id: conn.id, warnings: location.matched ? [] : ['Unverified fallback country, not a confirmed location match.'] });
@@ -3116,7 +3117,7 @@ app.get('/api/automations/meta-ads/ad-library', requireUser, burstLimit, async (
   try {
     const q = String(req.query?.q || '').trim();
     const countryCode = String(req.query?.country_code || '').trim().toUpperCase();
-    if (!q || q.length > 180 || !/^[A-Z]{2}$/.test(countryCode)) return res.status(400).json({ error: 'Provide a query (1–180 characters) and two-letter country_code.' });
+    if (!q || q.length > 180 || !/^[A-Z]{2}$/.test(countryCode)) return res.status(400).json({ error: 'Provide a query (1â€“180 characters) and two-letter country_code.' });
     const { userToken, conn } = await getMetaAdReadContext(req);
     const result = await searchMetaAdLibrary({ searchTerms: [q], countryCode, userToken });
     res.json({ ...result, connection_id: conn.id, incomplete: true, warnings: ['Creative examples only; no performance or winning-ad insights. Results are capped and depend on permissions.'] });
@@ -3425,7 +3426,7 @@ app.delete('/api/account', requireUser, limit({ windowMs: 60 * 1000, max: 5, key
 function friendlySpeechWarning(error) {
   const detail = String(error?.message || error || '').toLowerCase();
   if (/badformat|failed to decode audio|unsupported.*audio|audio.*format/.test(detail)) {
-    return 'Speech analysis could not read this video’s audio format. Your captions were still generated from the prompt and video frames. For spoken words to be included, export the video with AAC audio in an MP4 file.';
+    return 'Speech analysis could not read this videoâ€™s audio format. Your captions were still generated from the prompt and video frames. For spoken words to be included, export the video with AAC audio in an MP4 file.';
   }
   if (/timeout|timed out|aborterror/.test(detail)) {
     return 'Speech analysis took too long, but your captions were still generated. Retry later if you want the spoken audio included.';
@@ -3557,7 +3558,7 @@ app.post('/api/ai/captions', requireUser, requireCaptionAiAccess, (req, res, nex
             catch (suggestionError) { console.warn('[ai] video alternative brand search failed:', String(suggestionError?.message || suggestionError).slice(0, 250)); }
           }
           return res.status(409).json({
-            error: `Caption generation stopped: the video could not be confidently matched to Stage 1 brand “${brandRecord.name}”. ${match.reason} Go back to Stage 1, select the correct brand/account group, then try again.`,
+            error: `Caption generation stopped: the video could not be confidently matched to Stage 1 brand â€œ${brandRecord.name}â€. ${match.reason} Go back to Stage 1, select the correct brand/account group, then try again.`,
             brandCheck: { verdict: match.verdict, confidence: match.confidence, reason: match.reason },
             brandSuggestions,
           });
@@ -3810,7 +3811,7 @@ app.post('/api/ai/feedback', requireUser, requireAiAccess, burstLimit, async (re
   }
 });
 
-// Brand memory — all local, zero LLM tokens.
+// Brand memory â€” all local, zero LLM tokens.
 app.get('/api/ai/brand-context', requireUser, burstLimit, async (req, res) => {
   if (!canUsePrivateBrandData(req.user)) {
     return res.status(403).json({ error: 'Saved brand profiles are unavailable for this account.' });
@@ -3852,7 +3853,7 @@ app.post('/api/ai/learn', requireUser, requireAiAccess, burstLimit, async (req, 
     const { resolveBrand, learnBrand } = await import('./brand-memory/index.js');
     const q = String(req.body?.brand || '').slice(0, 160);
     const hit = resolveBrand(q);
-    if (!hit) return res.status(404).json({ error: 'Brand not in database — nothing saved' });
+    if (!hit) return res.status(404).json({ error: 'Brand not in database â€” nothing saved' });
     const entry = learnBrand(hit.brand.id, {
       assetHint: String(req.body?.asset_description || '').slice(0, 200),
       finalCaption: String(req.body?.finalCaption || req.body?.caption || '').slice(0, 2000),
@@ -4026,7 +4027,7 @@ app.post('/api/meta/deauthorize', callbackLimit, express.urlencoded({ extended: 
   const fbUserId = String(req.metaSignedPayload?.user_id || '');
   // We store Page/IG ids, not the app-scoped user id, so attribute by
   // attempting token invalidation per Meta connection is not possible here;
-  // purge nothing blindly — user-bound rows are removed via Disconnect or
+  // purge nothing blindly â€” user-bound rows are removed via Disconnect or
   // the deletion email flow. Log for audit and confirm receipt to Meta.
   console.log(`Meta deauthorize: app user ${fbUserId} revoked access`);
   const code = crypto.randomUUID().slice(0, 8);
@@ -4036,7 +4037,7 @@ app.post('/api/meta/deauthorize', callbackLimit, express.urlencoded({ extended: 
   });
 });
 
-// First configured origin only — FRONTEND_URL may hold a comma list for
+// First configured origin only â€” FRONTEND_URL may hold a comma list for
 // CORS, but redirects need exactly one home. The fallback keeps OAuth
 // callbacks alive (redirect, not crash) even if the env var is unset.
 const FRONTEND_HOME = String(process.env.FRONTEND_URL || 'https://driftpostpage.vercel.app').split(',')[0].trim() || 'https://driftpostpage.vercel.app';
@@ -4059,7 +4060,7 @@ function burnState(state) {
   if (!n) throw new Error('Invalid OAuth state');
   const now = Date.now();
   for (const [k, exp] of usedStates) if (exp < now) usedStates.delete(k);
-  if (usedStates.has(n)) throw new Error('OAuth link already used — start over.');
+  if (usedStates.has(n)) throw new Error('OAuth link already used â€” start over.');
   usedStates.set(n, state.exp || now + 10 * 60 * 1000);
 }
 
@@ -4208,6 +4209,18 @@ app.post('/api/intake/preview-captions', requireUser, upload.fields([{ name: 'im
   }
 });
 
+app.post('/api/intake/drive/jobs/:jobId/retry', requireUser, strictBurstLimit, async (req, res) => {
+  if (!canUsePrivateBrandData(req.user)) return res.status(403).json({ error: 'Private team access required.' });
+  try {
+    const result = await retryIntakeJob(supabase, req.user.id, String(req.params.jobId || ''), {
+      confirmedUncertain: req.body?.confirmed_uncertain === true,
+    });
+    res.json(result);
+  } catch (error) {
+    res.status(error.cause?.status || 500).json({ error: error.message || 'Could not retry this job.', code: error.cause?.code || 'RETRY_FAILED' });
+  }
+});
+
 app.post('/api/intake/drive/jobs/:jobId/stop', requireUser, async (req, res) => {
   if (!canUsePrivateBrandData(req.user)) return res.status(403).json({ error: 'Private team access required.' });
   const jobId = String(req.params.jobId || '');
@@ -4227,7 +4240,7 @@ app.post('/api/intake/drive/jobs/:jobId/stop', requireUser, async (req, res) => 
     const staleBefore = Date.now() - 2 * 60 * 1000;
     const activelyPublishing = (rows || []).some((r) => r.status === 'publishing' && Date.parse(r.updated_at || 0) > staleBefore);
     if (activelyPublishing) {
-      return res.status(409).json({ error: 'Already publishing to the platforms — too late to stop.' });
+      return res.status(409).json({ error: 'Already publishing to the platforms â€” too late to stop.' });
     }
     if (destinations.length) {
       await supabase.from('scheduled_posts')
@@ -4252,7 +4265,7 @@ app.post('/api/intake/drive/jobs/:jobId/stop', requireUser, async (req, res) => 
 
 const LEGACY_BRAND_REVIEW_ERROR = 'Automatic brand verification stopped the post, but Driftpost could not save the result.';
 const hasBrandReviewData = (job) => !['stopped', 'send'].includes(job?.result?.review_decision?.action) && (
-  Array.isArray(job?.result?.brand_reviews) || (
+  job?.result?.review || Array.isArray(job?.result?.brand_reviews) || (
     job?.status === 'failed' && String(job?.error || '').includes(LEGACY_BRAND_REVIEW_ERROR)
   )
 );
@@ -4522,7 +4535,7 @@ app.get('/api/oauth/meta/callback', callbackLimit, async (req, res) => {
       : '';
     const pageNames = pages.slice(0, 6).map((page) => page.name).filter(Boolean);
     const pageLabel = pageNames.length
-      ? `; Pages: ${pageNames.join(', ')}${pages.length > pageNames.length ? ', …' : ''}`
+      ? `; Pages: ${pageNames.join(', ')}${pages.length > pageNames.length ? ', â€¦' : ''}`
       : '';
     back.searchParams.set('connected', 'meta');
     back.searchParams.set('connected_details', connectingFacebook
@@ -5019,9 +5032,9 @@ async function runPublish(job, conn, payload, body, userId) {
       const privacy = ['public', 'unlisted', 'private'].includes(body.yt_privacy || body.privacy)
         ? (body.yt_privacy || body.privacy) : 'private';
       if (file && String(file.mimetype || '').startsWith('image/')) {
-        throw new Error('YouTube only accepts video through its API. Use “Post photo as a video” in the YouTube card and it will be converted for you.');
+        throw new Error('YouTube only accepts video through its API. Use â€œPost photo as a videoâ€ in the YouTube card and it will be converted for you.');
       }
-      if (!file || !String(file.mimetype || '').startsWith('video/')) throw new Error('YouTube needs a video file — use “Post photo as a video” in the YouTube card to convert your photo.');
+      if (!file || !String(file.mimetype || '').startsWith('video/')) throw new Error('YouTube needs a video file â€” use â€œPost photo as a videoâ€ in the YouTube card to convert your photo.');
       if (allFiles.length > 1) throw new Error('YouTube takes 1 video per post');
       if (!title) throw new Error('YouTube needs a title');
       const categoryId = /^\d{1,3}$/.test(String(body.yt_category || '')) ? String(body.yt_category) : null;
@@ -5081,7 +5094,7 @@ async function runPublish(job, conn, payload, body, userId) {
         try {
           opts = JSON.parse(rawOpts);
         } catch {
-          throw new Error('X poll options were unreadable — turn the poll off or retype the answers');
+          throw new Error('X poll options were unreadable â€” turn the poll off or retype the answers');
         }
         if (Array.isArray(opts) && opts.length) {
           const clean = opts.map((o) => String(o || '').trim()).filter(Boolean);
@@ -5132,7 +5145,7 @@ async function runPublish(job, conn, payload, body, userId) {
        // Supabase while reviewing captions. Skip the re-upload
        // here; download to disk only when Facebook needs a file,
        // and hand a temporary signed URL straight to Meta.
-       // (Must be declared before isCarousel below — referencing it
+       // (Must be declared before isCarousel below â€” referencing it
        // earlier crashed every Facebook/Instagram publish.)
        const preUploaded = await (async () => {
          if (body.hasPreuploadedMedia !== '1') return null;
@@ -5531,9 +5544,13 @@ function scheduleMediaPaths(row) {
 }
 
 async function removeUnreferencedScheduleMedia(userId, rowId, paths) {
-  const { data } = await supabase.from('scheduled_posts')
+  const { data, error } = await supabase.from('scheduled_posts')
     .select('id, media, body, thumb_path').eq('user_id', userId)
-    .in('status', ['scheduled', 'publishing']).neq('id', rowId);
+    .in('status', ['scheduled', 'publishing', 'failed']).neq('id', rowId);
+  if (error) {
+    console.warn('[scheduler] media reference lookup failed; retaining files for safety');
+    return;
+  }
   const referenced = new Set((data || []).flatMap(scheduleMediaPaths));
   await removeStored([].concat(paths || []).filter((p) => !referenced.has(p)));
 }
@@ -5713,13 +5730,13 @@ app.post('/api/schedule', requireUser, strictBurstLimit, scheduleRequestLimit, m
     await cleanupTmp();
     return res.status(409).json({ error: `Connect a ${platform} account first` });
   }
-  // Quota: parked media lives in your Storage bucket — cap live schedules.
+  // Quota: parked media lives in your Storage bucket â€” cap live schedules.
   const { count: liveCount } = await supabase.from('scheduled_posts')
     .select('id', { count: 'exact', head: true })
     .eq('user_id', req.user.id).in('status', ['scheduled', 'publishing']);
   if ((liveCount || 0) >= 50) {
     await cleanupTmp();
-    return res.status(429).json({ error: 'Schedule limit reached (50) — cancel one or let some publish first.' });
+    return res.status(429).json({ error: 'Schedule limit reached (50) â€” cancel one or let some publish first.' });
   }
   // Park the media so the worker can rebuild the upload later.
   const prefix = `scheduled/${req.user.id}/${crypto.randomUUID()}`;
@@ -5797,7 +5814,7 @@ app.delete('/api/schedules/:id', requireUser, jobsLimit, async (req, res) => {
     .update({ status: 'cancelled', updated_at: new Date().toISOString() })
     .eq('id', row.id).eq('status', row.status).select('id');
   if (!cancelled || !cancelled.length) {
-    return res.status(409).json({ error: 'This post just started publishing — too late to cancel' });
+    return res.status(409).json({ error: 'This post just started publishing â€” too late to cancel' });
   }
   await removeUnreferencedScheduleMedia(row.user_id, row.id, scheduleMediaPaths(row));
   res.json({ ok: true });
@@ -5903,7 +5920,7 @@ async function runDueSchedules() {
       }, 60 * 1000);
       leaseHeartbeat.unref();
       try {
-        if (!conn) throw new Error('The connected account is gone — reconnect it.');
+        if (!conn) throw new Error('The connected account is gone â€” reconnect it.');
         const downloadScheduledFile = async (media, prefix, required = true) => {
           const { data: signed, error: signError } = await supabase.storage.from(BUCKET).createSignedUrl(media.path, 900);
           if (signError || !signed?.signedUrl) {
@@ -5996,7 +6013,7 @@ async function runDueSchedules() {
             else mediaRetained = true;
           }
         }
-        if (!mediaRetained) await removeUnreferencedScheduleMedia(row.user_id, row.id, scheduleMediaPaths(row));
+        if (published && !mediaRetained) await removeUnreferencedScheduleMedia(row.user_id, row.id, scheduleMediaPaths(row));
       } catch (e) {
         await Promise.all(downloadedPaths.map((file) => fs.unlink(file).catch(() => {})));
         await supabase.from('scheduled_posts').update({
@@ -6005,7 +6022,7 @@ async function runDueSchedules() {
           updated_at: new Date().toISOString(),
         }).eq('id', row.id);
         console.error('[scheduler] post failed', row.platform, row.id, String(e?.message || e).slice(0, 300));
-        await removeUnreferencedScheduleMedia(row.user_id, row.id, scheduleMediaPaths(row));
+        // Preserve media for an explicit retry. Cancellation/deletion cleans it.
       } finally {
         clearInterval(leaseHeartbeat);
       }

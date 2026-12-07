@@ -721,8 +721,9 @@ async function runClaimedIntakeJob(supabase, job) {
   const heartbeat = setInterval(() => { void supabase.from(TABLE).update({ updated_at: new Date().toISOString() }).eq('id', job.id).eq('status', 'processing'); }, 60_000);
   heartbeat.unref();
   let requeuedForRetry = false;
+  let sourceCopiedToPublishQueue = false;
   try {
-    await processIntakeJob(supabase, job, {
+    const outcome = await processIntakeJob(supabase, job, {
       table: TABLE,
       intakeKey: 'google_drive_intake_job_id',
       sourcePrefix: 'drive',
@@ -746,6 +747,7 @@ async function runClaimedIntakeJob(supabase, job) {
       },
       notify: async () => {},
     });
+    sourceCopiedToPublishQueue = !outcome?.stopped;
   } catch (error) {
     const message = String(error?.message || 'Could not prepare the automatic post.').slice(0, 800);
     const retries = Number(job.result?.auto_retries || 0);
@@ -775,7 +777,7 @@ async function runClaimedIntakeJob(supabase, job) {
     }
   } finally {
     clearInterval(heartbeat);
-    if (!requeuedForRetry && Array.isArray(job.result?.direct_storage_paths) && job.result.direct_storage_paths.length) {
+    if (!requeuedForRetry && sourceCopiedToPublishQueue && Array.isArray(job.result?.direct_storage_paths) && job.result.direct_storage_paths.length) {
       await supabase.storage.from(process.env.MEDIA_BUCKET || 'driftpost-media').remove(job.result.direct_storage_paths).catch(() => {});
     }
     intakeActive = Math.max(0, intakeActive - 1);
@@ -805,6 +807,16 @@ async function processQueued(supabase) {
 }
 
 export async function getDriveReviewFile(supabase, job) {
+  if (Array.isArray(job.result?.direct_storage_paths) && job.result.direct_storage_paths.length) {
+    const selected = job.result?.source_drive_files?.find((item) => item.id === job.drive_file_id)?.storage_path;
+    const path = selected || job.result.direct_storage_paths.find((item) => /\/\d{2}-/.test(item));
+    if (!path || !path.startsWith(`direct-intake/${job.owner_user_id}/`)) throw new Error('The original uploaded review media is unavailable. Upload the original file again.');
+    const { data, error } = await supabase.storage.from(process.env.MEDIA_BUCKET || 'driftpost-media').createSignedUrl(path, 900);
+    if (error || !data?.signedUrl) throw new Error('The uploaded media is no longer available in storage. Upload the original file again.');
+    const response = await fetch(data.signedUrl, { signal: AbortSignal.timeout(15 * 60 * 1000) });
+    if (!response.ok || !response.body) throw new Error('Could not load the uploaded media for review. Retry loading or upload the original file again.');
+    return response;
+  }
   const { data: connection, error } = await supabase.from(CONNECTIONS).select('*')
     .eq('user_id', job.owner_user_id).eq('status', 'connected').maybeSingle();
   if (error || !connection) throw new Error('The private Drive connection is unavailable. Reconnect Drive in Driftpost.');

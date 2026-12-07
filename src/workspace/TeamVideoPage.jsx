@@ -38,6 +38,8 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
   const [schedRepeatDays, setSchedRepeatDays] = useState(0);
   const [schedRepeatCount, setSchedRepeatCount] = useState(3);
   const [stoppingJobId, setStoppingJobId] = useState('');
+  const [retryingJobId, setRetryingJobId] = useState('');
+  const [checkPlatformJobId, setCheckPlatformJobId] = useState('');
   const [inboxOpen, setInboxOpen] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -381,6 +383,24 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
     } finally {
       setStoppingJobId('');
     }
+  };
+
+  const retryJob = async (jobId, confirmedUncertain = false) => {
+    if (retryingJobId) return;
+    setRetryingJobId(jobId);
+    setError(''); setNotice('');
+    try {
+      const result = await api(`/api/intake/drive/jobs/${encodeURIComponent(jobId)}/retry`, session.access_token, {
+        method: 'POST', body: { confirmed_uncertain: confirmedUncertain },
+      });
+      setCheckPlatformJobId('');
+      setNotice(result.preparation_retried ? 'Preparation queued again. No successful post will be repeated.'
+        : `Queued ${result.retried} failed destination(s). ${result.preserved} successful or non-retryable destination(s) left unchanged.`);
+      setDriveScanTick((tick) => tick + 1);
+    } catch (e) {
+      if (e.data?.code === 'CHECK_PLATFORM_FIRST') setCheckPlatformJobId(jobId);
+      setError(e.message || 'Could not retry the failed destinations.');
+    } finally { setRetryingJobId(''); }
   };
 
   const jobProgressPercent = (job) => {
@@ -872,6 +892,8 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
                   {driveScanError && <small className="drive-job-error">{driveScanError}</small>}
                   {driveJobs.length ? driveJobs.slice(0, 50).map((job) => {
                     const progress = job.result?.progress;
+                    const needsReview = !['send', 'stopped'].includes(job.result?.review_decision?.action)
+                      && (job.status === 'review' || job.result?.review || job.result?.brand_reviews?.length);
                     const percent = jobProgressPercent(job);
                     const isCarousel = job.result?.media_kind === 'carousel' || job.mime_type === 'image/carousel';
                     const dateStamp = new Date(job.updated_at || job.created_at).toLocaleString([], {
@@ -907,8 +929,15 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
                           </span>
                           <div className="dp-job-badges">
                             <em className={`drive-job-status ${job.status || 'unknown'}`}>
-                              {job.result?.brand_reviews?.length ? 'brand decision needed' : job.result?.review ? 'needs correction' : String(job.status || 'unknown').replaceAll('_', ' ')}
+                              {needsReview ? 'brand decision needed' : String(job.status || 'unknown').replaceAll('_', ' ')}
                             </em>
+                            {['failed', 'partial'].includes(job.status) && !needsReview
+                              && job.result?.review_decision?.action !== 'stopped' ? (
+                              <button type="button" className="dp-stop-btn" disabled={!!retryingJobId}
+                                onClick={() => retryJob(job.id)}>
+                                {retryingJobId === job.id ? 'Queueing retry…' : 'Retry failed destinations'}
+                              </button>
+                            ) : null}
                             {canStop && (
                               <button
                                 type="button"
@@ -935,21 +964,28 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
                             {progress.destinations.map((target) => `${target.platform} · ${target.account}: ${target.status}${target.error ? ` (${target.error})` : ''}`).join('  |  ')}
                           </small>
                         )}
+                        {checkPlatformJobId === job.id ? <div className="drive-job-review-reason">
+                          The previous platform response was interrupted. First check each failed account for an existing Reel/post.
+                          Successful destinations will not be retried. Only continue if the failed destinations have no published post.
+                          <button type="button" disabled={!!retryingJobId} onClick={() => retryJob(job.id, true)}>I checked — retry unposted destinations</button>
+                          <button type="button" onClick={() => setCheckPlatformJobId('')}>Cancel retry</button>
+                        </div> : null}
                         {!!job.result?.source_drive_files?.length && (
                           <details className="drive-job-files">
                             <summary>Carousel contents ({job.result.source_drive_files.length} images)</summary>
                             <small>{job.result.source_drive_files.map((item) => item.name).join(' · ')}</small>
                           </details>
                         )}
-                        {!!job.result?.brand_reviews?.length && (
+                        {!!job.result?.brand_reviews?.length && !!needsReview && (
                           <small className="drive-job-review-reason">
                             Automatic check stopped this post to avoid sending it to the wrong brand. {job.result.brand_reviews.map((item) => `${item.brand_name}: ${item.reason}`).join(' · ')}{' '}
                             <button type="button" onClick={() => onNavigate('team-video-review')}>Open review</button>
                           </small>
                         )}
-                        {!!job.result?.review && (
+                        {!!job.result?.review && !!needsReview && (
                           <small className="drive-job-review-reason">
-                            Automatic check stopped this post to avoid sending it to the wrong brand. {job.result?.review?.reason || job.error || 'Correct the filename or account mapping and upload again.'}
+                            Automatic check stopped this post to avoid sending it to the wrong brand. {job.result?.review?.reason || job.error || 'Choose the correct brand and destination before sending.'}{' '}
+                            <button type="button" onClick={() => onNavigate('team-video-review')}>Review suspected file</button>
                           </small>
                         )}
                         {job.error && !job.result?.review && <small className="drive-job-error">{job.error}</small>}

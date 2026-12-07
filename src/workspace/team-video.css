@@ -481,6 +481,19 @@
   resize: vertical;
 }
 
+.team-review-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.team-review-confirm input { flex: 0 0 auto; width: auto; margin-top: 3px; }
+.team-review-video { object-fit: contain; }
 .team-caption-editor textarea:focus,
 .team-caption-editor input:focus {
   outline: none;

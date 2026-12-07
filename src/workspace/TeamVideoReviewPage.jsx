@@ -1,5 +1,5 @@
 import MineralSurface from '../components/ui/MineralSurface.jsx';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, apiRequestUrl, PLATFORMS } from '../lib.js';
 import { mapResponse, requestCaptions } from '../stage2/ai.js';
 import { readStageSelection, saveCaptionDraft } from '../stage2/captionDraftScope.js';
@@ -10,7 +10,7 @@ import { WorkspaceNav } from './Workspace.jsx';
 const LEGACY_BRAND_REVIEW_ERROR = 'Automatic brand verification stopped the post, but Driftpost could not save the result.';
 const isHeld = (job) => !['stopped', 'send'].includes(job?.result?.review_decision?.action) && (
   job?.status === 'review'
-  || (job?.status === 'failed' && (Array.isArray(job?.result?.brand_reviews) || String(job?.error || '').includes(LEGACY_BRAND_REVIEW_ERROR)))
+  || (job?.status === 'failed' && (job?.result?.review || Array.isArray(job?.result?.brand_reviews) || String(job?.error || '').includes(LEGACY_BRAND_REVIEW_ERROR)))
 );
 const emptyCaptions = () => ({ instagram: { caption: '' }, facebook: { message: '' }, youtube: { title: '', description: '', tags: '' }, x: { text: '' } });
 
@@ -29,12 +29,29 @@ export default function TeamVideoReviewPage({ session, onNavigate, onSignOut, on
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [localMedia, setLocalMedia] = useState(null);
+  const [mediaAttempt, setMediaAttempt] = useState(0);
+  const [previewIndex, setPreviewIndex] = useState(0);
+  const [mediaLoading, setMediaLoading] = useState(false);
+  const [mediaError, setMediaError] = useState('');
+  const [reviewConfirmed, setReviewConfirmed] = useState(false);
+  const initializedJobRef = useRef('');
   const userId = session.user.id;
   const token = session.access_token;
   const selectedJob = jobs.find((job) => job.id === selectedId) || null;
   const selectedBrand = brands.find((brand) => brand.id === brandId) || null;
   const selectedConnections = useMemo(() => connections.filter((item) => connectionIds.includes(item.id)), [connections, connectionIds]);
   const selectedPlatforms = useMemo(() => [...new Set(selectedConnections.map((item) => item.platform))], [selectedConnections]);
+  const previewCount = selectedJob?.result?.source_drive_files?.length || localMedia?.files?.length || 1;
+  const missing = [];
+  if (!mediaFile) missing.push('Load and inspect the original media');
+  if (!selectedBrand) missing.push('Choose the correct saved brand');
+  if (!selectedConnections.length) missing.push('Choose connected destination accounts');
+  for (const platform of selectedPlatforms) {
+    const caption = platform === 'instagram' ? captions.instagram.caption : platform === 'facebook' ? captions.facebook.message : platform === 'youtube' ? captions.youtube.description : captions.x.text;
+    if (!String(caption || '').trim()) missing.push(`Add a ${platform} caption`);
+    if (platform === 'youtube' && !captions.youtube.title.trim()) missing.push('Add a YouTube title');
+  }
+  if (!reviewConfirmed) missing.push('Confirm you checked the media, brand and destinations');
 
   const refresh = useCallback(async () => {
     const data = await api('/api/intake/drive/jobs', token);
@@ -44,6 +61,11 @@ export default function TeamVideoReviewPage({ session, onNavigate, onSignOut, on
     const heldDrive = Array.isArray(data?.jobs) ? data.jobs.filter(isHeld).map((job) => ({ ...job, source: 'drive' })) : [];
     setJobs([...heldLocal, ...heldDrive]);
   }, [token, userId]);
+
+  useEffect(() => {
+    if (!selectedId && jobs.length) setSelectedId(jobs[0].id);
+  }, [jobs, selectedId]);
+  useEffect(() => { setPreviewIndex(0); }, [selectedId]);
 
   useEffect(() => {
     let live = true;
@@ -69,17 +91,23 @@ export default function TeamVideoReviewPage({ session, onNavigate, onSignOut, on
   useEffect(() => {
     let live = true;
     let objectUrl = '';
+    const controller = new AbortController();
     setMediaFile(null); setLocalMedia(null);
     setMediaUrl('');
-    if (!selectedJob) return undefined;
-    setError(''); setNotice(''); setCaptions(emptyCaptions());
-    const suggested = selectedJob.result?.suggested_brands || [];
-    const initialBrand = suggested[0]?.id || selectedJob.result?.brand_reviews?.[0]?.brand_id || selectedJob.result?.brand_id || '';
-    setBrandId(initialBrand);
-    setConnectionIds(selectedJob.result?.destination_connection_ids || []);
+    if (!selectedJob) { setMediaLoading(false); return undefined; }
+    setMediaLoading(true); setMediaError(''); setReviewConfirmed(false);
+    const selectionKey = `${userId}:${selectedJob.source}:${selectedJob.id}`;
+    if (initializedJobRef.current !== selectionKey) {
+      initializedJobRef.current = selectionKey;
+      setError(''); setNotice(''); setCaptions(emptyCaptions());
+      const suggested = selectedJob.result?.suggested_brands || [];
+      const initialBrand = suggested[0]?.id || selectedJob.result?.brand_reviews?.[0]?.brand_id || selectedJob.result?.brand_id || '';
+      setBrandId(initialBrand);
+      setConnectionIds(selectedJob.result?.destination_connection_ids || []);
+    }
     const loadBrowserFile = async () => {
       const saved = await readVault(`driftpost-team-video-job:${userId}:${selectedJob.id}`);
-      const entry = saved?.files?.find((item) => item?.blob instanceof Blob);
+      const entry = saved?.files?.filter((item) => item?.blob instanceof Blob)?.[previewIndex];
       if (!entry) throw new Error('This browser-uploaded video is no longer available. Select it again in Team Video.');
       if (!live) return;
       setLocalMedia(saved);
@@ -87,7 +115,7 @@ export default function TeamVideoReviewPage({ session, onNavigate, onSignOut, on
       objectUrl = URL.createObjectURL(file);
       setMediaFile(file); setMediaUrl(objectUrl);
     };
-    const loadDriveFile = () => fetch(apiRequestUrl(`/api/intake/drive/jobs/${encodeURIComponent(selectedJob.id)}/media`), { headers: { Authorization: `Bearer ${token}` } })
+    const loadDriveFile = () => fetch(apiRequestUrl(`/api/intake/drive/jobs/${encodeURIComponent(selectedJob.id)}/media?index=${previewIndex}`), { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(body.error || 'Could not load the stopped video.'); }
         return response.blob();
@@ -97,18 +125,26 @@ export default function TeamVideoReviewPage({ session, onNavigate, onSignOut, on
         const file = new File([blob], selectedJob.file_name || 'held-video.mp4', { type: blob.type || selectedJob.mime_type || 'video/mp4' });
         objectUrl = URL.createObjectURL(file);
         setMediaFile(file); setMediaUrl(objectUrl);
-      }).catch((e) => { if (live) setError(e.message || 'Could not load the video.'); });
-    if (selectedJob.source === 'browser') void loadBrowserFile().catch((e) => { if (live) setError(e.message || 'Could not load the video.'); });
-    else loadDriveFile();
-    return () => { live = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
-  }, [selectedId, selectedJob?.id, selectedJob?.source, token, userId]);
+      });
+    const load = selectedJob.source === 'browser' ? loadBrowserFile() : loadDriveFile();
+    void load.catch((e) => { if (live && !controller.signal.aborted) setMediaError(e.message || 'Could not load the media.'); })
+      .finally(() => { if (live) setMediaLoading(false); });
+    return () => { live = false; controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [selectedId, selectedJob?.id, selectedJob?.source, token, userId, mediaAttempt, previewIndex]);
 
-  const toggleConnection = (id) => setConnectionIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
-  const updateCaption = (platform, field, value) => setCaptions((current) => ({ ...current, [platform]: { ...current[platform], [field]: value } }));
+  const toggleConnection = (id) => {
+    setReviewConfirmed(false);
+    setConnectionIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
+  };
+  const updateCaption = (platform, field, value) => {
+    setReviewConfirmed(false);
+    setCaptions((current) => ({ ...current, [platform]: { ...current[platform], [field]: value } }));
+  };
 
   const generate = async () => {
     if (!mediaFile || !selectedBrand || !selectedPlatforms.length) return setError('Load the video, select the suspected brand, and choose destinations first.');
     setBusy('generate'); setError(''); setNotice('');
+    setReviewConfirmed(false);
     try {
       const generated = await requestCaptions(token, {
         brief: `Review and write concise, accurate captions for this held video. Suggested brand: ${selectedBrand.name}.`,
@@ -134,6 +170,7 @@ export default function TeamVideoReviewPage({ session, onNavigate, onSignOut, on
 
   const decide = async (action) => {
     if (!selectedJob || busy) return;
+    if (action === 'send' && missing.length) return setError(missing.join(' · '));
     if (action === 'send' && (!selectedBrand || !connectionIds.length)) return setError('Choose a brand and at least one destination before sending.');
     setBusy(action); setError(''); setNotice('');
     try {
@@ -216,7 +253,7 @@ export default function TeamVideoReviewPage({ session, onNavigate, onSignOut, on
       {loading ? <section className="team-review-loading" role="status"><span className="team-review-loading-mark" aria-hidden="true" /><div><b>Loading review inbox</b><small>Checking held videos and destination accounts…</small></div></section> : <div className="team-review-layout">
         <MineralSurface className="bg-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.12} glowRadius={22}><aside className="team-review-list" aria-label="Stopped videos">
           {!jobs.length && <p className="team-video-empty">No videos are waiting for a brand decision.</p>}
-          {jobs.map((job) => <button type="button" key={job.id} className={`team-review-job${selectedId === job.id ? ' active' : ''}`} onClick={() => setSelectedId(job.id)}>
+          {jobs.map((job) => <button type="button" disabled={!!busy} key={job.id} className={`team-review-job${selectedId === job.id ? ' active' : ''}`} onClick={() => setSelectedId(job.id)}>
             <b>{job.file_name}</b><small>{job.account_name} · {new Date(job.updated_at || job.created_at).toLocaleString()}</small>
             {(job.result?.brand_reviews || []).map((review) => <small className="team-review-reason" key={review.brand_id}>{review.brand_name}: {review.reason}</small>)}
             {(job.result?.suggested_brands || []).length > 0 && <small>AI alternatives: {job.result.suggested_brands.map((item) => item.name).join(', ')}</small>}
@@ -225,17 +262,27 @@ export default function TeamVideoReviewPage({ session, onNavigate, onSignOut, on
         <MineralSurface className="bg-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.12} glowRadius={22}><section className="team-review-detail" aria-label="Video review detail">
           {!selectedJob ? <div className="team-review-empty"><b>Select a stopped video</b><span>Its AI stop reason, video, brand options and destination controls will appear here.</span></div> : <>
             <div className="team-review-title"><div><span>STOPPED · NOT PUBLISHED</span><h2>{selectedJob.file_name}</h2></div><button type="button" className="team-review-stop" onClick={() => decide('stop')} disabled={!!busy}>{busy === 'stop' ? 'Stopping…' : 'Stop'}</button></div>
-            <div className="team-review-reasons">{(selectedJob.result?.brand_reviews || []).map((item) => <p key={item.brand_id}><b>{item.brand_name}</b> · {item.verdict} ({Math.round((Number(item.confidence) || 0) * 100)}%): {item.reason}</p>)}{selectedJob.error && <p>{selectedJob.error}</p>}</div>
-            {mediaUrl ? <video className="team-review-video" controls playsInline preload="metadata" src={mediaUrl} /> : <p className="team-video-empty">Loading video…</p>}
-            <label className="team-review-field"><span>Brand to publish as</span><select value={brandId} onChange={(event) => { setBrandId(event.target.value); setCaptions(emptyCaptions()); }}><option value="">Choose a saved brand</option>{brands.map((brand) => <option key={brand.id} value={brand.id}>{brand.name}{(selectedJob.result?.suggested_brands || []).some((item) => item.id === brand.id) ? ' · AI suggested' : ''}</option>)}</select></label>
+            <div className="team-review-reasons">{(selectedJob.result?.brand_reviews || []).map((item) => <p key={item.brand_id}><b>{item.brand_name}</b> · {item.verdict} ({Math.round((Number(item.confidence) || 0) * 100)}%): {item.reason}</p>)}{selectedJob.result?.review?.reason && <p>{selectedJob.result.review.reason}</p>}{selectedJob.error && <p>{selectedJob.error}</p>}</div>
+            {mediaUrl ? mediaFile?.type?.startsWith('image/') ? <img className="team-review-video" src={mediaUrl} alt="Original held media for brand review" /> : <video className="team-review-video" controls playsInline preload="metadata" src={mediaUrl} /> : <div className="team-video-empty">
+              <p>{mediaLoading ? 'Loading original media…' : mediaError || 'Original media is unavailable.'}</p>
+              {!mediaLoading && <button type="button" onClick={() => setMediaAttempt((attempt) => attempt + 1)}>Retry loading original media</button>}
+            </div>}
+            {previewCount > 1 && <div className="team-review-actions">
+              <button type="button" disabled={!!busy || previewIndex === 0} onClick={() => setPreviewIndex((index) => index - 1)}>Previous image</button>
+              <span>Image {previewIndex + 1} of {previewCount} — inspect every image before approving</span>
+              <button type="button" disabled={!!busy || previewIndex >= previewCount - 1} onClick={() => setPreviewIndex((index) => index + 1)}>Next image</button>
+            </div>}
+            <label className="team-review-field"><span>Brand to publish as</span><select disabled={!!busy} value={brandId} onChange={(event) => { setBrandId(event.target.value); setCaptions(emptyCaptions()); setReviewConfirmed(false); }}><option value="">Choose a saved brand</option>{brands.map((brand) => <option key={brand.id} value={brand.id}>{brand.name}{(selectedJob.result?.suggested_brands || []).some((item) => item.id === brand.id) ? ' · AI suggested' : ''}</option>)}</select></label>
             <fieldset className="team-review-accounts"><legend>Destination accounts</legend>{PLATFORMS.flatMap((platform) => {
               const accounts = connections.filter((item) => item.platform === platform.id);
               if (!accounts.length) return [];
-              return [<div key={platform.id}><b>{platform.name}</b>{accounts.map((account) => <label key={account.id}><input type="checkbox" checked={connectionIds.includes(account.id)} onChange={() => toggleConnection(account.id)} />{account.account_name || platform.name}</label>)}</div>];
+              return [<div key={platform.id}><b>{platform.name}</b>{accounts.map((account) => <label key={account.id}><input type="checkbox" disabled={!!busy} checked={connectionIds.includes(account.id)} onChange={() => toggleConnection(account.id)} />{account.account_name || platform.name}</label>)}</div>];
             })}</fieldset>
             <div className="team-review-caption-head"><div><h3>Captions</h3><p>Generate for the chosen brand or edit each destination directly.</p></div><button type="button" onClick={generate} disabled={busy === 'generate' || !mediaFile || !brandId || !connectionIds.length}>{busy === 'generate' ? 'Analyzing…' : 'Generate with AI'}</button></div>
             {selectedPlatforms.map((platform) => <div className="team-review-caption" key={platform}><b>{PLATFORMS.find((item) => item.id === platform)?.name || platform}</b>{platform === 'youtube' && <input aria-label="YouTube title" maxLength={100} placeholder="Video title" value={captions.youtube.title} onChange={(event) => updateCaption('youtube', 'title', event.target.value)} />}<textarea aria-label={`${platform} caption`} rows={4} maxLength={platform === 'instagram' ? 2200 : platform === 'x' ? 280 : undefined} placeholder={`Write the ${platform} caption…`} value={platform === 'instagram' ? captions.instagram.caption : platform === 'facebook' ? captions.facebook.message : platform === 'youtube' ? captions.youtube.description : captions.x.text} onChange={(event) => updateCaption(platform, platform === 'instagram' ? 'caption' : platform === 'facebook' ? 'message' : platform === 'youtube' ? 'description' : 'text', event.target.value)} /></div>)}
-            <div className="team-review-actions"><button type="button" className="team-review-send" onClick={() => decide('send')} disabled={!!busy || !mediaFile}>{busy === 'send' ? 'Queueing…' : 'Send'}</button><button type="button" className="team-review-stop" onClick={() => decide('stop')} disabled={!!busy}>Stop — do not publish</button></div>
+            <label className="team-review-confirm"><input type="checkbox" disabled={!!busy || !mediaFile} checked={reviewConfirmed} onChange={(event) => setReviewConfirmed(event.target.checked)} /> I inspected the original media and confirm this brand, captions and destination accounts are correct.</label>
+            {missing.length > 0 && <div className="team-review-reasons" aria-live="polite"><b>Before sending</b><ul>{missing.map((item) => <li key={item}>{item}</li>)}</ul></div>}
+            <div className="team-review-actions"><button type="button" className="team-review-send" onClick={() => decide('send')} disabled={!!busy || missing.length > 0}>{busy === 'send' ? 'Queueing…' : 'Approve & send to selected accounts'}</button><button type="button" className="team-review-stop" onClick={() => decide('stop')} disabled={!!busy}>Stop — do not publish</button></div>
           </>}
         </section></MineralSurface>
       </div>}
