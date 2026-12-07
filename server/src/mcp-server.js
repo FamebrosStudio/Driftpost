@@ -57,7 +57,10 @@ export function rankMetaAssetCandidates(items, query) {
       const normalizedName = `${name} ${context}`.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
       const candidateTokens = new Set(normalizedName.split(/\s+/).filter(Boolean));
       const matchedTokens = terms.filter((token) => candidateTokens.has(token));
-      const exact = normalizedName.includes(normalizedQuery) || normalizedQuery.includes(normalizedName);
+      const compactName = normalizedName.replace(/ /g, '');
+      const compactQuery = normalizedQuery.replace(/ /g, '');
+      const usernameCompact = String(item?.instagram_username || '').toLowerCase().replace(/^@/, '').replace(/[^a-z0-9]/g, '');
+      const exact = normalizedName.includes(normalizedQuery) || normalizedQuery.includes(normalizedName) || compactName === compactQuery || usernameCompact === compactQuery;
       const score = exact ? 1 : (terms.length ? matchedTokens.length / terms.length : 0);
       return {
         ...item,

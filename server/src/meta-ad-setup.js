@@ -10,7 +10,8 @@ export function resolveMetaSetupAsset(items, { id, name } = {}) {
   }
   const query = normalized(name);
   if (!query) return { selected: null, status: 'choose', candidates: rows.slice(0, 12) };
-  const exact = rows.filter((item) => normalized(item.name) === query);
+  const compact = (value) => normalized(value).replace(/ /g, '');
+  const exact = rows.filter((item) => normalized(item.name) === query || compact(item.name) === compact(query) || (item.instagram_username && compact(item.instagram_username) === compact(query)));
   if (exact.length === 1) return { selected: exact[0], status: 'resolved', candidates: exact };
   const terms = query.split(' ');
   const ranked = rows.map((item) => {
@@ -85,7 +86,7 @@ export async function resolveMetaAdSetup(args, request) {
   }
   const missing = [
     ...(!account.selected ? ['Choose/confirm the ad account from account candidates.'] : []),
-    ...(!page.selected ? ['Choose/confirm a Facebook Page separately. An ad account name is not a Page name.'] : []),
+    ...(!page.selected ? [args.page_name ? `The exact Page "${args.page_name}" was not returned in the accessible Page inventory (${pages.length} Pages checked).${page.candidates[0] ? ` Closest unverified candidate: ${page.candidates[0].name}. Do not substitute it.` : ''} Ask for the exact Page name/ID or a reconnect granting access to that Page.` : 'Choose/confirm a Facebook Page separately. An ad account name is not a Page name.'] : []),
     ...(campaign && !campaign.selected ? ['Confirm the existing campaign candidate.'] : []),
     ...(args.existing_media_url && !['verified', 'resolved'].includes(media.status) ? ['Use creative verified for the chosen Page, or upload your own original media.'] : []),
   ];

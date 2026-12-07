@@ -152,15 +152,20 @@ function normalizeAdAccount(acc, scopeHint = null, portfolio = null) {
   };
 }
 
+async function fetchAssetRows(url, label) {
+  try { return { data: await fetchAllMetaPages(url, label) }; }
+  catch { return graphFetchJson(url, {}, 20000); }
+}
+
 export async function fetchMetaAdAssets(userToken) {
-  const adAccountsUrl = `${ADS_GRAPH}/me/adaccounts?fields=${encodeURIComponent(AD_ACCOUNT_FIELDS)}&limit=50&access_token=${encodeURIComponent(userToken)}`;
-  const businessesUrl = `${ADS_GRAPH}/me/businesses?fields=${encodeURIComponent(`id,name,owned_ad_accounts.limit(50){${AD_ACCOUNT_FIELDS}},client_ad_accounts.limit(50){${AD_ACCOUNT_FIELDS}}`)}&limit=25&access_token=${encodeURIComponent(userToken)}`;
-  const pagesUrl = `${ADS_GRAPH}/me/accounts?fields=id,name,instagram_business_account{id,username},whatsapp_number&limit=50&access_token=${encodeURIComponent(userToken)}`;
+  const adAccountsUrl = `${ADS_GRAPH}/me/adaccounts?fields=${encodeURIComponent(AD_ACCOUNT_FIELDS)}&limit=100&access_token=${encodeURIComponent(userToken)}`;
+  const businessesUrl = `${ADS_GRAPH}/me/businesses?fields=${encodeURIComponent(`id,name,owned_ad_accounts.limit(50){${AD_ACCOUNT_FIELDS}},client_ad_accounts.limit(50){${AD_ACCOUNT_FIELDS}},owned_pages{id,name,instagram_business_account{id,username},whatsapp_number},client_pages{id,name,instagram_business_account{id,username},whatsapp_number}`)}&limit=25&access_token=${encodeURIComponent(userToken)}`;
+  const pagesUrl = `${ADS_GRAPH}/me/accounts?fields=id,name,instagram_business_account{id,username},whatsapp_number&limit=100&access_token=${encodeURIComponent(userToken)}`;
 
   const [adAccountsResult, businessesResult, pagesResult] = await Promise.allSettled([
-    graphFetchJson(adAccountsUrl, {}, 20000),
-    graphFetchJson(businessesUrl, {}, 20000),
-    graphFetchJson(pagesUrl, {}, 20000),
+    fetchAssetRows(adAccountsUrl, 'Ad accounts'),
+    fetchAssetRows(businessesUrl, 'Businesses'),
+    fetchAssetRows(pagesUrl, 'Facebook Pages'),
   ]);
   const assetErrors = [];
   const settledData = (result, label) => {
@@ -205,17 +210,28 @@ export async function fetchMetaAdAssets(userToken) {
   };
   const adAccounts = [...byId.values()].sort((a, b) => rank(a) - rank(b));
 
-  const pages = (pagesRes.data || []).map((page) => ({
-    id: String(page.id || ''),
-    name: String(page.name || 'Facebook Page'),
-    instagram_actor_id: page.instagram_business_account?.id ? String(page.instagram_business_account.id) : '',
-    instagram_username: page.instagram_business_account?.username ? `@${page.instagram_business_account.username}` : '',
-    whatsapp_number: String(page.whatsapp_number || ''),
-  }));
+  const pageById = new Map();
+  const addPage = (page) => {
+    if (!page?.id) return;
+    const id = String(page.id);
+    const prior = pageById.get(id);
+    pageById.set(id, {
+      id,
+      name: String(page.name || prior?.name || 'Facebook Page'),
+      instagram_actor_id: page.instagram_business_account?.id ? String(page.instagram_business_account.id) : prior?.instagram_actor_id || '',
+      instagram_username: page.instagram_business_account?.username ? `@${page.instagram_business_account.username}` : prior?.instagram_username || '',
+      whatsapp_number: String(page.whatsapp_number || prior?.whatsapp_number || ''),
+    });
+  };
+  for (const page of pagesRes.data || []) addPage(page);
+  for (const biz of businessesRes.data || []) {
+    for (const edge of ['owned_pages', 'client_pages']) for (const page of biz?.[edge]?.data || []) addPage(page);
+  }
+  const pages = [...pageById.values()];
 
   const assetWarnings = [];
   if (adAccountsRes.paging?.next || businessesRes.paging?.next || pagesRes.paging?.next
-    || (businessesRes.data || []).some((biz) => biz.owned_ad_accounts?.paging?.next || biz.client_ad_accounts?.paging?.next)) {
+    || (businessesRes.data || []).some((biz) => biz.owned_ad_accounts?.paging?.next || biz.client_ad_accounts?.paging?.next || biz.owned_pages?.paging?.next || biz.client_pages?.paging?.next)) {
     assetWarnings.push('Meta asset discovery is capped; additional accounts, portfolios or Pages may exist. Counts describe discovered assets, not complete Meta totals.');
   }
   return { adAccounts, pages, assetErrors, assetWarnings };
