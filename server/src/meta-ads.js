@@ -889,15 +889,32 @@ async function callAiJson({ systemText, userMsg, images = [], maxTokens = 1100, 
     temperature,
   });
 
-  const res = await fetch(provider.config.chatUrl, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${provider.apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(60000),
-  });
+  let res = null;
+  let lastErr = null;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      res = await fetch(provider.config.chatUrl, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${provider.apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(90000),
+      });
+      if (res.ok || attempt === 3 || ![408, 429, 500, 502, 503, 504].includes(res.status)) break;
+      await res.text().catch(() => '');
+      await new Promise((r) => setTimeout(r, attempt * 1500));
+    } catch (err) {
+      lastErr = err;
+      if (attempt < 3) {
+        await new Promise((r) => setTimeout(r, attempt * 1500));
+        continue;
+      }
+      throw new Error('Temporary connection issue reaching the AI provider while analyzing the ad. Please retry.');
+    }
+  }
+  if (!res) throw lastErr || new Error('AI analysis request failed.');
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data?.error?.message || `AI analysis failed (${res.status})`);

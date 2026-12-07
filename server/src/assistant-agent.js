@@ -447,10 +447,44 @@ function savePendingAction({ userId, name, args, snapshot = null }) {
   return id;
 }
 
+function isTransientAiFetchError(err, status = 0) {
+  if (status === 429 || status === 408 || status >= 500) return true;
+  const msg = String(err?.message || '').toLowerCase();
+  const code = String(err?.cause?.code || err?.code || '').toLowerCase();
+  const name = String(err?.name || '').toLowerCase();
+  return (
+    name === 'timeouterror'
+    || name === 'aborterror'
+    || /fetch failed|timeout|timed out|aborted|econnreset|etimedout|enotfound|eai_again|socket|network|und_err/i.test(`${msg} ${code}`)
+  );
+}
+
+async function fetchAiWithRetry(url, init, { timeoutMs = 75000, attempts = 3 } = {}) {
+  let lastErr = null;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      const res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+      if (res.ok || attempt === attempts || !isTransientAiFetchError(null, res.status)) {
+        return res;
+      }
+      await res.text().catch(() => '');
+      await new Promise((r) => setTimeout(r, attempt * 1200));
+    } catch (err) {
+      lastErr = err;
+      if (attempt < attempts && isTransientAiFetchError(err)) {
+        await new Promise((r) => setTimeout(r, attempt * 1200));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastErr || new Error('Temporary connection issue reaching the AI provider. Please retry.');
+}
+
 async function runWebSearch(query) {
   const provider = resolveProvider();
   if (!provider.hasKey) throw new Error(`AI is not configured yet (${provider.apiKeyEnv} missing).`);
-  const res = await fetch(provider.config.responsesUrl, {
+  const res = await fetchAiWithRetry(provider.config.responsesUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${provider.apiKey}` },
     body: JSON.stringify(buildSearchBody({
@@ -460,8 +494,7 @@ async function runWebSearch(query) {
       maxTokens: 900,
       temperature: 0.2,
     })),
-    signal: AbortSignal.timeout(45000),
-  });
+  }, { timeoutMs: 60000, attempts: 2 });
   const payload = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(String(payload?.error?.message || payload?.error || `Web search failed (${res.status}).`).slice(0, 300));
@@ -488,7 +521,7 @@ async function runWebSearch(query) {
   return { summary: text.slice(0, 6000), sources: citations.slice(0, 12) };
 }
 
-async function requestCompletion(provider, messages, tools) {
+async function requestCompletionOnce(provider, messages, tools) {
   const model = provider.model;
   const body = {
     model,
@@ -502,21 +535,42 @@ async function requestCompletion(provider, messages, tools) {
   }
   if (supportsTemperature(model)) body.temperature = 0.25;
   if (provider.id === 'openai') body.store = false;
-  const res = await fetch(provider.config.chatUrl, {
+  const res = await fetchAiWithRetry(provider.config.chatUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${provider.apiKey}` },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(45000),
-  });
+  }, { timeoutMs: 75000, attempts: 3 });
   const payload = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(String(payload?.error?.message || payload?.error || `AI request failed (${res.status}).`).slice(0, 300));
+    const err = new Error(String(payload?.error?.message || payload?.error || `AI request failed (${res.status}).`).slice(0, 300));
+    err.status = res.status;
+    throw err;
   }
   const message = payload.choices?.[0]?.message;
   if (!message || (typeof message.content !== 'string' && !Array.isArray(message.tool_calls))) {
     throw new Error('AI returned an empty assistant response.');
   }
   return message;
+}
+
+async function requestCompletion(provider, messages, tools) {
+  try {
+    return await requestCompletionOnce(provider, messages, tools);
+  } catch (primaryErr) {
+    if (isTransientAiFetchError(primaryErr, primaryErr?.status || 0)) {
+      const fallbackId = provider.id === 'openai' ? 'xai' : 'openai';
+      const fallback = resolveProvider({ ...process.env, AI_PROVIDER: fallbackId });
+      if (fallback.hasKey) {
+        try {
+          return await requestCompletionOnce(fallback, messages, tools);
+        } catch {
+          // Fall through to clean error below
+        }
+      }
+      throw new Error('Temporary connection issue reaching the AI provider. Please send your message again.');
+    }
+    throw primaryErr;
+  }
 }
 
 export async function runAssistantTurn({
