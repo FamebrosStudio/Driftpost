@@ -24,7 +24,7 @@ import { learnedVoice, markLatestUsed, markUsed, recordGeneration } from './capt
 import { consentState, forgetUser, hasPersonalisationConsent, recordConsent, POLICY_VERSION, PURPOSES } from './consent.js';
 import { setVideoThumbnail, uploadVideoResumable, validAccessToken } from './youtube-upload.js';
 import { deleteFacebookPost, discoverInstagramAccount, exchangeMetaCode, facebookAuthorizationUrl, getMetaPages, longLivedToken, metaAuthorizationUrl, metaBusinessLoginUrl, metaConnectionErrorMessage, publishFacebook, publishInstagram, subscribeInstagramWebhooks, sendInstagramPrivateReply, subscribeFacebookWebhooks } from './meta.js';
-import { ALLOWED_OBJECTIVES, analyzeAdMedia, analyzeExistingMetaPost, CONVERSATION_PLATFORMS, DEFAULT_PLACEMENTS, extractVideoThumbnailBuffer, fetchMetaAdAssets, fetchMetaAdsets, fetchMetaCampaigns, fetchMetaMe, fromMinorBudget, generateEngagementAdCopy, listPageRecentMedia, metaAdsAuthorizationUrl, pauseMetaAdCampaign, publishWithFundingCascade, resolveExistingMetaVideoLink, resolveMetaGeoLocation, resolveMetaInterests, searchMetaAdLibrary, updatePublishedMetaAd } from './meta-ads.js';
+import { ALLOWED_OBJECTIVES, analyzeAdMedia, analyzeExistingMetaPost, CONVERSATION_PLATFORMS, DEFAULT_PLACEMENTS, extractVideoThumbnailBuffer, fetchMetaAdAssets, fetchMetaAdsets, fetchMetaCampaigns, fetchMetaMe, fromMinorBudget, generateEngagementAdCopy, listPageRecentMedia, metaAdsAuthorizationUrl, pauseMetaAdCampaign, publishWithFundingCascade, partnershipAdPermissionStatus, resolveExistingMetaVideoLink, resolveMetaGeoLocation, resolveMetaInterests, searchMetaAdLibrary, updatePublishedMetaAd } from './meta-ads.js';
 import { retryIntakeJob } from './intake-retry.js';
 import { assertMetaAdDraftVersion, buildMetaAdDraftUpdate, normalizeMetaAdDraftChanges, normalizeMetaAdReviewChanges, safeMetaAdDetail, validateExistingMetaMediaUrl } from './meta-ads-agent-validation.js';
 import { normalizeMetaAdLocations, toMetaCustomGeoLocations } from './meta-ad-locations.js';
@@ -3060,6 +3060,18 @@ app.get('/api/automations/meta-ads/interests', requireUser, burstLimit, async (r
   }
 });
 
+app.get('/api/automations/meta-ads/partnership-status', requireUser, burstLimit, async (req, res) => {
+  try {
+    const { userToken, conn, assets } = await getMetaAdReadContext(req);
+    const pageId = String(req.query?.page_id || '').trim();
+    const page = assets.pages.find((item) => item.id === pageId);
+    if (!page) return res.status(400).json({ error: 'Select a verified Page first.' });
+    const status = await partnershipAdPermissionStatus({ pageId, instagramActorId: page.instagram_actor_id || '', userToken });
+    res.json({ ...status, page_id: page.id, page_name: page.name, connection_id: conn.id });
+  } catch (error) {
+    res.status(error.status || 502).json({ error: error.message || 'Could not verify collaboration-ad permission.' });
+  }
+});
 app.get('/api/automations/meta-ads/media-check', requireUser, burstLimit, async (req, res) => {
   try {
     const pageId = String(req.query?.page_id || '').trim();

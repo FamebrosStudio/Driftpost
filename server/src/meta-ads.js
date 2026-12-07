@@ -387,6 +387,38 @@ export async function listPageRecentMedia({ pageId, instagramActorId, userToken 
   return items.sort((a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime()).slice(0, 30);
 }
 
+export async function partnershipAdPermissionStatus({ pageId, instagramActorId, userToken }) {
+  const fields = [];
+  try {
+    const debug = await graphFetchJson(`${ADS_GRAPH}/debug_token?input_token=${encodeURIComponent(userToken)}&access_token=${encodeURIComponent(userToken)}`, {}, 15000);
+    const scopes = new Set(String(debug.data?.scopes || []).map((item) => String(item)));
+    if (!scopes.has('instagram_branded_content_ads_brand')) fields.push('Reconnect with Instagram partnership-ads brand permission.');
+    if (!scopes.has('business_management')) fields.push('Reconnect with Business management permission.');
+  } catch {
+    fields.push('The connected Meta token scope could not be verified.');
+  }
+  try {
+    const page = await graphFetchJson(`${ADS_GRAPH}/${encodeURIComponent(pageId)}?fields=business,instagram_business_account{id,username}&access_token=${encodeURIComponent(userToken)}`, {}, 15000);
+    if (!page.business?.id) fields.push('The selected Page is not accessible through a Business portfolio.');
+    if (!page.instagram_business_account?.id || (instagramActorId && String(page.instagram_business_account.id) !== String(instagramActorId))) {
+      fields.push('The selected Page does not expose the expected linked Instagram identity.');
+    }
+    if (page.business?.id) {
+      try {
+        await graphFetchJson(`${PARTNERSHIP_GRAPH}/${encodeURIComponent(page.business.id)}/partnership-ads-advertisable-content?fb_page_id=${encodeURIComponent(pageId)}&ig_user_id=${encodeURIComponent(instagramActorId)}&limit=1&fields=content_id&access_token=${encodeURIComponent(userToken)}`, {}, 20000);
+      } catch (error) {
+        fields.push(`Partnership-content access is unavailable: ${String(error.message || '').slice(0, 180)}`);
+      }
+    }
+  } catch (error) {
+    fields.push(`Page business verification failed: ${String(error.message || '').slice(0, 180)}`);
+  }
+  return {
+    ready: fields.length === 0,
+    requirements: fields,
+    action: fields.length ? 'Use Enable collaboration ads in Meta Ads, then retry. Meta app approval and creator partnership authorization may also be required.' : 'Partnership permissions are ready; the Reel must still be AD_READY for this brand.',
+  };
+}
 export async function resolveInstagramPartnershipMedia({ url, pageId, instagramActorId, userToken }) {
   if (!pageId || !instagramActorId) throw new Error('Partnership ads require a verified brand Page and its linked Instagram account.');
   // Discover the Page's business, not the billing account's business: they may

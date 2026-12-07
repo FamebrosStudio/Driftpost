@@ -88,6 +88,7 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
   const [campaigns, setCampaigns] = useState([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [partnershipStatus, setPartnershipStatus] = useState(null);
 
   // Minimal manual inputs
   const [createMode, setCreateMode] = useState('new'); // new | existing campaign/adset | new AdSet under existing campaign
@@ -304,6 +305,18 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
     };
   }, [mediaPreviewUrl]);
 
+  const checkPartnershipAccess = async () => {
+    if (!connected || !pageId) return setError('Select a Page before checking collaboration-ad access.');
+    setError(''); setNotice('');
+    try {
+      const data = await api(`/api/automations/meta-ads/partnership-status?page_id=${encodeURIComponent(pageId)}`, token);
+      setPartnershipStatus(data);
+      setNotice(data.ready ? 'Collaboration-ad access is ready for this Page. The Reel must still be eligible for the selected brand.' : 'Collaboration-ad access is incomplete. Use Enable collaboration ads, then check again.');
+    } catch (e) {
+      setPartnershipStatus(null);
+      setError(e.message || 'Could not check collaboration-ad access.');
+    }
+  };
   const connectMetaAds = async (partnershipAds = false) => {
     setError('');
     try {
@@ -797,7 +810,12 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
       <section className="ma-card ma-prompt-assets" aria-label="Ad creative">
         <div className="ma-media-head">
           <strong>Creative for your ad</strong>
-          <div className="ma-conn-actions">
+            {partnershipStatus && !partnershipStatus.ready ? <div className="ma-existing-box">
+            <b>Collaboration-ad access needed</b>
+            <ul>{partnershipStatus.requirements.map((item) => <li key={item}>{item}</li>)}</ul>
+            <small>{partnershipStatus.action}</small>
+          </div> : null}
+        <div className="ma-conn-actions">
             <button type="button" className="ma-btn-ghost" onClick={() => { setMediaSource('upload'); document.getElementById('ma-prompt-upload')?.click(); }}><Upload size={14} /> Upload image / video</button>
             <button type="button" className="ma-btn-ghost" onClick={() => { setMediaSource('existing'); setAdvancedOpen(true); }}><Link2 size={14} /> Use post / Reel link</button>
           </div>
@@ -827,7 +845,13 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
             </div>
           </div>
         </div>
+          {partnershipStatus && !partnershipStatus.ready ? <div className="ma-existing-box">
+            <b>Collaboration-ad access needed</b>
+            <ul>{partnershipStatus.requirements.map((item) => <li key={item}>{item}</li>)}</ul>
+            <small>{partnershipStatus.action}</small>
+          </div> : null}
         <div className="ma-conn-actions">
+          {connected ? <button type="button" className="ma-btn-ghost" onClick={checkPartnershipAccess}>Check collaboration ads</button> : null}
           {connected ? <button type="button" className="ma-btn-ghost" onClick={() => connectMetaAds(true)}>
             Enable collaboration ads
           </button> : null}
