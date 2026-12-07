@@ -4,6 +4,8 @@ import { api, apiRequestUrl } from '../lib.js';
 import { AI_ACCESS_HEADER, readAiGrantForAccessToken } from '../ai-access.js';
 import './assistant-dock.css';
 import { metaAdsStorageKey } from './metaAdsAssistantContext.js';
+import CallChip from './CallChip.jsx';
+import ThoughtLine from './ThoughtLine.jsx';
 import { buildAssistantHistory, MAX_ASSISTANT_CHATS, normalizeAssistantChats } from './assistantChatHistory.js';
 
 const TOOL_LABELS = {
@@ -46,6 +48,14 @@ const TOOL_LABELS = {
 };
 
 const makeId = () => globalThis.crypto?.randomUUID?.() || `assistant-${Date.now()}-${Math.random()}`;
+const iconForTool = (tool = '') => {
+  if (tool.includes('search_web')) return 'globe';
+  if (tool.includes('meta')) return 'image';
+  if (tool.includes('brand')) return 'database';
+  if (tool.includes('account')) return 'settings';
+  if (tool.includes('prepare') || tool.includes('approve') || tool.includes('publish')) return 'send';
+  return 'terminal';
+};
 
 function describeConfirmedAction(response) {
   const action = response?.tool || '';
@@ -257,6 +267,7 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
               tool: eventData.tool,
               label: TOOL_LABELS[eventData.tool] || `Using ${String(eventData.tool || 'tool').replace(/^driftpost_/, '').replaceAll('_', ' ')}`,
               state: 'working',
+              startedAt: Date.now(),
             }],
           }));
         } else if (eventData.type === 'navigate') {
@@ -274,6 +285,7 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
             if (index >= 0) activities[index] = {
               ...activities[index],
               state: eventData.type === 'tool_result' ? 'done' : 'error',
+              endedAt: Date.now(),
               label: eventData.summary || activities[index].label,
             };
             return {
@@ -457,18 +469,41 @@ export default function AssistantDock({ session, currentView = 'workspace', onNa
               <div className="assistant-message-body">
                 {message.content && <p>{message.content}</p>}
                 {message.at && !message.busy ? <time className="assistant-msg-time">{new Date(message.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time> : null}
+                {message.role === 'assistant' ? (
+                  <ThoughtLine
+                    working={!!message.busy}
+                    steps={[...new Set((message.activities || []).map((activity) => activity.label))]}
+                    label="Thinking…"
+                    doneLabel="Thought for"
+                    glyph="sparkle"
+                    fontSize={13}
+                    breathPeriod={1.6}
+                    breathDepth={0.45}
+                    settleDuration={350}
+                    settleBlur={2}
+                    collapsible
+                    collapseOnSettle
+                    showTimer
+                  />
+                ) : null}
                 {message.activities?.length > 0 && (
                   <div className="assistant-activity-list">
                     {message.activities.map((activity, index) => (
                       <div className={`assistant-activity is-${activity.state}`} key={`${activity.tool}-${index}`}>
-                        {activity.state === 'working' ? <LoaderCircle size={13} className="assistant-spin" /> : activity.state === 'error' ? <CircleAlert size={13} /> : <Check size={13} />}
-                        <span>{activity.label}</span>
+                        <CallChip
+                          icon={iconForTool(activity.tool)}
+                          name={activity.label}
+                          argument={String(activity.tool || '').replace(/^driftpost_/, '').replaceAll('_', ' ')}
+                          status={activity.state}
+                          durationMs={activity.endedAt && activity.startedAt ? activity.endedAt - activity.startedAt : undefined}
+                          expectedMs={4000}
+                          size={30}
+                          radius={9}
+                          showTimer
+                        />
                       </div>
                     ))}
                   </div>
-                )}
-                {message.busy && !message.activities?.length && (
-                  <div className="assistant-thinking"><span /><span /><span /> <small>Thinking</small></div>
                 )}
                 {message.sources?.length > 0 && (
                   <div className="assistant-sources">

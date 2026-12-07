@@ -25,6 +25,7 @@ import {
 import { api, apiRequestUrl } from '../lib.js';
 import MetaAdsLocationMap from './MetaAdsLocationMap.jsx';
 import AssistantDock from './AssistantDock.jsx';
+import RubberSegment from './RubberSegment.jsx';
 import { buildMetaAdsPageContext, campaignReview, localTime, metaAdsStorageKey, preserveReviewEdits, sanitizeMetaAdsDraft } from './metaAdsAssistantContext.js';
 import './meta-ads.css';
 
@@ -1259,59 +1260,10 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
                 </button>
               ) : (
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <div className="ma-launch-mode" role="tablist" aria-label="Creation Mode">
-                    <button
-                      type="button"
-                      className={`ma-mode-btn ${createMode === 'new' ? 'is-active' : ''}`}
-                      onClick={() => setCreateMode('new')}
-                    >
-                      New Campaign
-                    </button>
-                    <button
-                      type="button"
-                      className={`ma-mode-btn ${createMode === 'existing_campaign' ? 'is-active' : ''}`}
-                      onClick={() => setCreateMode('existing_campaign')}
-                    >
-                      Use Existing Campaign
-                    </button>
-                    <button
-                      type="button"
-                      className={`ma-mode-btn ${createMode === 'existing_adset' ? 'is-active' : ''}`}
-                      onClick={() => setCreateMode('existing_adset')}
-                    >
-                      Use Existing AdSet
-                    </button>
-                    <button
-                      type="button"
-                      className={`ma-mode-btn ${createMode === 'new_adset' ? 'is-active' : ''}`}
-                      onClick={() => setCreateMode('new_adset')}
-                    >
-                      New AdSet in Campaign
-                    </button>
-                  </div>
+                  <RubberSegment ariaLabel="Creation Mode" items={[{ value: 'new', label: 'New Campaign' }, { value: 'existing_campaign', label: 'Use Existing Campaign' }, { value: 'existing_adset', label: 'Use Existing AdSet' }, { value: 'new_adset', label: 'New AdSet in Campaign' }]} value={createMode} onChange={(next) => setCreateMode(next)} trackColor="#27272a" thumbColor="#fafafa" textColor="#fafafa" activeTextColor="#18181b" size="md" radius={10} inset={3} equalSlots stretch={100} squash={3} speed={1} glide={75} draggable />
                   {createMode === 'new' ? (
-                    <div className="ma-launch-mode" role="tablist" aria-label="Campaign Goal">
-                      {OBJECTIVE_OPTIONS.map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          role="tab"
-                          aria-selected={objective === opt.id}
-                          className={`ma-mode-btn ${objective === opt.id ? 'is-active' : ''}`}
-                          onClick={() => {
-                            setObjective(opt.id);
-                            if (opt.id === 'OUTCOME_LEADS' && !['lead_form', 'whatsapp', 'instagram'].includes(conversationPlatform)) {
-                              setConversationPlatform('lead_form');
-                            } else if (opt.id === 'OUTCOME_ENGAGEMENT' && !['whatsapp', 'instagram'].includes(conversationPlatform)) {
-                              setConversationPlatform('whatsapp');
-                            }
-                          }}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  ) : null}
+                    <RubberSegment ariaLabel="Campaign Goal" items={OBJECTIVE_OPTIONS.map((opt) => ({ value: opt.id, label: opt.label }))} value={objective} onChange={(next) => { setObjective(next); if (next === 'OUTCOME_LEADS' && !['lead_form', 'whatsapp', 'instagram'].includes(conversationPlatform)) setConversationPlatform('lead_form'); else if (next === 'OUTCOME_ENGAGEMENT' && !['whatsapp', 'instagram'].includes(conversationPlatform)) setConversationPlatform('whatsapp'); }} trackColor="#27272a" thumbColor="#fafafa" textColor="#fafafa" activeTextColor="#18181b" size="md" radius={10} inset={3} equalSlots stretch={100} squash={3} speed={1} glide={75} draggable />
+                                  ) : null}
                 </div>
               )}
             </div>
@@ -1453,22 +1405,7 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
             <div className="ma-field">
               <div className="ma-media-head">
                 <label>Creative Source</label>
-                <div className="ma-launch-mode">
-                  <button
-                    type="button"
-                    className={`ma-mode-btn ${mediaSource === 'upload' ? 'is-active' : ''}`}
-                    onClick={() => setMediaSource('upload')}
-                  >
-                    Upload Media
-                  </button>
-                  <button
-                    type="button"
-                    className={`ma-mode-btn ${mediaSource === 'existing' ? 'is-active' : ''}`}
-                    onClick={() => setMediaSource('existing')}
-                  >
-                    Existing Video / Reel Link
-                  </button>
-                </div>
+                <RubberSegment ariaLabel="Creative source" items={[{ value: 'upload', label: 'Upload Media' }, { value: 'existing', label: 'Existing Video / Reel Link' }]} value={mediaSource} onChange={(next) => setMediaSource(next)} trackColor="#27272a" thumbColor="#fafafa" textColor="#fafafa" activeTextColor="#18181b" size="md" radius={10} inset={3} equalSlots stretch={100} squash={3} speed={1} glide={75} draggable />
               </div>
 
               {mediaSource === 'existing' ? (
@@ -1563,34 +1500,7 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
               <div className="ma-grid-2">
                 <div className="ma-field">
                   <label>{objective === 'OUTCOME_LEADS' ? 'Lead Capture Method' : 'Message Destination (Required)'}</label>
-                  <div className="ma-dest-row">
-                    {objective === 'OUTCOME_LEADS' ? (
-                      <button
-                        type="button"
-                        className={`ma-dest-btn ${conversationPlatform === 'lead_form' ? 'is-active' : ''}`}
-                        onClick={() => setConversationPlatform('lead_form')}
-                      >
-                        <Target size={15} />
-                        <span>Instant Form</span>
-                      </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      className={`ma-dest-btn ${conversationPlatform === 'whatsapp' ? 'is-active' : ''}`}
-                      onClick={() => setConversationPlatform('whatsapp')}
-                    >
-                      <MessageCircle size={15} />
-                      <span>WhatsApp</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`ma-dest-btn ${conversationPlatform === 'instagram' ? 'is-active' : ''}`}
-                      onClick={() => setConversationPlatform('instagram')}
-                    >
-                      <Instagram size={15} />
-                      <span>Instagram DM</span>
-                    </button>
-                  </div>
+                  <RubberSegment ariaLabel="Message destination" items={objective === 'OUTCOME_LEADS' ? [{ value: 'lead_form', label: 'Instant Form' }, { value: 'whatsapp', label: 'WhatsApp' }, { value: 'instagram', label: 'Instagram DM' }] : [{ value: 'whatsapp', label: 'WhatsApp' }, { value: 'instagram', label: 'Instagram DM' }]} value={conversationPlatform} onChange={(next) => setConversationPlatform(next)} trackColor="#27272a" thumbColor="#fafafa" textColor="#fafafa" activeTextColor="#18181b" size="md" radius={10} inset={3} equalSlots stretch={100} squash={3} speed={1} glide={75} draggable />
                 </div>
 
                 {conversationPlatform === 'whatsapp' ? (
