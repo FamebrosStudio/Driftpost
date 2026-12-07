@@ -298,6 +298,10 @@ test('a successful preflight proceeds to a real preparation tool result, without
   });
   await h.run();
   assert.equal(h.executions.filter(({ name }) => name === 'driftpost_prepare_meta_ad').length, 1);
+  const preflight = h.executions.find(({ name }) => name === 'driftpost_resolve_meta_ad_setup');
+  assert.equal(preflight.args.ad_account_id, 'act_1');
+  assert.equal(preflight.args.page_id, 'page_1');
+  assert.equal(preflight.args.campaign_id, 'parent_1');
   assert.ok(h.events.some((event) => event.type === 'meta_ads_result'));
   assert.ok(!h.executions.some(({ name }) => name === 'driftpost_approve_meta_ad'));
 });
@@ -389,4 +393,40 @@ test('assistant cannot show one account in review while launching on another', a
   assert.equal(result.type, 'final');
   assert.ok(h.events.some((event) => event.type === 'tool_error' && /cannot switch spending accounts/.test(event.summary)));
   assert.ok(!h.executions.some(({ name }) => name === 'driftpost_approve_meta_ad'));
+});
+
+test('form staging with URL media forces a preparation attempt in the same turn', async () => {
+  const executions = [];
+  let round = 0;
+  const executeTool = async (name, args) => {
+    executions.push({ name, args });
+    if (name === 'driftpost_list_accounts') return { accounts: [], total: 0 };
+    if (name === 'driftpost_list_account_groups') return { groups: [] };
+    if (name === 'driftpost_get_meta_ad_assets') return { connected: true, ad_accounts: [{ id: 'act_1', name: 'Sultan Sayed', currency: 'INR' }], pages: [{ id: 'page_1', name: 'Famebros Studio' }], campaigns: [] };
+    if (name === 'driftpost_get_brand_profile') return { found: false };
+    if (name === 'driftpost_resolve_meta_ad_setup') return { identity_ready: true };
+    if (name === 'driftpost_prepare_meta_ad') return { campaign: draft() };
+    throw new Error('unexpected ' + name);
+  };
+  const result = await runAssistantTurn({
+    userId: 'user-1', accessToken: 'tok', message: 'create it', currentView: 'meta-ads',
+    pageContext: { meta_ads: { selected_ad_account_id: 'act_1', selected_page_id: 'page_1', existing_campaign_id: 'parent_1', existing_media_url: 'https://www.instagram.com/reel/abc/' } },
+    dependencies: {
+      provider, executeTool,
+      complete: async () => {
+        round += 1;
+        if (round === 1) return call('driftpost_update_meta_ad_form', { mode: 'new_adset', existing_campaign_id: 'parent_1', existing_media_url: 'https://www.instagram.com/reel/abc/' });
+        if (round === 2) return { role: 'assistant', content: 'Staged in the form for review.' };
+        if (round === 3) return call('driftpost_prepare_meta_ad', {
+          existing_media_url: 'https://www.instagram.com/reel/abc/', objective: 'OUTCOME_LEADS', conversation_platform: 'whatsapp',
+          ad_account_id: 'act_1', page_id: 'page_1', existing_campaign_id: 'parent_1',
+          locations: [{ label: 'Mumbai', lat: 19, lng: 72, radius_km: 10 }], budget_amount: 500,
+          start_time: '2027-01-01T00:00:00Z', end_time: '2027-01-08T00:00:00Z',
+        });
+        return { role: 'assistant', content: 'Review draft is ready.' };
+      },
+    },
+  });
+  assert.equal(executions.filter(({ name }) => name === 'driftpost_prepare_meta_ad').length, 1);
+  assert.match(result.message, /Review draft is ready/);
 });

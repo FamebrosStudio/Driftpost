@@ -710,12 +710,20 @@ export async function runAssistantTurn({
   const auth = { userId, token: accessToken, aiGrant };
   let toolSteps = 0;
   let modelRounds = 0;
+  let stagedUrlMedia = false;
+  let preparedInTurn = false;
+  let forcedPrepareAttempt = false;
   const stepLimit = metaMode ? 16 : MAX_TOOL_STEPS;
 
   while (toolSteps < stepLimit && modelRounds++ < stepLimit + 2) {
     const assistantMessage = await complete(provider, messages, tools);
     const calls = Array.isArray(assistantMessage.tool_calls) ? assistantMessage.tool_calls : [];
     if (!calls.length) {
+      if (metaMode && stagedUrlMedia && !preparedInTurn && !forcedPrepareAttempt) {
+        forcedPrepareAttempt = true;
+        messages.push({ role: 'user', content: 'Continue now — staging the form is not completion for URL media. Call driftpost_prepare_meta_ad in this turn with existing_campaign_id from the staged fields, existing_media_url, and the staged objective, destination, budget, locations (resolve coordinates with search_meta_locations if needed) and dates, to create the paused review draft. Do not publish.' });
+        continue;
+      }
       const content = Array.isArray(assistantMessage.content)
         ? assistantMessage.content.map((part) => part?.text || '').join('')
         : String(assistantMessage.content || '');
@@ -835,7 +843,9 @@ export async function runAssistantTurn({
           const fields = sanitizeMetaAdsFormChanges(args);
           onEvent({ type: 'meta_ads_form', fields, summary: 'Staged for review in the form. Nothing prepared, uploaded, published or spent.' });
           onEvent({ type: 'tool_result', tool: name, summary: 'Updated the Meta Ads form for review; not submitted' });
-          messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify({ staged: true, fields, published: false }) });
+          const stagedMediaUrl = fields.existing_media_url || pageContext?.existing_media_url || '';
+          if (stagedMediaUrl) stagedUrlMedia = true;
+          messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify({ staged: true, fields, published: false, ...(stagedMediaUrl ? { next_required_step: 'This media is a URL, so staging alone is incomplete. In this same turn call driftpost_prepare_meta_ad with existing_campaign_id from the staged fields, existing_media_url, objective, conversation_platform, ad_account_id, page_id, locations with coordinates, budget_amount and start/end times to create the paused review draft. Do not end the turn with only staging.' } : {}) }) });
         } catch (error) {
           onEvent({ type: 'tool_error', tool: name, summary: error.message });
           messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify({ error: error.message }) });
@@ -904,7 +914,7 @@ export async function runAssistantTurn({
 
       try {
         if (metaMode && ['driftpost_prepare_meta_ad', 'driftpost_prepare_meta_ad_in_adset'].includes(name)) {
-          const setup = await executeTool('driftpost_resolve_meta_ad_setup', 'driftpost_build_meta_ad_setup', {
+          const setup = await executeTool('driftpost_resolve_meta_ad_setup', {
             ad_account_id: args.ad_account_id, page_id: args.page_id,
             ...(args.existing_campaign_id || args.meta_campaign_id ? { campaign_id: args.existing_campaign_id || args.meta_campaign_id } : {}),
             existing_media_url: args.existing_media_url,
@@ -922,6 +932,7 @@ export async function runAssistantTurn({
         const result = name === 'driftpost_search_web'
           ? await searchWeb(args.query)
           : await executeTool(name, args, auth, port);
+        if (metaMode && result?.campaign?.id && ['driftpost_prepare_meta_ad', 'driftpost_prepare_meta_ad_in_adset'].includes(name)) preparedInTurn = true;
         if (metaMode && result?.campaign?.id && ['driftpost_prepare_meta_ad', 'driftpost_prepare_meta_ad_in_adset', 'driftpost_update_meta_ad_draft'].includes(name)) {
           onEvent({ type: 'meta_ads_result', campaign_id: result.campaign.id, operation: name === 'driftpost_update_meta_ad_draft' ? 'draft_updated' : 'prepared' });
         }
