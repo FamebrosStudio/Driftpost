@@ -125,6 +125,7 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
   const [publishingId, setPublishingId] = useState('');
   const [pausingId, setPausingId] = useState('');
   const [editingPublishedId, setEditingPublishedId] = useState('');
+  const [showAllCampaigns, setShowAllCampaigns] = useState(false);
   const [liveEditForm, setLiveEditForm] = useState(null);
 
   // Editable approval fields
@@ -746,9 +747,7 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
   };
   const applyAssistantDraft = (input, summary) => {
     const fields = sanitizeMetaAdsDraft(input);
-    if (fields.mode || fields.selected_ad_account_id || fields.selected_page_id || fields.existing_campaign_id || fields.existing_adset_id) {
-      setAdvancedOpen(true);
-    }
+    setNotice('Setup updated in chat. Open Advanced setup only to change something; otherwise use Prepare review above.');
     if (fields.pending_campaign_id) {
       const selectedDraft = campaigns.find((item) => item.id === fields.pending_campaign_id && ['pending_approval', 'failed'].includes(item.status));
       if (selectedDraft) hydrateReview(selectedDraft);
@@ -857,7 +856,7 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
         </div>
         <input id="ma-prompt-upload" type="file" accept="image/*,video/*" hidden onChange={(e) => { handleFilePick(e.target.files?.[0]); setReselectUpload(''); }} />
         {mediaSource === 'existing' ? <div className="ma-field"><label htmlFor="ma-prompt-link">Existing Instagram / Facebook creative link</label><input id="ma-prompt-link" type="url" value={existingVideoUrl} onChange={(e) => setExistingVideoUrl(e.target.value)} /><label htmlFor="ma-prompt-code">Creator partnership ad code (only for collaboration Reels)</label><input id="ma-prompt-code" value={partnershipAdCode} onChange={(e) => setPartnershipAdCode(e.target.value)} placeholder="Optional — ask the Reel creator for this code" /></div> : null}
-        <p className="ma-muted-note">{mediaSource === 'existing' ? 'The assistant can use this link; Prepare review analyzes the existing creative without uploading a local file.' : mediaFile ? `${mediaFile.name} · selected locally, not uploaded. Click Prepare review to upload and analyze it.` : reselectUpload ? `Reselect ${reselectUpload} — saved setup does not include the file.` : 'Choose a file or paste a post link. File metadata alone is not an upload.'}</p>
+        <p className="ma-muted-note">{mediaSource === 'existing' ? 'Linking an existing Reel/post.' : mediaFile ? mediaFile.name + ' selected' : reselectUpload ? 'Reselect ' + reselectUpload : 'Attach in chat or upload here.'}</p>
         <div className="ma-media-head"><span className="ma-muted-note">{selectedAdAccount?.name || 'Choose an ad account in Advanced setup'} · {selectedPage?.name || 'Choose a Page'} · {pageContext.meta_ads.timezone}</span>
           <button type="button" className="ma-btn-primary" disabled={!connected || preparing} onClick={handlePrepare}>{preparing ? prepareStage || 'Preparing…' : 'Prepare review'}</button>
         </div>
@@ -1721,7 +1720,7 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
                 <span>Meta Ad Campaigns</span>
               </h3>
               <div className="ma-history-list">
-                {campaigns.map((camp) => (
+                {(showAllCampaigns ? campaigns : campaigns.slice(0, 3)).map((camp) => (
                   <div key={camp.id} className="ma-history-row">
                     <div className="ma-history-info">
                       <div className="ma-history-top">
@@ -1757,7 +1756,7 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
                               rel="noreferrer"
                               style={{ color: '#fafafa', textDecoration: 'underline' }}
                             >
-                              Open in Meta Ads Manager (ID: {camp.meta_campaign_id})
+                              Meta ↗ {camp.meta_campaign_id}
                             </a>
                           </>
                         ) : null}
@@ -1901,6 +1900,7 @@ export default function MetaAdsAutomationPanel({ session, onNavigate }) {
                     </div>
                   </div>
                 ))}
+                {campaigns.length > 3 ? <button type="button" className="ma-btn-ghost" onClick={() => setShowAllCampaigns((value) => !value)}>{showAllCampaigns ? 'Show less' : 'Show all ' + campaigns.length + ' campaigns'}</button> : null}
               </div>
             </section>
           ) : null}

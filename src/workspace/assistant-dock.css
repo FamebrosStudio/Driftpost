@@ -39,7 +39,11 @@
 .assistant-inline .assistant-welcome > p { max-width: 760px; }
 .assistant-inline .assistant-welcome-mark { display: none; }
 .assistant-inline .assistant-suggestions { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
-.assistant-inline .assistant-messages { max-height: 520px; min-height: 180px; }
+.assistant-inline .assistant-messages { max-height: 300px; min-height: 110px; }
+.assistant-inline .assistant-header { min-height: 0; padding-top: 10px; padding-bottom: 10px; }
+.assistant-inline .assistant-trust-note { margin: 8px 14px 0; padding: 6px 10px; }
+.assistant-inline .assistant-composer textarea { min-height: 64px !important; }
+.assistant-message { animation: maRise .25s ease both; }
 .assistant-inline .assistant-composer { margin: 0 20px 20px; padding: 14px; }
 .assistant-inline .assistant-composer textarea { min-height: 115px; max-height: 260px; font-size: 15px; box-sizing: border-box; }
 .assistant-approval-details { display: grid; gap: 8px; margin: 0; font-size: 12px; }
