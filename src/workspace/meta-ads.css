@@ -1159,3 +1159,107 @@
 @media (prefers-reduced-motion: reduce) {
   .ma-location-search button { transition: none; }
 }
+
+/* --- Unified button design (matches RubberSegment) --- */
+html body #root .ma-root .ma-btn-primary,
+html body #root .ma-root .ma-btn-approve {
+  background: #fafafa !important;
+  color: #18181b !important;
+  border: 1px solid #fafafa !important;
+  border-radius: 12px !important;
+}
+html body #root .ma-root .ma-btn-primary:hover:not(:disabled),
+html body #root .ma-root .ma-btn-approve:hover:not(:disabled) { opacity: .88 !important; }
+html body #root .ma-root .ma-btn-ghost {
+  background: #27272a !important;
+  color: #fafafa !important;
+  border: 1px solid rgba(255,255,255,.16) !important;
+  border-radius: 12px !important;
+}
+html body #root .ma-root .ma-btn-ghost:hover:not(:disabled) {
+  background: #333338 !important;
+  border-color: rgba(255,255,255,.32) !important;
+}
+.ma-launch-mode {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+  background: #27272a;
+}
+html body #root .ma-root .ma-mode-btn {
+  border-radius: 9px !important;
+  color: #a8adb8 !important;
+  background: transparent !important;
+  border: 0 !important;
+}
+html body #root .ma-root .ma-mode-btn:hover { color: #fafafa !important; }
+html body #root .ma-root .ma-mode-btn.is-active {
+  background: #fafafa !important;
+  color: #18181b !important;
+  border: 0 !important;
+}
+.ma-dest-btn {
+  border-radius: 12px;
+  background: #27272a;
+  border-color: rgba(255,255,255,.16);
+  color: #a8adb8;
+}
+.ma-dest-btn.is-active {
+  background: #fafafa;
+  border-color: #fafafa;
+  color: #18181b;
+}
+.ma-readonly-chip { background: #27272a; border-radius: 12px; border: 1px solid rgba(255,255,255,.14); }
+.ma-chip { background: #27272a; border-color: rgba(255,255,255,.16); }
+.ma-toggle-chip { background: #27272a; border-color: rgba(255,255,255,.16); color: #a8adb8; }
+.ma-toggle-chip.is-on { background: #fafafa; border-color: #fafafa; color: #18181b; }
+
+/* Location picker: pill chips + Add location, same language */
+.ma-location-search button {
+  border: 1px solid rgba(255,255,255,.16);
+  border-radius: 12px;
+  color: #fafafa;
+  background: #27272a;
+  font-weight: 600;
+}
+.ma-location-search button:hover:not(:disabled) { background: #333338; border-color: rgba(255,255,255,.32); }
+.ma-location-chip {
+  align-items: center;
+  border: 1px solid rgba(255,255,255,.16);
+  border-radius: 999px;
+  background: #27272a;
+  padding: 3px 4px 3px 3px;
+  transition: border-color .18s ease, background .18s ease, transform .18s ease;
+}
+.ma-location-chip:hover { border-color: rgba(255,255,255,.3); }
+.ma-location-chip.is-selected {
+  border-color: rgba(255,255,255,.55);
+  background: #2f2f36;
+  box-shadow: none;
+}
+.ma-location-select { min-height: 30px; padding: 0 6px 0 2px; }
+.ma-location-index {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #3f3f46;
+  color: #fafafa;
+  font-size: 11px;
+}
+.ma-location-chip.is-selected .ma-location-index { background: #fafafa; color: #18181b; }
+.ma-location-select small { color: #9b93a8; font-variant-numeric: tabular-nums; }
+.ma-location-remove {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  align-self: center;
+  border: 0;
+  border-radius: 50%;
+  font-size: 16px;
+  line-height: 1;
+}
+.ma-location-remove:hover { color: #fff; background: rgba(239,68,68,.85); }
+.ma-location-search input { border-radius: 12px; background: #17171c; border-color: rgba(255,255,255,.16); }
+.ma-location-search input:focus { border-color: rgba(255,255,255,.45); outline: none; }
