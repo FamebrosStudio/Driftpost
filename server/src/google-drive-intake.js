@@ -329,6 +329,7 @@ export async function enqueueFiles(supabase, connection, files) {
       repeatEveryDays: file.repeatEveryDays || 0,
       repeatRemaining: file.repeatRemaining || 0,
       customCaptions: file.customCaptions || null,
+      targetGroupName: file.targetGroupName || '',
     })),
     ...readyFolders.map((folder) => ({
       files: [...folder.children].sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true })),
@@ -342,6 +343,7 @@ export async function enqueueFiles(supabase, connection, files) {
       repeatEveryDays: folder.repeatEveryDays || 0,
       repeatRemaining: folder.repeatRemaining || 0,
       customCaptions: folder.customCaptions || null,
+      targetGroupName: folder.targetGroupName || '',
     })),
     ...readyGroups.map((group) => ({ files: group.files.sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true })), parsed: group.parsed, kind: 'image' })),
   ];
@@ -357,7 +359,7 @@ export async function enqueueFiles(supabase, connection, files) {
     const accountNames = parsed.accountNames.length ? parsed.accountNames : [parsed.accountName];
     const targetErrors = [];
     const targetsByKey = new Map();
-    const requestedNames = accountNames.slice(0, 10);
+    const requestedNames = batch.targetGroupName ? [batch.targetGroupName] : accountNames.slice(0, 10);
     if (!accountNames.length) targetErrors.push('Add at least one brand or account name before the file extension.');
     if (accountNames.length > 10) targetErrors.push('Use up to 10 comma-separated account names per upload.');
     for (const requestedName of requestedNames) {
@@ -483,7 +485,7 @@ export async function enqueueFiles(supabase, connection, files) {
   }
 }
 
-export async function enqueueDirectUpload(supabase, userId, uploadedFiles, description = '', { coverFile = null, scheduledAt = '', repeatEveryDays = 0, repeatRemaining = 0, customCaptions = null } = {}) {
+export async function enqueueDirectUpload(supabase, userId, uploadedFiles, description = '', { coverFile = null, scheduledAt = '', repeatEveryDays = 0, repeatRemaining = 0, customCaptions = null, accountGroupId = '' } = {}) {
   const incoming = Array.isArray(uploadedFiles) ? uploadedFiles.filter(Boolean) : [];
   if (!incoming.length) throw new Error('Choose a video or up to 10 carousel images first.');
   const videos = incoming.filter((f) => String(f.mimetype || '').startsWith('video/') || isIntakeVideoFile({ name: f.originalname, mimeType: f.mimetype }));
@@ -492,6 +494,22 @@ export async function enqueueDirectUpload(supabase, userId, uploadedFiles, descr
   if (videos.length > 1) throw new Error('Upload one video per post.');
   if (!videos.length && !images.length) throw new Error('Only video and image files are supported.');
   if (images.length > MAX_CAROUSEL_IMAGES) throw new Error('Carousels support up to 10 images per post.');
+
+  let targetGroupName = '';
+  if (accountGroupId) {
+    const { data: group, error: groupError } = await supabase.from('account_groups')
+      .select('id, name, account_ids').eq('user_id', userId).eq('id', String(accountGroupId)).maybeSingle();
+    if (groupError || !group?.name || !Array.isArray(group.account_ids) || !group.account_ids.length) {
+      throw new Error('The selected brand group is unavailable or has no connected accounts. Refresh your groups and try again.');
+    }
+    const ids = [...new Set(group.account_ids.map(String))];
+    const { data: connected, error: connectionError } = await supabase.from('platform_connections')
+      .select('id').eq('user_id', userId).in('id', ids);
+    if (connectionError || (connected || []).length !== ids.length) {
+      throw new Error('One or more accounts in the selected brand group are no longer connected. Update the group and try again.');
+    }
+    targetGroupName = String(group.name).trim();
+  }
 
   const bucket = process.env.MEDIA_BUCKET || 'driftpost-media';
   const batchId = crypto.randomUUID();
@@ -558,6 +576,7 @@ export async function enqueueDirectUpload(supabase, userId, uploadedFiles, descr
         ...(scheduledAt ? { scheduledAt } : {}),
         ...(repeatEveryDays > 0 ? { repeatEveryDays, repeatRemaining } : {}),
         ...(customCaptions ? { customCaptions } : {}),
+        ...(targetGroupName ? { targetGroupName } : {}),
       }]);
     } else {
       await enqueueFiles(supabase, connection, [{
@@ -569,6 +588,7 @@ export async function enqueueDirectUpload(supabase, userId, uploadedFiles, descr
         ...(scheduledAt ? { scheduledAt } : {}),
         ...(repeatEveryDays > 0 ? { repeatEveryDays, repeatRemaining } : {}),
         ...(customCaptions ? { customCaptions } : {}),
+        ...(targetGroupName ? { targetGroupName } : {}),
       }]);
     }
     void processQueued(supabase);
@@ -906,7 +926,7 @@ async function scanFolders(supabase, onlyUserId = '') {
   }
 }
 
-export async function resolveIntakePreviewTarget(supabase, userId, { fileName = '', frames = [], transcript = '' } = {}) {
+export async function resolveIntakePreviewTarget(supabase, userId, { fileName = '', frames = [], transcript = '', accountGroupId = '' } = {}) {
   const [{ data: ownedConnections }, { data: savedGroups }] = await Promise.all([
     supabase.from('platform_connections')
       .select('id, user_id, platform, platform_account_id, account_name')
@@ -918,7 +938,9 @@ export async function resolveIntakePreviewTarget(supabase, userId, { fileName = 
   const connections = Array.isArray(ownedConnections) ? ownedConnections : [];
   const userGroups = Array.isArray(savedGroups) ? savedGroups : [];
   const parsed = parseDestination(fileName || 'video.mp4');
-  const firstAccount = parsed.accountNames[0] || parsed.accountName || '';
+  const selectedGroup = accountGroupId ? userGroups.find((group) => String(group.id) === String(accountGroupId)) : null;
+  if (accountGroupId && !selectedGroup) throw new Error('The selected brand group is unavailable. Refresh your groups and try again.');
+  const firstAccount = selectedGroup?.name || parsed.accountNames[0] || parsed.accountName || '';
   let brand = null;
   let destinations = [];
 
@@ -934,7 +956,7 @@ export async function resolveIntakePreviewTarget(supabase, userId, { fileName = 
     }
   }
 
-  if ((!brand || !destinations.length) && frames.length) {
+  if (!selectedGroup && (!brand || !destinations.length) && frames.length) {
     try {
       const candidates = await inferLikelyVideoBrands(frames, transcript);
       const top = Array.isArray(candidates) ? candidates[0] : null;

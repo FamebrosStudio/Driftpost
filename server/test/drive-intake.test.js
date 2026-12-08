@@ -237,3 +237,44 @@ test('folder-based carousels queue all settled images under the brand folder nam
     ['img-1', 'img-2', 'img-10'],
   );
 });
+
+test('a selected account group overrides an unrelated upload filename for safe routing', async () => {
+  const inserted = [];
+  const groups = [{ id: 'group-1', name: 'Spring Campaign', account_ids: ['conn-ig-1'], platforms: ['instagram'] }];
+  const connections = [
+    { id: 'conn-ig-1', user_id: 'user-1', platform: 'instagram', platform_account_id: 'ig-1', account_name: 'Campaign Instagram' },
+  ];
+  const supabase = {
+    from(table) {
+      if (table === 'platform_connections' || table === 'account_groups') {
+        return {
+          select() { return this; },
+          async eq() { return { data: table === 'platform_connections' ? connections : groups, error: null }; },
+        };
+      }
+      if (table === 'google_drive_video_jobs') {
+        return {
+          select() { return this; },
+          eq() { return this; },
+          order() { return this; },
+          async limit() { return { data: [], error: null }; },
+          async insert(row) { inserted.push(row); return { error: null }; },
+        };
+      }
+      throw new Error(`Unexpected table ${table}`);
+    },
+  };
+
+  await enqueueFiles(supabase, { user_id: 'user-1', drive_folder_id: 'direct-upload' }, [{
+    id: 'direct-upload-1',
+    name: 'unrelated-filename.mp4',
+    mimeType: 'video/mp4',
+    size: 1024,
+    targetGroupName: 'Spring Campaign',
+  }]);
+
+  assert.equal(inserted.length, 1);
+  assert.deepEqual(inserted[0].platforms, ['instagram']);
+  assert.deepEqual(inserted[0].result.destination_connection_ids, ['conn-ig-1']);
+  assert.equal(inserted[0].result.target_brands[0].brand_name, 'Spring Campaign');
+});

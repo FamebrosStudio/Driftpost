@@ -14,6 +14,9 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
   const [driveBusy, setDriveBusy] = useState(false);
   const [driveScanTick, setDriveScanTick] = useState(0);
   const [driveScanError, setDriveScanError] = useState('');
+  const [accountGroups, setAccountGroups] = useState([]);
+  const [accountGroupId, setAccountGroupId] = useState('');
+  const folderInputRef = useRef(null);
 
   const [mediaFiles, setMediaFiles] = useState([]);
   const [coverMode, setCoverMode] = useState('auto'); // 'auto' | 'frame' | 'upload'
@@ -48,6 +51,12 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
   const file = mediaFiles[0] || null;
   const isVideoSelection = Boolean(file?.type?.startsWith('video/'));
   const hasActiveJobs = driveJobs.some((job) => ['queued', 'processing', 'publishing'].includes(job?.status));
+  const instructionGroupMatches = accountGroups.filter((group) => {
+    const name = String(group?.name || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const instruction = ` ${description.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
+    return name && instruction.includes(` ${name} `);
+  });
+  const effectiveAccountGroupId = accountGroupId || (instructionGroupMatches.length === 1 ? instructionGroupMatches[0].id : '');
 
   const videoPreviewUrl = useMemo(() => {
     if (!isVideoSelection || !file) return '';
@@ -84,6 +93,7 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
     setNotice('');
     if (!isAiAccount(session.user?.email)) return setError('This private team workflow is not available for this account.');
     if (!mediaFiles.length) return setError('Choose a video or carousel images first.');
+    if (!accountGroupId && instructionGroupMatches.length > 1) return setError('Your instructions mention multiple saved groups. Choose one target group from the selector.');
     const trimmedDesc = description.trim();
     setGeneratingCaptions(true);
     setCaptionStage(isVideoSelection ? 'Analyzing video, audio & brand…' : 'Analyzing media & brand…');
@@ -99,6 +109,7 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
       form.append('fileName', (video || photos[0])?.name || '');
       form.append('isVideo', video ? '1' : '0');
       form.append('description', trimmedDesc);
+      if (effectiveAccountGroupId) form.append('accountGroupId', effectiveAccountGroupId);
       setCaptionStage('Routing brand & writing captions…');
       const data = await api('/api/intake/preview-captions', session.access_token, {
         method: 'POST',
@@ -188,6 +199,14 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
   useEffect(() => () => {
     for (const item of filmstrip) if (item?.preview) URL.revokeObjectURL(item.preview);
   }, [filmstrip]);
+
+  useEffect(() => {
+    let active = true;
+    api('/api/groups', session.access_token)
+      .then((data) => { if (active) setAccountGroups(Array.isArray(data?.groups) ? data.groups : []); })
+      .catch(() => { if (active) setAccountGroups([]); });
+    return () => { active = false; };
+  }, [session.access_token]);
 
   useEffect(() => {
     let active = true;
@@ -298,6 +317,7 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
     setNotice('');
     if (!isAiAccount(session.user?.email)) return setError('This private team workflow is not available for this account.');
     if (!mediaFiles.length) return setError('Choose a video or up to 10 carousel images first.');
+    if (!accountGroupId && instructionGroupMatches.length > 1) return setError('Your instructions mention multiple saved groups. Choose one target group from the selector.');
 
     setUploading(true);
     setUploadPercent(0);
@@ -308,6 +328,7 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
         form.append('cover', coverFile, coverFile.name || 'manual-cover.jpg');
       }
       if (description.trim()) form.append('description', description.trim());
+       if (effectiveAccountGroupId) form.append('accountGroupId', effectiveAccountGroupId);
       if (generatedCaptions) form.append('captions', JSON.stringify(generatedCaptions));
       if (scheduledIso) {
         form.append('scheduledAt', scheduledIso);
@@ -455,6 +476,27 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
                   onChange={(event) => { const input = event.currentTarget; selectMedia(input.files); input.value = ''; }}
                 />
               </label>
+
+              <div className="team-folder-picker">
+                <input
+                  ref={folderInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  webkitdirectory=""
+                  directory=""
+                  aria-label="Choose a folder of carousel images"
+                  onChange={(event) => {
+                    const input = event.currentTarget;
+                    selectMedia(input.files);
+                    input.value = '';
+                  }}
+                />
+                <button type="button" onClick={() => folderInputRef.current?.click()}>
+                  Choose image folder
+                </button>
+                <small>Select a folder containing up to 10 carousel images.</small>
+              </div>
 
               {mediaFiles.length > 0 && (
                 <div className="team-media-clear">
@@ -617,13 +659,30 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
               )}
 
               <label className="team-field">
+                <span>Target brand group <small>(optional)</small></span>
+                <select
+                  value={accountGroupId}
+                  onChange={(event) => setAccountGroupId(event.target.value)}
+                  disabled={!accountGroups.length || uploading}
+                >
+                  <option value="">Automatically match from the filename</option>
+                  {accountGroups.map((group) => (
+                    <option key={group.id} value={group.id}>
+                      {group.name} · {group.accountIds?.length || 0} accounts
+                    </option>
+                  ))}
+                </select>
+                <small>Choose a saved group, or write its exact name in your instructions (for example, “Use the Rajlaxmi Jewellers group”).</small>
+              </label>
+
+              <label className="team-field">
                 <span>Optional description / AI caption instructions</span>
                 <textarea
                   value={description}
                   onChange={(event) => setDescription(event.target.value)}
                   rows={3}
                   maxLength={2000}
-                  placeholder="Optional: Add any changes, offers, prices, dates, or specific instructions for how the AI should write this caption."
+                  placeholder="Optional: Add changes, offers, prices, dates, or caption instructions. You can also name a saved brand group, e.g. “Use the Rajlaxmi Jewellers group.”"
                 />
               </label>
 

@@ -946,3 +946,4 @@
 }
 .drive-job-status.scheduled { color: var(--go); }
 .dp-progress-wrap.is-scheduled .dp-progress-track > i { animation: none !important; }
+.team-folder-picker{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:-3px 0 14px}.team-folder-picker input{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}.team-folder-picker button{padding:8px 11px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font:inherit;font-size:11px;font-weight:650;cursor:pointer}.team-folder-picker button:hover{border-color:var(--go)}.team-folder-picker input:focus-visible+button{outline:2px solid var(--go);outline-offset:2px}.team-folder-picker small{color:var(--faint);font-size:10px}

@@ -4242,6 +4242,7 @@ app.post('/api/intake/direct', requireUser, upload.fields([{ name: 'media', maxC
       repeatEveryDays,
       repeatRemaining,
       customCaptions,
+      accountGroupId: String(req.body?.accountGroupId || '').slice(0, 80),
     });
     res.json(out);
   } catch (e) {
@@ -4284,6 +4285,7 @@ app.post('/api/intake/preview-captions', requireUser, upload.fields([{ name: 'im
       fileName,
       frames: frameImages,
       transcript,
+      accountGroupId: String(req.body?.accountGroupId || '').slice(0, 80),
     });
     const out = await generateCaptions(description, {
       brand: target.brand?.name || '',
