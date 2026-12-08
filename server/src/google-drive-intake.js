@@ -487,7 +487,7 @@ export async function enqueueFiles(supabase, connection, files) {
   }
 }
 
-export async function enqueueDirectUpload(supabase, userId, uploadedFiles, description = '', { coverFile = null, scheduledAt = '', repeatEveryDays = 0, repeatRemaining = 0, customCaptions = null, accountGroupId = '' } = {}) {
+export async function enqueueDirectUpload(supabase, userId, uploadedFiles, description = '', { coverFile = null, scheduledAt = '', repeatEveryDays = 0, repeatRemaining = 0, customCaptions = null, accountGroupId = '', folderName = '' } = {}) {
   const incoming = Array.isArray(uploadedFiles) ? uploadedFiles.filter(Boolean) : [];
   if (!incoming.length) throw new Error('Choose a video or up to 10 carousel images first.');
   const videos = incoming.filter((f) => String(f.mimetype || '').startsWith('video/') || isIntakeVideoFile({ name: f.originalname, mimeType: f.mimetype }));
@@ -497,7 +497,7 @@ export async function enqueueDirectUpload(supabase, userId, uploadedFiles, descr
   if (!videos.length && !images.length) throw new Error('Only video and image files are supported.');
   if (images.length > MAX_CAROUSEL_IMAGES) throw new Error('Carousels support up to 10 images per post.');
 
-  let targetGroupName = '';
+  let targetGroupName = String(folderName || '').trim().slice(0, 120);
   if (accountGroupId) {
     const { data: group, error: groupError } = await supabase.from('account_groups')
       .select('id, name, account_ids').eq('user_id', userId).eq('id', String(accountGroupId)).maybeSingle();

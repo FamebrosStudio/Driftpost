@@ -56,7 +56,12 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
     const instruction = ` ${description.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
     return name && instruction.includes(` ${name} `);
   });
-  const effectiveAccountGroupId = accountGroupId || (instructionGroupMatches.length === 1 ? instructionGroupMatches[0].id : '');
+  const selectedFolderName = String(mediaFiles[0]?.webkitRelativePath || '').split(/[\\/]/)[0].trim().slice(0, 120);
+  const normalizeGroupName = (value) => String(value || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const folderGroupMatch = selectedFolderName
+    ? accountGroups.find((group) => normalizeGroupName(group.name) === normalizeGroupName(selectedFolderName))
+    : null;
+  const effectiveAccountGroupId = accountGroupId || folderGroupMatch?.id || (instructionGroupMatches.length === 1 ? instructionGroupMatches[0].id : '');
 
   const videoPreviewUrl = useMemo(() => {
     if (!isVideoSelection || !file) return '';
@@ -106,10 +111,11 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
       const form = new FormData();
       compacted.filter(Boolean).forEach((img) => form.append('images', img, img.name));
       if (video) form.append('video', video, video.name || 'video.mp4');
-      form.append('fileName', (video || photos[0])?.name || '');
+      form.append('fileName', selectedFolderName || (video || photos[0])?.name || '');
       form.append('isVideo', video ? '1' : '0');
       form.append('description', trimmedDesc);
       if (effectiveAccountGroupId) form.append('accountGroupId', effectiveAccountGroupId);
+      if (selectedFolderName) form.append('folderName', selectedFolderName);
       setCaptionStage('Routing brand & writing captions…');
       const data = await api('/api/intake/preview-captions', session.access_token, {
         method: 'POST',
@@ -335,6 +341,7 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
       }
       if (description.trim()) form.append('description', description.trim());
        if (effectiveAccountGroupId) form.append('accountGroupId', effectiveAccountGroupId);
+       if (selectedFolderName) form.append('folderName', selectedFolderName);
       if (generatedCaptions) form.append('captions', JSON.stringify(generatedCaptions));
       if (scheduledIso) {
         form.append('scheduledAt', scheduledIso);

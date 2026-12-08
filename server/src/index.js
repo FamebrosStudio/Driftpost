@@ -4243,6 +4243,7 @@ app.post('/api/intake/direct', requireUser, upload.fields([{ name: 'media', maxC
       repeatRemaining,
       customCaptions,
       accountGroupId: String(req.body?.accountGroupId || '').slice(0, 80),
+      folderName: String(req.body?.folderName || '').trim().slice(0, 120),
     });
     res.json(out);
   } catch (e) {
