@@ -139,6 +139,7 @@ export default function RubberSegment({
           aria-selected={index === activeIndex}
           tabIndex={index === activeIndex ? 0 : -1}
           className="rubber-segment-btn"
+          title={item.label}
           style={{
             flex: equalSlots ? '1 1 0' : '0 0 auto',
             padding: `0 ${dims.paddingX}px`,

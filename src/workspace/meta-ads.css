@@ -88,6 +88,7 @@
 
 .ma-conn-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
 }
@@ -1154,6 +1155,9 @@
   .ma-location-map { height: 290px; }
   .ma-location-name { max-width: 150px; }
   .ma-live-edit-grid { grid-template-columns: 1fr; }
+  .ma-card { padding: 12px; }
+  .ma-conn-actions .ma-btn-primary { flex: 1 1 100%; justify-content: center; }
+  .ma-root .rubber-segment-btn { font-size: 10.5px !important; padding-inline: 3px !important; letter-spacing: -0.02em; }
 }
 
 @media (prefers-reduced-motion: reduce) {
