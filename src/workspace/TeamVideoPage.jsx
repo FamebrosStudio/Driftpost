@@ -98,7 +98,7 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
     setNotice('');
     if (!isAiAccount(session.user?.email)) return setError('This private team workflow is not available for this account.');
     if (!mediaFiles.length) return setError('Choose a video or carousel images first.');
-    if (!accountGroupId && instructionGroupMatches.length > 1) return setError('Your instructions mention multiple saved groups. Choose one target group from the selector.');
+    if (!effectiveAccountGroupId && instructionGroupMatches.length > 1) return setError('Your instructions mention multiple saved groups. Choose one target group from the selector.');
     const trimmedDesc = description.trim();
     setGeneratingCaptions(true);
     setCaptionStage(isVideoSelection ? 'Analyzing video, audio & brand…' : 'Analyzing media & brand…');
@@ -329,7 +329,7 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
     setNotice('');
     if (!isAiAccount(session.user?.email)) return setError('This private team workflow is not available for this account.');
     if (!mediaFiles.length) return setError('Choose a video or up to 10 carousel images first.');
-    if (!accountGroupId && instructionGroupMatches.length > 1) return setError('Your instructions mention multiple saved groups. Choose one target group from the selector.');
+    if (!effectiveAccountGroupId && instructionGroupMatches.length > 1) return setError('Your instructions mention multiple saved groups. Choose one target group from the selector.');
 
     setUploading(true);
     setUploadPercent(0);

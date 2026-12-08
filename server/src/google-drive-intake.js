@@ -281,6 +281,14 @@ function matchUserAccountGroup(requestedName, userGroups, ownedConnections, requ
   return { group: hit, destinations };
 }
 
+function resolveBrandForAccountGroup(group, destinations = []) {
+  const candidates = [group?.name, ...(destinations || []).map((connection) => connection.account_name)]
+    .map((name) => resolveDriveBrand(name).brand)
+    .filter(Boolean);
+  const unique = [...new Map(candidates.map((brand) => [brand.id, brand])).values()];
+  return unique.length === 1 ? unique[0] : null;
+}
+
 export async function enqueueFiles(supabase, connection, files) {
   const { data: ownedConnections, error: connectionsError } = await supabase.from('platform_connections')
     .select('id, user_id, platform, platform_account_id, account_name, encrypted_tokens')
@@ -374,7 +382,11 @@ export async function enqueueFiles(supabase, connection, files) {
           continue;
         }
         const key = `group:${groupHit.group.id}`;
-        const target = targetsByKey.get(key) || { brand: null, groupName: groupHit.group.name, destinations: [] };
+        const target = targetsByKey.get(key) || {
+          brand: resolveBrandForAccountGroup(groupHit.group, destinations),
+          groupName: groupHit.group.name,
+          destinations: [],
+        };
         target.destinations.push(...destinations);
         targetsByKey.set(key, target);
         continue;
@@ -456,14 +468,15 @@ export async function enqueueFiles(supabase, connection, files) {
     const needsBrandInference = shouldHoldForBrandInference({
       kind: batch.kind, size, targetErrors, destinations: resolvedDestinations,
     }) && !(batch.kind === 'video' && size > MAX_VIDEO_BYTES);
+    const displayBrandName = targetBrands.length === 1 ? targetBrands[0].brand_name : parsed.accountName;
     const { error } = await supabase.from(TABLE).insert({
       drive_file_id: batch.folderId || file.id,
       owner_user_id: connection.user_id,
       drive_folder_id: connection.drive_folder_id,
-      file_name: batch.kind === 'image' ? `${parsed.accountName} · ${batchFiles.length} image carousel` : file.name || 'incoming-video.mp4',
+      file_name: batch.kind === 'image' ? `${displayBrandName} · ${batchFiles.length} image carousel` : file.name || 'incoming-video.mp4',
       mime_type: batch.kind === 'image' ? 'image/carousel' : file.mimeType || 'video/mp4',
       file_size: size,
-      account_name: parsed.accountName,
+      account_name: displayBrandName,
       platforms: autoPlatforms,
       result: {
         target_brands: targetBrands,
@@ -950,6 +963,7 @@ export async function resolveIntakePreviewTarget(supabase, userId, { fileName = 
     const groupHit = matchUserAccountGroup(firstAccount, userGroups, connections, parsed.platforms);
     if (groupHit?.destinations?.length) {
       destinations = groupHit.destinations;
+      brand = resolveBrandForAccountGroup(groupHit.group, destinations);
     } else {
       const hit = resolveDriveBrand(firstAccount);
       brand = hit?.brand || null;

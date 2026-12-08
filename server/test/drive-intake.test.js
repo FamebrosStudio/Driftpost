@@ -11,6 +11,7 @@ import {
   needsJpegConversion,
   normalizeIntakeImageMime,
   parseDestination,
+  resolveIntakePreviewTarget,
 } from '../src/google-drive-intake.js';
 
 test('photo carousels do not require generated video cover frames', () => {
@@ -240,7 +241,7 @@ test('folder-based carousels queue all settled images under the brand folder nam
 
 test('a selected account group overrides an unrelated upload filename for safe routing', async () => {
   const inserted = [];
-  const groups = [{ id: 'group-1', name: 'Spring Campaign', account_ids: ['conn-ig-1'], platforms: ['instagram'] }];
+  const groups = [{ id: 'group-1', name: 'Ideal Tailors', account_ids: ['conn-ig-1'], platforms: ['instagram'] }];
   const connections = [
     { id: 'conn-ig-1', user_id: 'user-1', platform: 'instagram', platform_account_id: 'ig-1', account_name: 'Campaign Instagram' },
   ];
@@ -270,19 +271,20 @@ test('a selected account group overrides an unrelated upload filename for safe r
     name: 'unrelated-filename.mp4',
     mimeType: 'video/mp4',
     size: 1024,
-    targetGroupName: 'Spring Campaign',
+    targetGroupName: 'Ideal Tailors',
   }]);
 
   assert.equal(inserted.length, 1);
   assert.deepEqual(inserted[0].platforms, ['instagram']);
   assert.deepEqual(inserted[0].result.destination_connection_ids, ['conn-ig-1']);
-  assert.equal(inserted[0].result.target_brands[0].brand_name, 'Spring Campaign');
+  assert.equal(inserted[0].result.target_brands[0].brand_name, 'Ideal Tailor');
+  assert.equal(inserted[0].result.target_brands[0].brand_id, 'ideal_tailor');
 
   await enqueueFiles(supabase, { user_id: 'user-1', drive_folder_id: 'direct-upload' }, [{
     id: 'direct-carousel-1',
-    name: 'Spring Campaign',
+    name: 'Ideal Tailors',
     mimeType: 'application/vnd.google-apps.folder',
-    targetGroupName: 'Spring Campaign',
+    targetGroupName: 'Ideal Tailors',
     children: [{
       id: 'direct-image-1',
       name: 'Slide_01.png',
@@ -293,7 +295,44 @@ test('a selected account group overrides an unrelated upload filename for safe r
   }]);
 
   assert.equal(inserted.length, 2);
-  assert.equal(inserted[1].account_name, 'Spring Campaign');
-  assert.match(inserted[1].file_name, /^Spring Campaign · 1 image carousel$/);
+  assert.equal(inserted[1].account_name, 'Ideal Tailor');
+  assert.match(inserted[1].file_name, /^Ideal Tailor · 1 image carousel$/);
+  assert.equal(inserted[1].result.target_brands[0].brand_id, 'ideal_tailor');
   assert.deepEqual(inserted[1].result.destination_connection_ids, ['conn-ig-1']);
+});
+
+test('a selected Ideal Tailors account group also loads its Feed It brand profile for caption preview', async () => {
+  const connections = [{
+    id: 'ideal-ig',
+    user_id: 'user-1',
+    platform: 'instagram',
+    platform_account_id: 'ideal-tailor-ig',
+    account_name: 'Ideal Tailors',
+  }];
+  const groups = [{
+    id: 'ideal-group',
+    name: 'Ideal Tailors',
+    account_ids: ['ideal-ig'],
+    platforms: ['instagram'],
+  }];
+  const supabase = {
+    from(table) {
+      return {
+        select() { return this; },
+        async eq() {
+          return { data: table === 'platform_connections' ? connections : groups, error: null };
+        },
+      };
+    },
+  };
+
+  const target = await resolveIntakePreviewTarget(supabase, 'user-1', {
+    fileName: 'Slide_01.png',
+    accountGroupId: 'ideal-group',
+  });
+
+  assert.equal(target.brand?.id, 'ideal_tailor');
+  assert.equal(target.brand?.name, 'Ideal Tailor');
+  assert.deepEqual(target.platforms, ['instagram']);
+  assert.equal(target.destinations[0].id, 'ideal-ig');
 });
