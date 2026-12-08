@@ -355,7 +355,9 @@ export async function enqueueFiles(supabase, connection, files) {
     if (!batchFiles.length) continue;
     const file = batchFiles[0];
     const size = batchFiles.reduce((sum, item) => sum + (Number(item.size) || 0), 0);
-    const parsed = batch.parsed;
+    const parsed = batch.targetGroupName
+      ? { ...parseDestination(batch.targetGroupName, { stripExtension: false }), platforms: batch.parsed.platforms }
+      : batch.parsed;
     const accountNames = parsed.accountNames.length ? parsed.accountNames : [parsed.accountName];
     const targetErrors = [];
     const targetsByKey = new Map();
@@ -567,7 +569,7 @@ export async function enqueueDirectUpload(supabase, userId, uploadedFiles, descr
     if (isCarousel) {
       await enqueueFiles(supabase, connection, [{
         id: `direct:${batchId}`,
-        name: parseDestination(files[0].name).accountName || files[0].name,
+        name: targetGroupName || parseDestination(files[0].name).accountName || files[0].name,
         mimeType: 'application/vnd.google-apps.folder',
         children: files,
         brief,

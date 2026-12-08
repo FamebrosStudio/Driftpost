@@ -246,6 +246,12 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
   const selectMedia = (fileList) => {
     const incoming = Array.from(fileList || []).filter(Boolean);
     if (!incoming.length) return;
+    const folderName = String(incoming[0]?.webkitRelativePath || '').split(/[\\/]/)[0].trim();
+    if (folderName) {
+      const normalize = (value) => String(value || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      const matchingGroup = accountGroups.find((group) => normalize(group.name) === normalize(folderName));
+      if (matchingGroup) setAccountGroupId(String(matchingGroup.id));
+    }
     const videos = incoming.filter((item) => item.type?.startsWith('video/'));
     const images = incoming.filter((item) => item.type?.startsWith('image/'));
     if (videos.length && images.length) {

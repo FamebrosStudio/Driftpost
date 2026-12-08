@@ -277,4 +277,23 @@ test('a selected account group overrides an unrelated upload filename for safe r
   assert.deepEqual(inserted[0].platforms, ['instagram']);
   assert.deepEqual(inserted[0].result.destination_connection_ids, ['conn-ig-1']);
   assert.equal(inserted[0].result.target_brands[0].brand_name, 'Spring Campaign');
+
+  await enqueueFiles(supabase, { user_id: 'user-1', drive_folder_id: 'direct-upload' }, [{
+    id: 'direct-carousel-1',
+    name: 'Spring Campaign',
+    mimeType: 'application/vnd.google-apps.folder',
+    targetGroupName: 'Spring Campaign',
+    children: [{
+      id: 'direct-image-1',
+      name: 'Slide_01.png',
+      mimeType: 'image/png',
+      size: 1024,
+      createdTime: new Date(Date.now() - 120_000).toISOString(),
+    }],
+  }]);
+
+  assert.equal(inserted.length, 2);
+  assert.equal(inserted[1].account_name, 'Spring Campaign');
+  assert.match(inserted[1].file_name, /^Spring Campaign · 1 image carousel$/);
+  assert.deepEqual(inserted[1].result.destination_connection_ids, ['conn-ig-1']);
 });

@@ -6628,6 +6628,188 @@ html.dp-theme-vt-active::view-transition-old(root) {
   gap: 10px;
 }
 
+#root .docs-page {
+  width: min(1240px, calc(100% - 40px));
+}
+
+#root .docs-page .public-doc-hero {
+  max-width: 900px;
+  margin-bottom: 42px;
+}
+
+#root .docs-start-link {
+  display: inline-flex;
+  gap: 9px;
+  margin-top: 22px;
+  padding: 12px 17px;
+  border-radius: 12px;
+  color: var(--panel);
+  background: var(--go);
+  font-size: 14px;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+#root .docs-layout {
+  display: grid;
+  grid-template-columns: minmax(190px, 0.56fr) minmax(0, 1.65fr);
+  align-items: start;
+  gap: clamp(20px, 4vw, 54px);
+}
+
+#root .docs-index {
+  position: sticky;
+  top: 100px;
+  display: grid;
+  gap: 5px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+}
+
+#root .docs-index b {
+  margin: 0 0 8px;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+#root .docs-index a {
+  padding: 7px 4px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+  text-decoration: none;
+}
+
+#root .docs-index a:hover,
+#root .docs-index a:focus-visible,
+#root .docs-help a {
+  color: var(--go);
+}
+
+#root .docs-chapters {
+  display: grid;
+  gap: 18px;
+}
+
+#root .docs-chapter {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--panel) 93%, transparent);
+  scroll-margin-top: 90px;
+}
+
+#root .docs-chapter-heading {
+  padding: 23px 25px 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+#root .docs-chapter-heading h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: clamp(18px, 2vw, 22px);
+  letter-spacing: -0.025em;
+}
+
+#root .docs-chapter-heading p,
+#root .docs-step-list p,
+#root .docs-help p {
+  margin: 7px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+#root .docs-step-list {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0 25px;
+  list-style: none;
+  counter-reset: none;
+}
+
+#root .docs-step-list li {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 13px;
+  padding: 18px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+}
+
+#root .docs-step-list li:last-child {
+  border-bottom: 0;
+}
+
+#root .docs-step-count {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 9px;
+  color: var(--go);
+  background: color-mix(in srgb, var(--go) 10%, transparent);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+#root .docs-step-list h3 {
+  margin: 2px 0 0;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+#root .docs-step-list p {
+  margin-top: 5px;
+}
+
+#root .docs-help {
+  padding: 22px 25px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--go) 5%, var(--panel));
+}
+
+#root .docs-help b {
+  color: var(--ink);
+  font-size: 15px;
+}
+
+#root .docs-help a {
+  display: inline-block;
+  margin-top: 12px;
+  font-size: 13px;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+@media (max-width: 760px) {
+  #root .docs-layout {
+    grid-template-columns: 1fr;
+  }
+
+  #root .docs-index {
+    position: static;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  #root .docs-index b {
+    grid-column: 1 / -1;
+  }
+
+  #root .docs-step-list {
+    padding: 0 18px;
+  }
+
+  #root .docs-chapter-heading {
+    padding: 20px 18px 15px;
+  }
+}
+
 #root .public-doc-section {
   display: grid;
   grid-template-columns: 36px minmax(0, 1fr);

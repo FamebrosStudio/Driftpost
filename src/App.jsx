@@ -85,6 +85,7 @@ const PUB_PAGES = [
   { id: 'home', label: 'Home' },
   { id: 'about', label: 'About' },
   { id: 'how', label: 'How to use' },
+  { id: 'docs', label: 'Docs' },
   { id: 'platforms', label: 'Platforms' },
   { id: 'faq', label: 'FAQ' },
   { id: 'contact', label: 'Contact' },
@@ -115,6 +116,11 @@ const PUBLIC_SEO = {
     title: 'How to Schedule and Publish Across 4 Platforms | Driftpost',
     description: 'Learn how to connect Instagram, Facebook, YouTube and X accounts, organize brands, generate tailored AI captions and schedule posts with Driftpost.',
     keywords: 'how to schedule social media posts, cross-platform social media workflow, connect Instagram Facebook YouTube X, bulk social media posting',
+  },
+  docs: {
+    title: 'Driftpost Docs | Step-by-Step Product Guide',
+    description: 'A practical guide to connecting accounts, organizing brand groups, publishing and scheduling posts, approvals, Team Video uploads, automations, analytics, and troubleshooting.',
+    keywords: 'Driftpost docs, Driftpost guide, social media publishing tutorial, Team Video upload guide, brand groups, post scheduling',
   },
   platforms: {
     title: 'Instagram, Facebook, YouTube & X Publishing Features | Driftpost',
@@ -217,6 +223,12 @@ const PUB_CONTENT = {
       { h: '4 · Drop media, write once', p: 'Add one photo or video and one caption. Shared content fills every card; open a card to fine-tune that platform only.' },
       { h: '5 · Publish and plan', p: 'Publish a platform at a time, schedule it, import a CSV caption batch, or request approval with a private review link. Manage scheduled posts from Calendar and History.' },
     ],
+  },
+  docs: {
+    kicker: 'Product guide',
+    title: 'Your complete Driftpost field guide.',
+    intro: 'A practical, step-by-step guide to setting up your workspace, creating and scheduling content, reviewing posts, and using the studio tools. Follow the section that matches what you want to do.',
+    sections: [],
   },
   platforms: {
     kicker: 'Platforms',
@@ -458,6 +470,138 @@ function FaqPage({ content }) {
   );
 }
 
+const DOC_GUIDE = [
+  {
+    id: 'setup', title: '1. Set up your workspace', summary: 'Connect the accounts you manage, then group them by client or brand.',
+    steps: [
+      ['Open the console', 'Sign in to Driftpost and choose Enter console. Use the left navigation to move between the publishing desk, workspace, and studio.'],
+      ['Connect social accounts', 'Open Accounts. Connect YouTube with Google, Facebook and eligible Instagram professional accounts through Meta, and X when available. Complete the official sign-in and grant the permissions needed to publish.'],
+      ['Check the connection', 'Confirm the account appears in Accounts with the expected profile or Page name. If a Page is missing, reconnect with the Facebook profile that has the right Page access and select the correct assets.'],
+      ['Create account groups', 'Use the group controls in the workspace to make a saved group for a brand. Name it clearly and select the connected accounts that should receive that brand’s posts. Review the group’s platforms and membership before saving.'],
+      ['Keep access tidy', 'Disconnect an account from Accounts when it should no longer be available. Only connect accounts you own or are authorised to manage.'],
+    ],
+  },
+  {
+    id: 'publish', title: '2. Create and publish a post', summary: 'Compose once, customize each destination, and review everything before publishing.',
+    steps: [
+      ['Open Compose', 'Choose Compose in the publishing desk. Select the brand or account group you want to work with, then add a photo or video and write your caption or brief.'],
+      ['Generate or write captions', 'Use the caption assistant when you want a draft. Give it useful context such as the product, audience, offer, tone, and required details. Treat generated text as a draft: verify names, claims, prices, contact information, and spelling.'],
+      ['Review each platform card', 'Open each destination card and check its copy and settings. Shared text is a starting point; platform-specific edits stay with that destination. Confirm the selected account, media, title/description, visibility, and any platform controls.'],
+      ['Publish now', 'When the media, destination, and copy are correct, use that destination’s publish action. Publishing is performed through the connected platform and can still be rejected by the platform. Check History for the result.'],
+      ['Use platform-specific options', 'YouTube supports video details and thumbnail settings; Instagram supports eligible photo/Reel options; Facebook supports post/link controls and eligible mirroring; X supports its character-limited text, media, polls, and reply controls. Options depend on the connected account and the post type.'],
+    ],
+  },
+  {
+    id: 'schedule', title: '3. Schedule, repeat, and manage posts', summary: 'Choose a future time, then use Calendar and History to keep track.',
+    steps: [
+      ['Choose Schedule', 'From the composer, select a date and time in the future and confirm the destination. Check the displayed time before saving.'],
+      ['Set a finite repeat when needed', 'If the scheduling controls offer repetition, choose the interval and number of remaining repeats. Review the resulting schedule; repeats are finite, not an indefinite loop.'],
+      ['Request approval before scheduling', 'Choose the approval option when preparing a scheduled post. Share the private review link with the reviewer. The item waits for approval rather than publishing immediately.'],
+      ['Track the post', 'Open Calendar to see upcoming scheduled work. Open History to check completed, failed, or in-progress publishing and to inspect the available post details.'],
+      ['Handle failures carefully', 'Read the destination error before retrying. A platform may have accepted a post even if a response was interrupted; follow any confirmation prompt and check the platform before retrying uncertain results.'],
+    ],
+  },
+  {
+    id: 'groups', title: '4. Organize brands and destinations', summary: 'Groups make multi-account routing explicit and reduce accidental cross-posting.',
+    steps: [
+      ['Make a group for a real brand', 'Give the saved group an unambiguous name, then add only the accounts that represent that brand. Avoid mixing unrelated clients in one group.'],
+      ['Select the group before composing', 'Use the brand/account selector to set the intended destinations. Confirm the selected accounts on the destination cards before publishing or scheduling.'],
+      ['Update membership when access changes', 'If an account disconnects or a client changes ownership, revisit the group and remove stale destinations. A group can only route to accounts still connected to your user.'],
+      ['Keep caption context separate from routing', 'The selected group is the destination choice. Instructions can explain the content, but should not be treated as a substitute for checking the actual destination accounts.'],
+    ],
+  },
+  {
+    id: 'team-video', title: '5. Use Team Video and folder uploads', summary: 'Prepare video or image-carousel posts for a saved brand group, with instructions and optional scheduling.',
+    steps: [
+      ['Open Team video', 'The Studio section contains Team video and Video review. Use Team video to submit media for the team intake workflow. This workflow may be restricted to authorized team accounts.'],
+      ['Choose your media', 'Select a video, or select up to 10 supported images for a carousel. For a carousel folder, choose the folder control and select the image folder. Check that the chosen files are the intended post and that image formats are supported.'],
+      ['Set the destination group', 'Choose the saved brand group in the group selector. The server checks that the group belongs to you and that its accounts remain connected. If the group is unavailable, refresh or update it before submitting.'],
+      ['Write useful instructions', 'Describe the post objective, audience, offer, tone, and any must-keep wording. You may name exactly one saved group in the instructions as a convenience, but choose the selector whenever possible. If multiple saved group names appear in the instructions, select the intended group explicitly.'],
+      ['Preview, then submit', 'Use caption preview where available to review generated copy and destinations. Correct the instructions or target group if something is wrong, then submit the upload. Keep the page open until the submission confirms.'],
+      ['Review intake status', 'Use the Team Video queue and Video review tools to inspect processing, captions, destinations, and results. Resolve any flagged brand or platform details before approving or retrying.'],
+    ],
+  },
+  {
+    id: 'approval', title: '6. Review a post before it goes live', summary: 'Use the private review flow when another person needs to check the post.',
+    steps: [
+      ['Prepare the post first', 'Choose the correct brand, destinations, media, and copy in the composer. Request approval as part of scheduling.'],
+      ['Share the private link', 'Send the generated review link to the intended reviewer using a secure channel. Anyone with the link may be able to access the review, so do not post it publicly.'],
+      ['Reviewer checks the details', 'The reviewer should inspect the media, caption, selected destination, and scheduled details, then approve or request changes using the review page controls.'],
+      ['Confirm the outcome', 'Return to the workspace and check the approval/schedule status. An approval is not a guarantee the social platform will accept the eventual post.'],
+    ],
+  },
+  {
+    id: 'automation', title: '7. Configure automations', summary: 'Automation is platform-permission dependent; saving a rule alone may not enable live responses.',
+    steps: [
+      ['Open Automations', 'Choose Automations and select the relevant channel or tool, such as Instagram, Facebook, Google Business, or Meta Ads.'],
+      ['Configure a rule', 'For supported message automations, set the trigger or keyword and the reply/action. Keep the response accurate, useful, and compliant with platform rules.'],
+      ['Connect and authorize the platform', 'Instagram and Facebook response automation requires the right connected professional account, Meta permissions, and webhook configuration. If a prerequisite is missing, resolve it before expecting a live response.'],
+      ['Test and monitor', 'Save the rule, then verify its enabled state and review the automation activity/results. Do not assume that a saved draft rule has already replied to a real user.'],
+      ['Meta Ads safety', 'Use the Meta Ads area to inspect and prepare supported ad work. Review the selected account, campaign details, creative, budget, and confirmation steps carefully; live changes require explicit review/approval where prompted.'],
+    ],
+  },
+  {
+    id: 'analytics', title: '8. Check analytics and account health', summary: 'Use Overview and Analytics for available connected-account information.',
+    steps: [
+      ['Open Overview or Analytics', 'Choose the dashboard or Analytics section from the navigation. Select the account or brand context when prompted.'],
+      ['Read the available metrics', 'Follower, subscriber, post, and lifetime-view totals depend on the platform, account, API permissions, and data returned. A missing number is not necessarily zero.'],
+      ['Resolve connection warnings', 'If data cannot load, open Accounts and check the connection. Reconnect with the correct owner and permissions when asked, then return and refresh.'],
+      ['Use History for post outcomes', 'Analytics summarize available account data; History is the place to check individual publishing attempts, their status, and any reported errors.'],
+    ],
+  },
+  {
+    id: 'help', title: '9. Troubleshoot and get help', summary: 'A few checks resolve most setup and publishing issues.',
+    steps: [
+      ['Confirm the destination', 'Before retrying, verify the brand group, connected account, and platform shown on the post. A wrong destination is best corrected before submission.'],
+      ['Check media requirements', 'Confirm the file type, size, and post type are accepted by the selected platform. Carousel images must be supported formats and within the image limit.'],
+      ['Reconnect when access is revoked', 'If a platform reports missing permissions or an unavailable account, reconnect through Accounts using an owner with the required access.'],
+      ['Contact support with context', 'Email famebros.studio@gmail.com with the platform, brand/group, what you clicked, the exact error, and a screenshot. Never send passwords, OTPs, or access tokens.'],
+    ],
+  },
+];
+
+function DocsPage() {
+  return (
+    <main className="public-doc-page docs-page">
+      <header className="public-doc-hero">
+        <span className="public-doc-kicker">Driftpost / Product guide</span>
+        <h1>Your complete Driftpost field guide.</h1>
+        <p>Clear instructions for every major workflow—from connecting accounts to publishing, approvals, automations, and Team Video uploads.</p>
+        <a className="docs-start-link" href="/console">Open the workspace <span aria-hidden="true">→</span></a>
+      </header>
+      <div className="docs-layout">
+        <nav className="docs-index" aria-label="Guide contents">
+          <b>In this guide</b>
+          {DOC_GUIDE.map((section) => <a key={section.id} href={`#${section.id}`}>{section.title}</a>)}
+        </nav>
+        <div className="docs-chapters">
+          {DOC_GUIDE.map((section) => (
+            <section className="docs-chapter" id={section.id} key={section.id}>
+              <div className="docs-chapter-heading">
+                <h2>{section.title}</h2>
+                <p>{section.summary}</p>
+              </div>
+              <ol className="docs-step-list">
+                {section.steps.map(([title, body], index) => (
+                  <li key={title}>
+                    <span className="docs-step-count" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+                    <div><h3>{title}</h3><p>{body}</p></div>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          ))}
+          <aside className="docs-help">
+            <b>Still stuck?</b>
+            <p>Send support the platform, brand, action, exact error, and a screenshot. Never include passwords or verification codes.</p>
+            <a href="mailto:famebros.studio@gmail.com">Email Driftpost support →</a>
+          </aside>
+        </div>
+      </div>
+    </main>
+  );
+}
+
 function DocPage({ page }) {
   const c = PUB_CONTENT[page];
   if (!c) return (
@@ -471,6 +615,7 @@ function DocPage({ page }) {
     </main>
   );
   if (page === 'faq') return <FaqPage content={c} />;
+  if (page === 'docs') return <DocsPage />;
   return (
     <main className="public-doc-page">
       <header className="public-doc-hero">
