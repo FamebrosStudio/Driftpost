@@ -1978,6 +1978,19 @@ html[data-device="mobile"] #root .ws-mobile-more-menu {
   pointer-events: auto;
   transform-origin: 50% 100%;
   animation: mobileMoreIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  align-items: start;
+  grid-auto-rows: max-content;
+}
+
+html[data-device="mobile"] #root .ws-mobile-more-menu > .ws-more-group {
+  align-self: start;
+  align-content: start;
+  grid-auto-rows: max-content;
+}
+
+html[data-device="mobile"] #root .ws-mobile-more-menu .ws-mobile-more-item {
+  align-self: start;
+  min-height: 44px !important;
 }
 
 html[data-device="mobile"] #root :is(.ws, .hist-shell, .stage1, .stage2, .stage3) .ws-mobile-more-item {
