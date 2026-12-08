@@ -1519,6 +1519,12 @@
   padding-left: clamp(16px, 2.5vw, 36px);
 }
 
+/* The desktop workspace uses a left rail rather than a top header.
+   Keep only a compact top inset instead of reserving an empty header-sized gap. */
+html:not([data-device="mobile"]) #root .ws > .ws-main {
+  padding-top: 32px !important;
+}
+
 #root .hist-shell > .hist {
   height: 100dvh;
   overflow-y: auto;
@@ -3725,6 +3731,18 @@ html[data-device="mobile"] #root .ws .ws-stat > button {
 #root :is(.ws-create-mode-card, .ws-primary, .ws-secondary, .ws-topnav-pill, .ws-mobile-dock-btn, .ws-mobile-more-item, .ws-topbar-icon-btn, .continue-btn, .cn-next, .s3-postall, .dp-stop-btn, .team-review-refresh):active:not(:disabled) {
   transform: scale(0.94) !important;
   transition-duration: 90ms !important;
+}
+
+/* Apple-like rubber stretch on workspace navigation taps */
+#root .ws-sidebar .ws-nav-list button,
+#root .ws-mobile-dock-btn {
+  transition: transform 360ms cubic-bezier(0.22, 1.45, 0.36, 1), background-color 180ms ease, color 180ms ease !important;
+}
+
+#root .ws-sidebar .ws-nav-list button:active:not(:disabled),
+#root .ws-mobile-dock-btn:active:not(:disabled) {
+  transform: scaleX(1.08) scaleY(0.9) !important;
+  transition-duration: 360ms !important;
 }
 
 #root .stage2 .s2-switch:active span {

@@ -944,3 +944,5 @@
     width: 100%;
   }
 }
+.drive-job-status.scheduled { color: var(--go); }
+.dp-progress-wrap.is-scheduled .dp-progress-track > i { animation: none !important; }

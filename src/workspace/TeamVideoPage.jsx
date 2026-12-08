@@ -3,6 +3,7 @@ import { api, apiRequestUrl } from '../lib.js';
 import { isAiAccount } from '../ai-access.js';
 import { compactImage, mapResponse as mapAiCaptions, sampleVideo } from '../stage2/ai.js';
 import { FAMEBROS_INSTAGRAM_TAGGING_LIST, getAssignedInstagramTagsForBrand } from '../stage3/instagramCollaborators.js';
+import { driveJobPresentation } from './drive-job-presentation.js';
 import { WorkspaceNav } from './Workspace.jsx';
 import BorderGlow from '../components/reactbits/BorderGlow.jsx';
 import './team-video.css';
@@ -401,17 +402,6 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
       if (e.data?.code === 'CHECK_PLATFORM_FIRST') setCheckPlatformJobId(jobId);
       setError(e.message || 'Could not retry the failed destinations.');
     } finally { setRetryingJobId(''); }
-  };
-
-  const jobProgressPercent = (job) => {
-    const p = Number(job?.result?.progress?.percent);
-    if (Number.isFinite(p) && p > 0) return Math.min(100, p);
-    const s = String(job?.status || '').toLowerCase();
-    if (s === 'queued') return 10;
-    if (s === 'processing') return 45;
-    if (s === 'publishing') return 92;
-    if (['completed', 'partial', 'failed', 'stopped'].includes(s)) return 100;
-    return 15;
   };
 
   return (
@@ -894,7 +884,8 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
                     const progress = job.result?.progress;
                     const needsReview = !['send', 'stopped'].includes(job.result?.review_decision?.action)
                       && (job.status === 'review' || job.result?.review || job.result?.brand_reviews?.length);
-                    const percent = jobProgressPercent(job);
+                    const presentation = driveJobPresentation(job);
+                    const percent = presentation.percent;
                     const isCarousel = job.result?.media_kind === 'carousel' || job.mime_type === 'image/carousel';
                     const dateStamp = new Date(job.updated_at || job.created_at).toLocaleString([], {
                       month: 'short',
@@ -928,8 +919,8 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
                             </small>
                           </span>
                           <div className="dp-job-badges">
-                            <em className={`drive-job-status ${job.status || 'unknown'}`}>
-                              {needsReview ? 'brand decision needed' : String(job.status || 'unknown').replaceAll('_', ' ')}
+                            <em className={`drive-job-status ${presentation.status || 'unknown'}`}>
+                              {needsReview ? 'brand decision needed' : presentation.status.replaceAll('_', ' ')}
                             </em>
                             {['failed', 'partial'].includes(job.status) && !needsReview
                               && job.result?.review_decision?.action !== 'stopped' ? (
@@ -950,9 +941,9 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
                             )}
                           </div>
                         </div>
-                        <div className={`dp-progress-wrap is-${job.status || 'queued'}`}>
+                        <div className={`dp-progress-wrap is-${presentation.status || 'queued'}`}>
                           <div className="dp-progress-head">
-                            <span>{progress?.detail || (job.status === 'queued' ? 'Waiting for the intake worker…' : job.status === 'publishing' ? 'Publishing to selected accounts…' : job.status === 'completed' ? 'Published successfully.' : job.status === 'partial' ? 'Some accounts published; check the post history.' : job.status === 'review' || job.result?.brand_reviews?.length ? 'Held before publishing. Open Video review to inspect the video and decide.' : job.status === 'failed' ? 'Needs attention.' : job.status === 'stopped' ? 'Stopped; this post was not published.' : 'Preparing media…')}</span>
+                            <span>{presentation.detail || (job.status === 'queued' ? 'Waiting for the intake worker…' : job.status === 'publishing' ? 'Publishing to selected accounts…' : job.status === 'completed' ? 'Published successfully.' : job.status === 'partial' ? 'Some accounts published; check the post history.' : job.status === 'review' || job.result?.brand_reviews?.length ? 'Held before publishing. Open Video review to inspect the video and decide.' : job.status === 'failed' ? 'Needs attention.' : job.status === 'stopped' ? 'Stopped; this post was not published.' : 'Preparing media…')}</span>
                             <b>{percent}% · {dateStamp}</b>
                           </div>
                           <div className="dp-progress-track">
