@@ -257,33 +257,59 @@ export function buildDailyBrandRoster({
     return item;
   };
 
-  // 1. Saved account groups
-  for (const group of accountGroups || []) {
-    const rag = resolveBrand(group.name, 400)?.brand;
-    ensureBrand(rag?.name || group.name, {
-      group_id: group.id,
-      connected_platforms: group.platforms || [],
-    });
-  }
-
-  // 2. Connected accounts
-  for (const conn of connections || []) {
-    const resolved = resolveBrandForPublish({
-      accountName: conn.account_name,
-      connectionId: conn.id,
-      accountGroups,
-    });
-    ensureBrand(resolved.brandName, {
-      group_id: resolved.groupId,
-      connected_platforms: conn.platform ? [conn.platform] : [],
-    });
-  }
-
-  // 3. Active agency brand roster (for internal/agency accounts)
   if (includeActiveRoster) {
+    // 1. Seed strictly with the 40 active agency brands so the checklist stays
+    // focused and never dumps 150+ ungrouped raw @handles.
     for (const name of ACTIVE_BRANDS) {
       const rag = resolveBrand(name, 400)?.brand;
       ensureBrand(rag?.name || name);
+    }
+
+    // Attach connected platform metadata to matching active brands only.
+    for (const group of accountGroups || []) {
+      const rag = resolveBrand(group.name, 400)?.brand;
+      const key = normalizeBrandKey(rag?.name || group.name);
+      if (byKey.has(key)) {
+        const item = byKey.get(key);
+        if (group.id && !item.group_id) item.group_id = group.id;
+        if (Array.isArray(group.platforms)) {
+          item.connected_platforms = [...new Set([...item.connected_platforms, ...group.platforms])];
+        }
+      }
+    }
+    for (const conn of connections || []) {
+      const resolved = resolveBrandForPublish({
+        accountName: conn.account_name,
+        connectionId: conn.id,
+        accountGroups,
+      });
+      if (byKey.has(resolved.brandKey)) {
+        const item = byKey.get(resolved.brandKey);
+        if (resolved.groupId && !item.group_id) item.group_id = resolved.groupId;
+        if (conn.platform) {
+          item.connected_platforms = [...new Set([...item.connected_platforms, conn.platform])];
+        }
+      }
+    }
+  } else {
+    // Non-agency users: build roster from their own saved groups & connections.
+    for (const group of accountGroups || []) {
+      const rag = resolveBrand(group.name, 400)?.brand;
+      ensureBrand(rag?.name || group.name, {
+        group_id: group.id,
+        connected_platforms: group.platforms || [],
+      });
+    }
+    for (const conn of connections || []) {
+      const resolved = resolveBrandForPublish({
+        accountName: conn.account_name,
+        connectionId: conn.id,
+        accountGroups,
+      });
+      ensureBrand(resolved.brandName, {
+        group_id: resolved.groupId,
+        connected_platforms: conn.platform ? [conn.platform] : [],
+      });
     }
   }
 

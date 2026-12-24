@@ -579,24 +579,35 @@ export function DashboardPage({ session, onNavigate, onCreate, onSignOut }) {
     </div>
     {dailySummary ? (
       <section className="ws-panel ws-daily-overview">
-        <div className="ws-panel-head">
+        <div className="ws-daily-overview-head">
           <div>
             <span className="ws-eyebrow">Daily posting · {daily.day_of_week} · {daily.date} (IST)</span>
-            <h2>{dailySummary.pending === 0 ? 'All brands posted today' : `${dailySummary.pending} brand${dailySummary.pending === 1 ? '' : 's'} still pending`}</h2>
+            <div className="ws-daily-title-row">
+              <h2>{dailySummary.pending === 0 ? 'All brands posted today' : `${dailySummary.posted} of ${dailySummary.total} posted`}</h2>
+              <span className={`ws-daily-pill ${dailySummary.pending === 0 ? 'is-done' : ''}`}>
+                {dailySummary.pending === 0 ? 'Complete' : `${dailySummary.pending} pending`}
+              </span>
+            </div>
           </div>
           <button className="ws-text-button" onClick={() => onNavigate('daily-posting')}>Full checklist <Icon name="arrowRight" size={13} /></button>
         </div>
-        <div className="ws-daily-bar" role="progressbar" aria-valuenow={dailyPct} aria-valuemin={0} aria-valuemax={100}>
-          <i style={{ width: `${dailyPct}%` }} />
+        <div className="ws-daily-bar-row">
+          <div className="ws-daily-bar" role="progressbar" aria-valuenow={dailyPct} aria-valuemin={0} aria-valuemax={100}>
+            <i style={{ width: `${dailyPct}%` }} />
+          </div>
+          <span className="ws-daily-pct">{dailyPct}%</span>
         </div>
         {dailyPending.length ? (
           <div className="ws-daily-chips">
-            {dailyPending.slice(0, 8).map((brand) => (
-              <span className="ws-daily-chip" key={brand.brand_key}>{brand.brand_name}</span>
+            {dailyPending.slice(0, 6).map((brand) => (
+              <span className="ws-daily-chip" key={brand.brand_key}>
+                <i aria-hidden="true" />
+                {brand.brand_name}
+              </span>
             ))}
-            {dailyPending.length > 8 ? (
+            {dailyPending.length > 6 ? (
               <button type="button" className="ws-daily-chip is-more" onClick={() => onNavigate('daily-posting')}>
-                +{dailyPending.length - 8} more
+                +{dailyPending.length - 6} more →
               </button>
             ) : null}
           </div>

@@ -94,12 +94,57 @@
 /* Compact Daily Posting widget on Overview */
 .ws-daily-overview {
   display: grid;
+  gap: 14px;
+  margin: 20px 0;
+  padding: 20px 22px;
+}
+
+.ws-daily-overview-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ws-daily-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.ws-daily-title-row h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.ws-daily-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #f1bd68;
+  background: rgba(241, 184, 91, 0.1);
+  border: 1px solid rgba(241, 184, 91, 0.3);
+}
+
+.ws-daily-pill.is-done {
+  color: #55d6a5;
+  background: rgba(64, 201, 154, 0.12);
+  border-color: rgba(64, 201, 154, 0.32);
+}
+
+.ws-daily-bar-row {
+  display: flex;
+  align-items: center;
   gap: 12px;
 }
 
 .ws-daily-bar {
-  height: 5px;
-  width: 100%;
+  flex: 1;
+  height: 6px;
   overflow: hidden;
   border-radius: 999px;
   background: var(--mono-surface-2, #18181b);
@@ -113,22 +158,47 @@
   transition: width 240ms ease;
 }
 
+.ws-daily-pct {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mono-ink-2, #a1a1aa);
+  font-variant-numeric: tabular-nums;
+}
+
 .ws-daily-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 
 .ws-daily-chip {
-  padding: 4px 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
   border: 1px solid var(--mono-border, #27272a);
   border-radius: 999px;
   background: var(--mono-surface-2, #18181b);
   color: var(--mono-ink, #fafafa);
   font-size: 12px;
+  line-height: 1.2;
+}
+
+.ws-daily-chip > i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #f1bd68;
+  flex: 0 0 6px;
 }
 
 .ws-daily-chip.is-more {
   color: var(--mono-ink-2, #a1a1aa);
+  background: transparent;
   cursor: pointer;
+}
+
+.ws-daily-chip.is-more:hover {
+  color: var(--mono-ink, #fafafa);
+  border-color: var(--mono-border-strong, #3f3f46);
 }
