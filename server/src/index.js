@@ -48,6 +48,7 @@ import {
   extractTagAndCollabEvents,
   recordBrandNotifications,
 } from './brand-notifications.js';
+import { suggestBrandGroups } from './smart-brand-grouping.js';
 import {
   buildContentHash,
   buildDailyBrandRoster,
@@ -1929,6 +1930,43 @@ app.post('/api/daily-posting/check-duplicate', requireUser, burstLimit, async (r
     });
   } catch (e) {
     res.status(500).json({ error: e?.message || 'Could not check daily posting status.' });
+  }
+});
+
+app.post('/api/groups/auto-group', requireUser, strictBurstLimit, async (req, res) => {
+  try {
+    const [{ data: connections, error: connErr }, { data: existingRows }] = await Promise.all([
+      supabase.from('platform_connections').select('id, platform, account_name').eq('user_id', req.user.id),
+      supabase.from('account_groups').select('id, name, account_ids, platforms').eq('user_id', req.user.id),
+    ]);
+    if (connErr) throw connErr;
+    const existingGroups = (existingRows || []).map((row) => ({
+      id: row.id,
+      name: row.name,
+      accountIds: Array.isArray(row.account_ids) ? row.account_ids : [],
+      platforms: Array.isArray(row.platforms) ? row.platforms : [],
+    }));
+    const result = await suggestBrandGroups({
+      connections: connections || [],
+      existingGroups,
+    });
+    const apply = req.body?.apply !== false;
+    if (apply && result.groups.length) {
+      const nowIso = new Date().toISOString();
+      const rows = result.groups.map((g) => ({
+        user_id: req.user.id,
+        id: g.id,
+        name: g.name,
+        account_ids: g.accountIds,
+        platforms: g.platforms,
+        updated_at: nowIso,
+      }));
+      const { error: upsertErr } = await supabase.from('account_groups').upsert(rows, { onConflict: 'user_id,id' });
+      if (upsertErr) throw upsertErr;
+    }
+    res.json({ ok: true, applied: apply, ...result });
+  } catch (e) {
+    res.status(500).json({ error: e?.message || 'Could not auto-group brand accounts.' });
   }
 });
 

@@ -550,6 +550,20 @@ export const MCP_TOOLS = [
     },
   },
   {
+    name: 'driftpost_auto_group_brands',
+    description: 'Automatically match and group connected social media accounts (Instagram, Facebook, YouTube, X) that belong to the same brand even when their names or handles differ slightly across platforms.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        apply: {
+          type: 'boolean',
+          description: 'If true (default), save the unified brand groups to the workspace. If false, return a preview only.',
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'driftpost_list_permissions',
     description: 'Inspect the granted scopes and available capabilities of the current Driftpost MCP connection.',
     inputSchema: {
@@ -610,6 +624,14 @@ async function fetchFormattedAccounts(port, token) {
 
 export async function executeMcpTool(name, args, auth, port) {
   const safeArgs = args && typeof args === 'object' ? args : {};
+
+  if (name === 'driftpost_auto_group_brands') {
+    return await internalApi(port, '/api/groups/auto-group', auth.token, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ apply: safeArgs.apply !== false }),
+    });
+  }
 
   if (name === 'driftpost_list_permissions') {
     return {
