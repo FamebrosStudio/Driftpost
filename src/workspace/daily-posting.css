@@ -70,17 +70,17 @@
 }
 
 .dp-daily-progress-wrap {
-  height: 6px;
+  height: 3px;
   width: 100%;
   overflow: hidden;
-  border-radius: 999px;
-  background: var(--mono-surface-2, #18181b);
-  border: 1px solid var(--mono-border, #27272a);
+  border-radius: 2px;
+  background: var(--mono-surface-3, #27272a);
 }
 
 .dp-daily-progress-fill {
   height: 100%;
-  background: linear-gradient(90deg, #40c99a, #3b82f6);
+  border-radius: 2px;
+  background: var(--mono-ink, #fafafa);
   transition: width 240ms ease;
 }
 

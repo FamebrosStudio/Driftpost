@@ -759,7 +759,8 @@ html body #root .assistant-error {
 
 #root .ws-chart-track i,
 #root .s1-track i {
-  background: linear-gradient(90deg, var(--mono-primary-bg), var(--mono-accent-cool)) !important;
+  background: var(--mono-ink, #fafafa) !important;
+  border-radius: 2px !important;
 }
 
 /* Auth Page — Ultra-Minimal Shadcn Monochrome */

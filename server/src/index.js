@@ -2048,6 +2048,85 @@ app.put('/api/groups', requireUser, strictBurstLimit, async (req, res) => {
 // already-connected account token. A platform may reject metrics if the
 // account type or granted scopes do not allow them; keep that error local to
 // the account instead of failing the complete dashboard response.
+// --- Monthly Client Report & Failed-Post Diagnosis ---
+app.post('/api/analytics/monthly-report', requireUser, connectionsLimit, burstLimit, async (req, res) => {
+  try {
+    const brandName = String(req.body?.brand_name || '').trim().slice(0, 120) || 'Client Brand';
+    const monthLabel = String(req.body?.month_label || new Intl.DateTimeFormat('en-IN', {
+      timeZone: DAILY_POSTING_TIMEZONE, month: 'long', year: 'numeric',
+    }).format(new Date()));
+    const metrics = req.body?.metrics && typeof req.body.metrics === 'object' ? req.body.metrics : {};
+    const topPosts = Array.isArray(req.body?.top_posts) ? req.body.top_posts.slice(0, 3) : [];
+    const monthStart = new Date();
+    monthStart.setDate(1);
+    monthStart.setHours(0, 0, 0, 0);
+    const { data: dailyRows } = await supabase
+      .from('daily_brand_posts')
+      .select('post_date, platforms, content_types')
+      .eq('user_id', req.user.id)
+      .eq('brand_key', normalizeBrandKey(brandName))
+      .gte('post_date', monthStart.toISOString().slice(0, 10));
+
+    const daysPosted = (dailyRows || []).length;
+    const formatCounts = {};
+    for (const row of dailyRows || []) {
+      for (const ct of row.content_types || []) {
+        formatCounts[ct] = (formatCounts[ct] || 0) + 1;
+      }
+    }
+    const formatSummary = Object.entries(formatCounts).map(([k, v]) => `${v} ${k}${v === 1 ? '' : 's'}`).join(', ');
+    const lines = [
+      `*${brandName} — ${monthLabel} Social Media Report*`,
+      '',
+      `*Publishing Summary:*`,
+      `• Active posting days tracked: ${daysPosted}${formatSummary ? ` (${formatSummary})` : ''}`,
+      ...(metrics.followers != null ? [`• Followers: ${Number(metrics.followers).toLocaleString()}`] : []),
+      ...(metrics.subscribers != null ? [`• Subscribers: ${Number(metrics.subscribers).toLocaleString()}`] : []),
+      ...(metrics.posts != null ? [`• Total profile posts: ${Number(metrics.posts).toLocaleString()}`] : []),
+      ...(topPosts.length ? [
+        '',
+        '*Top Performing Posts:*',
+        ...topPosts.map((p, i) => `${i + 1}. ${String(p.text || 'Post').replace(/\s+/g, ' ').slice(0, 70)}… — ${Number(p.interactions || 0).toLocaleString()} interactions`),
+      ] : []),
+      '',
+      '_Prepared via Driftpost · Famebros Studio_',
+    ];
+    res.json({ ok: true, report: lines.join('\n'), days_posted: daysPosted, format_counts: formatCounts });
+  } catch (e) {
+    res.status(500).json({ error: e?.message || 'Could not generate monthly report.' });
+  }
+});
+
+app.post('/api/posts/diagnose-failure', requireUser, burstLimit, async (req, res) => {
+  const platform = String(req.body?.platform || '').toLowerCase();
+  const raw = String(req.body?.error || '').trim();
+  const lower = raw.toLowerCase();
+  let cause = 'The platform API rejected this publish request.';
+  let fix = 'Review the error details, verify the account connection in Accounts, and retry.';
+  let autoFixable = false;
+
+  if (/token|expired|unauthorized|190|invalid_grant|oauth/i.test(lower)) {
+    cause = 'The platform sign-in token expired or permissions were revoked.';
+    fix = 'Go to Accounts → Disconnect → Reconnect this account, then retry.';
+  } else if (/280|character|too long|length/i.test(lower)) {
+    cause = 'The caption or title exceeded the platform character limit.';
+    fix = 'Shorten the caption/title (X max 280 chars, YouTube title max 100 chars) and retry.';
+    autoFixable = true;
+  } else if (/collaborator|invite|user_tags/i.test(lower)) {
+    cause = 'One or more Instagram collaborator handles could not be invited.';
+    fix = 'Verify the collaborator account is public/eligible, or remove the handle and @mention them in the caption.';
+    autoFixable = true;
+  } else if (/aspect|ratio|codec|format|duration|media/i.test(lower)) {
+    cause = 'The media format, codec, or aspect ratio was rejected by the platform.';
+    fix = 'Re-export as MP4 (H.264 video + AAC audio, 9:16 for Reels/Shorts) and re-upload.';
+  } else if (/rate limit|too many|limit reached|spam/i.test(lower)) {
+    cause = 'The platform temporarily rate-limited publishing on this account.';
+    fix = 'Wait 15–30 minutes before retrying so the platform cooldown clears.';
+  }
+
+  res.json({ ok: true, platform, cause, fix, auto_fixable: autoFixable });
+});
+
 app.get('/api/analytics/accounts', requireUser, connectionsLimit, burstLimit, async (req, res) => {
   try {
     const { data: connections, error } = await supabase.from('platform_connections')
@@ -4693,7 +4772,7 @@ app.patch('/api/schedules/:id', requireUser, jobsLimit, async (req, res) => {
 // publisher. One bad row never blocks the rest.
 let scheduleTickRunning = false;
 async function runDueSchedules() {
-  if (scheduleTickRunning) return;
+  if (isShuttingDown || scheduleTickRunning) return;
   scheduleTickRunning = true;
   scheduleWorkerHealth.running = true;
   scheduleWorkerHealth.lastTickAt = new Date().toISOString();
@@ -4917,17 +4996,43 @@ app.use((err, _req, res, _next) => {
   }
   res.status(500).json({ error: 'Server error' });
 });
-app.listen(port, '0.0.0.0', () => {
+let isShuttingDown = false;
+const server = app.listen(port, '0.0.0.0', () => {
   console.log(`Driftpost API on :${port}`);
-  // Recover any scheduled_posts stranded in 'publishing' from a previous server restart.
+  // Automatically re-queue any scheduled_posts interrupted by a deploy/restart
+  // so they wait and publish right after the new server comes up instead of failing.
   void supabase.from('scheduled_posts')
-    .update({ status: 'failed', error: 'Publishing was interrupted by a server restart. Please retry or stop.', updated_at: new Date().toISOString() })
+    .update({ status: 'scheduled', error: null, updated_at: new Date().toISOString() })
     .eq('status', 'publishing')
-    .then(() => {})
+    .then(({ error }) => {
+      if (!error) setTimeout(runDueSchedules, 2000).unref();
+    })
     .catch(() => {});
   void hydrateFedBrandsFromCloud();
   startGoogleDriveIntake(supabase);
 });
+
+async function gracefulShutdown(signal) {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+  console.log(`[shutdown] ${signal} received; waiting for active publishes to finish before exit...`);
+  server.close(() => {});
+  const deadline = Date.now() + 20_000;
+  while (Date.now() < deadline) {
+    const activeJobs = [...jobs.values()].filter((j) => ['queued', 'uploading', 'publishing'].includes(j.state)).length;
+    if (!scheduleTickRunning && activeJobs === 0) break;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  // Re-queue any scheduled posts still in 'publishing' so the new container resumes them immediately.
+  await supabase.from('scheduled_posts')
+    .update({ status: 'scheduled', error: null, updated_at: new Date().toISOString() })
+    .eq('status', 'publishing')
+    .catch(() => {});
+  process.exit(0);
+}
+
+process.on('SIGTERM', () => { void gracefulShutdown('SIGTERM'); });
+process.on('SIGINT', () => { void gracefulShutdown('SIGINT'); });
 
 process.on('unhandledRejection', (reason) => {
   console.error('[process] Unhandled promise rejection:', reason);

@@ -806,6 +806,41 @@ export function AnalyticsPage({ session, onNavigate, onSignOut }) {
   }, [session.access_token, metricsRefresh]);
   const contentCutoff = contentPeriod === 'all' ? 0 : Date.now() - Number(contentPeriod) * 24 * 60 * 60 * 1000;
   const dateLabel = contentPeriod === 'all' ? 'Latest 25 posts' : `Last ${contentPeriod} days`;
+  const [reportText, setReportText] = useState('');
+  const [reportBusy, setReportBusy] = useState(false);
+  const [reportCopied, setReportCopied] = useState(false);
+
+  const generateMonthlyReport = async () => {
+    const primary = selectedAccounts[0];
+    if (!primary || reportBusy) return;
+    setReportBusy(true);
+    setReportCopied(false);
+    try {
+      const top = contentMetrics
+        .filter((post) => post.connectionId === primary.id && !post.error && !post.isEmpty && post.interactions != null)
+        .sort((a, b) => Number(b.interactions) - Number(a.interactions))
+        .slice(0, 3);
+      const res = await api('/api/analytics/monthly-report', session.access_token, {
+        method: 'POST',
+        body: { brand_name: primary.name, metrics: primary.metrics || {}, top_posts: top },
+      });
+      setReportText(res.report || '');
+    } catch {
+      setReportText('Could not generate the monthly report right now. Please try again.');
+    } finally {
+      setReportBusy(false);
+    }
+  };
+
+  const copyReport = async () => {
+    if (!reportText) return;
+    try {
+      await navigator.clipboard.writeText(reportText);
+      setReportCopied(true);
+      window.setTimeout(() => setReportCopied(false), 2000);
+    } catch {}
+  };
+
   return <PageFrame page="analytics" onNavigate={onNavigate} email={session.user?.email} user={session.user} onSignOut={onSignOut} eyebrow="Your results, at a glance" title="Analytics" intro="Search for an account to see analytics available from supported platforms." action={<div className="ws-analytics-actions"><BorderGlow className="btn-glow ws-btn-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.3} glowRadius={22}><button className="ws-secondary" disabled={metricsBusy || contentBusy} onClick={() => setMetricsRefresh((n) => n + 1)}>{metricsBusy || contentBusy ? 'Refreshing…' : 'Refresh'}</button></BorderGlow><BorderGlow className="btn-glow ws-btn-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.3} glowRadius={22}><button className="ws-secondary" onClick={() => onNavigate('history')}>View history <Icon name="arrowRight" size={13} /></button></BorderGlow></div>}>
     <BorderGlow className="bg-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.12} glowRadius={22}><section className="ws-panel ws-account-picker">
       <div className="ws-account-field">
@@ -869,6 +904,29 @@ export function AnalyticsPage({ session, onNavigate, onSignOut }) {
           <div className="ws-chart" role="img" aria-label={`${platformName(account.platform)} published posts per day for the last seven days`}>{dailyPosts.map((item) => <div className="ws-chart-day" key={item.day.toISOString()}><div className="ws-chart-track"><i style={{ height: `${Math.max(item.count ? 10 : 3, item.count / maxDailyPosts * 100)}%` }} title={`${item.count} posts`} /></div><b>{item.count}</b><small>{item.day.toLocaleDateString(undefined, { weekday: 'short' })}</small></div>)}</div>
         </section></BorderGlow>;
       })}</div>
+      <section className="ws-panel ws-report-panel">
+        <div className="ws-panel-head">
+          <div>
+            <span className="ws-eyebrow">Client report</span>
+            <h2>Monthly WhatsApp Summary for {selectedAccounts[0]?.name}</h2>
+          </div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="ws-secondary" disabled={reportBusy} onClick={() => void generateMonthlyReport()}>
+              {reportBusy ? 'Generating…' : reportText ? 'Regenerate report' : 'Generate monthly report'}
+            </button>
+            {reportText ? (
+              <button type="button" className="ws-primary" onClick={() => void copyReport()}>
+                {reportCopied ? 'Copied!' : 'Copy for WhatsApp'}
+              </button>
+            ) : null}
+          </div>
+        </div>
+        {reportText ? (
+          <pre className="ws-report-pre">{reportText}</pre>
+        ) : (
+          <p className="ws-report-hint">Generates a ready-to-send monthly summary combining live follower/post totals, top content, and tracked daily posting days.</p>
+        )}
+      </section>
       <BorderGlow className="bg-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.12} glowRadius={22}><section className="ws-panel ws-insight"><span className="ws-insight-mark"><Icon name="sparkles" /></span><div><b>Analytics for {selectedAccounts[0]?.name}</b><p>Each platform is reported separately. Interaction totals use platform APIs where available; publishing cadence uses this browser’s saved History.</p></div><button className="ws-text-button" onClick={() => onNavigate('history')}>Open history <Icon name="arrowRight" size={13} /></button></section></BorderGlow>
       <footer className="ws-footnote">Account totals come from connected platform APIs when the account and granted permissions support them. Publishing cadence comes from this browser's saved post history.</footer>
     </>}

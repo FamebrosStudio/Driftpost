@@ -144,17 +144,17 @@
 
 .ws-daily-bar {
   flex: 1;
-  height: 6px;
+  height: 3px;
   overflow: hidden;
-  border-radius: 999px;
-  background: var(--mono-surface-2, #18181b);
-  border: 1px solid var(--mono-border, #27272a);
+  border-radius: 2px;
+  background: var(--mono-surface-3, #27272a);
 }
 
 .ws-daily-bar > i {
   display: block;
   height: 100%;
-  background: linear-gradient(90deg, #40c99a, #3b82f6);
+  border-radius: 2px;
+  background: var(--mono-ink, #fafafa);
   transition: width 240ms ease;
 }
 
@@ -201,4 +201,29 @@
 .ws-daily-chip.is-more:hover {
   color: var(--mono-ink, #fafafa);
   border-color: var(--mono-border-strong, #3f3f46);
+}
+
+.ws-report-panel {
+  display: grid;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.ws-report-pre {
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--mono-border, #27272a);
+  border-radius: 10px;
+  background: var(--mono-surface-2, #18181b);
+  color: var(--mono-ink, #fafafa);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.ws-report-hint {
+  margin: 0;
+  color: var(--mono-ink-2, #a1a1aa);
+  font-size: 13px;
 }
