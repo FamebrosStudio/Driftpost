@@ -526,6 +526,7 @@ function PageFrame({ page, onNavigate, email, user, onSignOut, eyebrow, title, i
 export function DashboardPage({ session, onNavigate, onCreate, onSignOut }) {
   const [connections, setConnections] = useState(null);
   const [schedules, setSchedules] = useState(null);
+  const [daily, setDaily] = useState(null);
   useEffect(() => {
     let active = true;
     api('/api/connections', session.access_token)
@@ -534,12 +535,18 @@ export function DashboardPage({ session, onNavigate, onCreate, onSignOut }) {
     listSchedules(session.access_token, { from: new Date().toISOString() })
       .then((data) => { if (active) setSchedules(data); })
       .catch(() => { if (active) setSchedules([]); });
+    api('/api/daily-posting', session.access_token)
+      .then((data) => { if (active) setDaily(data); })
+      .catch(() => { if (active) setDaily(null); });
     return () => { active = false; };
   }, [session.access_token]);
   const posts = useMemo(readPostLog, []);
   const upcoming = (schedules || []).filter((s) => s.status === 'scheduled').slice(0, 4);
   const connectedPlatforms = PLATFORMS.filter((platform) => connections?.some((account) => account.platform === platform.id));
   const recentPosts = posts.slice(0, 3);
+  const dailySummary = daily?.summary || null;
+  const dailyPending = (daily?.brands || []).filter((b) => b.status === 'pending');
+  const dailyPct = dailySummary?.total ? Math.round((dailySummary.posted / dailySummary.total) * 100) : 0;
   const firstRun = connections !== null && connections.length === 0;
   const loadingConnections = connections === null;
   return <PageFrame page="home" onNavigate={onNavigate} email={session.user?.email} user={session.user} onSignOut={onSignOut} eyebrow="Publishing desk" title="Overview" intro="Your brands, channels and upcoming posts—together in one place.">
@@ -568,8 +575,34 @@ export function DashboardPage({ session, onNavigate, onCreate, onSignOut }) {
     <div className="ws-stat-grid">
       <BorderGlow className="bg-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.12} glowRadius={22}><article className="ws-stat"><span>Connected accounts</span><strong>{connections === null ? '—' : connections.length}</strong><small>{connections?.length ? 'Ready to publish' : 'Connect your first channel'}</small><button onClick={() => onNavigate('accounts')}>Manage accounts <Icon name="arrowRight" size={13} /></button></article></BorderGlow>
       <BorderGlow className="bg-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.12} glowRadius={22}><article className="ws-stat"><span>Scheduled posts</span><strong>{schedules === null ? '—' : schedules.filter((s) => s.status === 'scheduled').length}</strong><small>Waiting in your calendar</small><button onClick={() => onNavigate('calendar')}>Open calendar <Icon name="arrowRight" size={13} /></button></article></BorderGlow>
-      <BorderGlow className="bg-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.12} glowRadius={22}><article className="ws-stat"><span>Posts in this browser</span><strong>{posts.length}</strong><small>Saved publishing history</small><button onClick={() => onNavigate('analytics')}>View analytics <Icon name="arrowRight" size={13} /></button></article></BorderGlow>
+      <BorderGlow className="bg-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.12} glowRadius={22}><article className="ws-stat"><span>Daily posting (IST)</span><strong>{dailySummary ? `${dailySummary.posted}/${dailySummary.total}` : '—'}</strong><small>{dailySummary ? `${dailySummary.pending} pending · resets 12 AM IST` : 'Loading today’s status'}</small><button onClick={() => onNavigate('daily-posting')}>Open checklist <Icon name="arrowRight" size={13} /></button></article></BorderGlow>
     </div>
+    {dailySummary ? (
+      <section className="ws-panel ws-daily-overview">
+        <div className="ws-panel-head">
+          <div>
+            <span className="ws-eyebrow">Daily posting · {daily.day_of_week} · {daily.date} (IST)</span>
+            <h2>{dailySummary.pending === 0 ? 'All brands posted today' : `${dailySummary.pending} brand${dailySummary.pending === 1 ? '' : 's'} still pending`}</h2>
+          </div>
+          <button className="ws-text-button" onClick={() => onNavigate('daily-posting')}>Full checklist <Icon name="arrowRight" size={13} /></button>
+        </div>
+        <div className="ws-daily-bar" role="progressbar" aria-valuenow={dailyPct} aria-valuemin={0} aria-valuemax={100}>
+          <i style={{ width: `${dailyPct}%` }} />
+        </div>
+        {dailyPending.length ? (
+          <div className="ws-daily-chips">
+            {dailyPending.slice(0, 8).map((brand) => (
+              <span className="ws-daily-chip" key={brand.brand_key}>{brand.brand_name}</span>
+            ))}
+            {dailyPending.length > 8 ? (
+              <button type="button" className="ws-daily-chip is-more" onClick={() => onNavigate('daily-posting')}>
+                +{dailyPending.length - 8} more
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+      </section>
+    ) : null}
     <div className="ws-dashboard-grid">
       <BorderGlow className="bg-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.12} glowRadius={22}><section className="ws-panel"><div className="ws-panel-head"><div><span className="ws-eyebrow">Coming up</span><h2>Next on your calendar</h2></div><button className="ws-text-button" onClick={() => onNavigate('calendar')}>View calendar <Icon name="arrowRight" size={13} /></button></div>
         {upcoming.length ? <div className="ws-upcoming">{upcoming.map((item) => <div className="ws-upcoming-row" key={item.id}><span className="ws-icon"><BrandIcon id={item.platform} size={17} /></span><div><b>{platformName(item.platform)}</b><small>{item.body?.text || item.body?.caption || 'Scheduled post'}</small></div><time>{new Date(item.scheduled_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}<small>{new Date(item.scheduled_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</small></time></div>)}</div> : <div className="ws-empty"><span><Icon name="calendar" size={22} /></span><b>No upcoming posts</b><small>Your next scheduled post will show up here.</small><button onClick={() => onNavigate('calendar')}>Plan a post <Icon name="arrowRight" size={13} /></button></div>}

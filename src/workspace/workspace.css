@@ -90,3 +90,45 @@
   #root .ws .ws-welcome-foot { flex-wrap: wrap; gap: 8px 15px; }
   #root .ws .ws-welcome-foot-mark { display: none; }
 }
+
+/* Compact Daily Posting widget on Overview */
+.ws-daily-overview {
+  display: grid;
+  gap: 12px;
+}
+
+.ws-daily-bar {
+  height: 5px;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--mono-surface-2, #18181b);
+  border: 1px solid var(--mono-border, #27272a);
+}
+
+.ws-daily-bar > i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #40c99a, #3b82f6);
+  transition: width 240ms ease;
+}
+
+.ws-daily-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ws-daily-chip {
+  padding: 4px 10px;
+  border: 1px solid var(--mono-border, #27272a);
+  border-radius: 999px;
+  background: var(--mono-surface-2, #18181b);
+  color: var(--mono-ink, #fafafa);
+  font-size: 12px;
+}
+
+.ws-daily-chip.is-more {
+  color: var(--mono-ink-2, #a1a1aa);
+  cursor: pointer;
+}
