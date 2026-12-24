@@ -1297,7 +1297,10 @@ export function feedBrand({ brandName = '', rawText = '' } = {}) {
       ...(phoneLine ? [phoneLine] : []),
       '💫 Managed by: @famebrosstudio',
     ];
-  if (!footer.some((line) => /managed by\s*:/i.test(line))) footer.push('💫 Managed by: @famebrosstudio');
+  const noAgencyCredit = slug === 'charan_singh_sapra' || approvedFooter.length > 0;
+  if (!noAgencyCredit && !footer.some((line) => /managed by\s*:/i.test(line))) {
+    footer.push('💫 Managed by: @famebrosstudio');
+  }
 
   const kwField = extractLabeledField(raw, ['SEO Keywords', 'Keywords', 'Search Phrases']);
   const bracketMatch = raw.match(/\[([^\[\]\n]{8,300})\]/);
