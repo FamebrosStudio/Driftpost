@@ -2,21 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { detectWorkspaceNavigation, isNavigationOnlyRequest } from '../src/assistant-intents.js';
 
-test('explicit Meta Ads requests target the ad management tab', () => {
-  for (const message of [
-    'go on meta ads',
-    'on meta ads',
-    'Open Meta Ads',
-    'take me to Facebook Ads Manager',
-    'Show the Meta ad campaigns',
-  ]) {
-    assert.equal(detectWorkspaceNavigation(message), 'meta-ads', message);
-  }
-});
-
 test('short contextual section changes are understood', () => {
   assert.equal(detectWorkspaceNavigation('on automation'), 'automations');
-  assert.equal(detectWorkspaceNavigation('on Meta Ads'), 'meta-ads');
+  assert.equal(detectWorkspaceNavigation('on automations'), 'automations');
 });
 
 test('overview requests, including common spelling mistakes, open the home dashboard', () => {
@@ -35,14 +23,14 @@ test('explicit workspace navigation phrases map to the right destination', () =>
 });
 
 test('ordinary questions and negated requests do not cause navigation', () => {
-  assert.equal(detectWorkspaceNavigation('How are my Meta Ads doing?'), null);
-  assert.equal(detectWorkspaceNavigation('Do not open Meta Ads'), null);
+  assert.equal(detectWorkspaceNavigation('How are my automations doing?'), null);
+  assert.equal(detectWorkspaceNavigation('Do not open automations'), null);
   assert.equal(detectWorkspaceNavigation('Write a caption for a post'), null);
 });
 
 test('navigation is only a shortcut when there is no follow-on task', () => {
-  assert.equal(isNavigationOnlyRequest('go to meta ads'), true);
+  assert.equal(isNavigationOnlyRequest('go to automations'), true);
   assert.equal(isNavigationOnlyRequest('open overview'), true);
-  assert.equal(isNavigationOnlyRequest('go to meta ads and make a campaign for Famebros'), false);
-  assert.equal(isNavigationOnlyRequest('open analytics and check campaign results'), false);
+  assert.equal(isNavigationOnlyRequest('go to automations and check my Instagram rules'), false);
+  assert.equal(isNavigationOnlyRequest('open analytics and check account results'), false);
 });

@@ -1,7 +1,5 @@
 import crypto from 'node:crypto';
 import { MCP_SCOPES, MCP_TOKEN_TTL_MS, findMcpAccessToken, hashMcpSecret } from './mcp-auth.js';
-import { META_ADS_TOOLS, executeMetaAdsTool } from './meta-ads-agent-tools.js';
-import { META_AD_REVIEW_PROPERTIES, normalizeMetaAdReviewChanges, safeMetaAdDetail, validateMetaObject } from './meta-ads-agent-validation.js';
 
 const OAUTH_CODE_TTL_MS = 10 * 60 * 1000;
 const oauthCodes = new Map();
@@ -44,33 +42,6 @@ function formatAccount(c) {
     name: displayName || rawName,
     username: derivedUsername || null,
   };
-}
-
-export function rankMetaAssetCandidates(items, query) {
-  const queryTokens = String(query || '').toLowerCase().match(/[a-z0-9]+/g) || [];
-  const terms = queryTokens.filter((token) => token.length > 2);
-  const normalizedQuery = queryTokens.join(' ');
-  return (Array.isArray(items) ? items : [])
-    .map((item) => {
-      const name = String(item?.name || item?.account_name || '');
-      const context = String(item?.business_name || item?.business?.name || '');
-      const normalizedName = `${name} ${context}`.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-      const candidateTokens = new Set(normalizedName.split(/\s+/).filter(Boolean));
-      const matchedTokens = terms.filter((token) => candidateTokens.has(token));
-      const compactName = normalizedName.replace(/ /g, '');
-      const compactQuery = normalizedQuery.replace(/ /g, '');
-      const usernameCompact = String(item?.instagram_username || '').toLowerCase().replace(/^@/, '').replace(/[^a-z0-9]/g, '');
-      const exact = normalizedName.includes(normalizedQuery) || normalizedQuery.includes(normalizedName) || compactName === compactQuery || usernameCompact === compactQuery;
-      const score = exact ? 1 : (terms.length ? matchedTokens.length / terms.length : 0);
-      return {
-        ...item,
-        match_score: Number(score.toFixed(2)),
-        match_strength: exact ? 'exact' : score >= 0.67 ? 'strong' : score > 0 ? 'weak' : 'none',
-      };
-    })
-    .filter((item) => item.match_score > 0)
-    .sort((left, right) => right.match_score - left.match_score || String(left.name).localeCompare(String(right.name)))
-    .slice(0, 12);
 }
 
 function formatCompactSchedule(row, accountMap) {
@@ -161,7 +132,6 @@ async function downloadSafeMedia(urlString, fallbackName = '') {
 }
 
 export const MCP_TOOLS = [
-  ...META_ADS_TOOLS,
   {
     name: 'driftpost_list_accounts',
     description:
@@ -580,111 +550,6 @@ export const MCP_TOOLS = [
     },
   },
   {
-    name: 'driftpost_get_meta_ad_assets',
-    description: 'List the connected Meta Ads accounts and Facebook Pages that can be used to prepare an ad. When matching assets to a named brand, provide the brand name as query; this searches the complete returned asset lists and reports ranked candidates instead of relying on a truncated list.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        query: { type: 'string', minLength: 2, maxLength: 160, description: 'Brand or business name to find among all connected Meta ad accounts and Pages.' },
-        connection_id: { type: 'string', minLength: 1, maxLength: 80 },
-      },
-      additionalProperties: false,
-    },
-  },
-  {
-    name: 'driftpost_list_meta_ads',
-    description: 'List the signed-in user’s recent Meta Ads drafts and published campaigns with status, account, budget, and campaign IDs.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        status: { type: 'string', enum: ['all', 'published', 'paused', 'pending_approval', 'failed'] },
-        limit: { type: 'integer', minimum: 1, maximum: 30 },
-        connection_id: { type: 'string', minLength: 1, maxLength: 80 },
-        ad_account_id: { type: 'string' },
-        page_id: { type: 'string' },
-        query: { type: 'string', maxLength: 180 },
-      },
-      additionalProperties: false,
-    },
-  },
-  {
-    name: 'driftpost_prepare_meta_ad',
-    description: 'Analyze an existing public Instagram/Facebook post or Reel and prepare a Meta ad draft for review. To create a NEW AdSet under an existing campaign, first verify that campaign with driftpost_list_meta_campaigns, then pass its exact ID as existing_campaign_id. This creates a new AdSet, not an ad in an existing AdSet. Preparation does not publish or spend money.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        existing_media_url: { type: 'string', minLength: 8, maxLength: 2000 },
-        objective: { type: 'string', enum: ['OUTCOME_ENGAGEMENT', 'OUTCOME_AWARENESS', 'OUTCOME_LEADS'] },
-        conversation_platform: { type: 'string', enum: ['whatsapp', 'instagram', 'none', 'lead_form'] },
-        ad_account_id: { type: 'string' },
-        connection_id: { type: 'string', minLength: 1, maxLength: 80 },
-        page_id: { type: 'string' },
-        existing_campaign_id: { type: 'string', pattern: '^[A-Za-z0-9_-]+$' },
-        partnership_ad_code: { type: 'string', pattern: '^[A-Za-z0-9_-]{4,64}$', description: 'Optional creator-issued partnership ad code for a collaboration Reel that Meta does not return as advertisable media.' },
-        whatsapp_number: { type: 'string', maxLength: 40 },
-        locations: {
-          type: 'array',
-          minItems: 1,
-          maxItems: 20,
-          items: {
-            type: 'object',
-            properties: {
-              label: { type: 'string', minLength: 1, maxLength: 180 },
-              lat: { type: 'number', minimum: -90, maximum: 90 },
-              lng: { type: 'number', minimum: -180, maximum: 180 },
-              radius_km: { type: 'number', minimum: 1, maximum: 80 },
-              country_code: { type: 'string', maxLength: 2 },
-            },
-            required: ['label', 'lat', 'lng', 'radius_km'],
-            additionalProperties: false,
-          },
-        },
-        budget_amount: { type: 'number', minimum: 1, maximum: 1000000 },
-        start_time: { type: 'string' },
-        end_time: { type: 'string' },
-        ad_note: { type: 'string', maxLength: 800 },
-      },
-      required: ['existing_media_url', 'objective', 'conversation_platform', 'ad_account_id', 'page_id', 'locations', 'budget_amount', 'start_time', 'end_time'],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: 'driftpost_approve_meta_ad',
-    description: 'Launch a reviewed Meta Ad draft. This publishes the campaign and may spend the configured budget, so it always requires explicit user confirmation.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        campaign_id: { type: 'string' },
-        draft_version: { type: 'string', minLength: 1, maxLength: 80 },
-        ...META_AD_REVIEW_PROPERTIES,
-        ad_account_id: { type: 'string' },
-        budget_amount: { type: 'number', minimum: 1, maximum: 1000000 },
-      },
-      required: ['campaign_id'],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: 'driftpost_edit_published_ad',
-    description: 'Propose a change to a published Meta campaign. Supported fields: campaign name, daily budget, end time, and active/paused status. This action always waits for the user to confirm.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        campaign_id: { type: 'string', description: 'The Driftpost campaign row ID returned by driftpost_list_meta_ads.' },
-        draft_version: { type: 'string', minLength: 1, maxLength: 80 },
-        name: { type: 'string', maxLength: 180 },
-        daily_budget: { type: 'number', minimum: 1, maximum: 1000000 },
-        end_time: { type: 'string', description: 'ISO-8601 campaign end time.' },
-        status: { type: 'string', enum: ['active', 'paused'] },
-        age_min: { type: 'integer', minimum: 18, maximum: 65 },
-        age_max: { type: 'integer', minimum: 18, maximum: 65 },
-        genders: { type: 'string', enum: ['all', 'male', 'female'] },
-      },
-      required: ['campaign_id'],
-      additionalProperties: false,
-    },
-  },
-  {
     name: 'driftpost_list_permissions',
     description: 'Inspect the granted scopes and available capabilities of the current Driftpost MCP connection.',
     inputSchema: {
@@ -744,19 +609,7 @@ async function fetchFormattedAccounts(port, token) {
 }
 
 export async function executeMcpTool(name, args, auth, port) {
-  let safeArgs = args && typeof args === 'object' ? args : {};
-  if (name.includes('_meta_') || name === 'driftpost_edit_published_ad') {
-    const schema = MCP_TOOLS.find((tool) => tool.name === name)?.inputSchema;
-    if (schema) safeArgs = validateMetaObject(safeArgs, schema);
-    for (const key of ['campaign_id', 'ad_account_id', 'page_id', 'connection_id', 'meta_adset_id', 'meta_campaign_id']) {
-      if (safeArgs[key] !== undefined && !/^[A-Za-z0-9_-]+$/.test(safeArgs[key])) throw new Error(`Invalid ${key}.`);
-    }
-  }
-  if (META_ADS_TOOLS.some((tool) => tool.name === name)) {
-    return executeMetaAdsTool(name, safeArgs, {
-      request: (path, options) => internalApi(port, path, auth.token, options),
-    });
-  }
+  const safeArgs = args && typeof args === 'object' ? args : {};
 
   if (name === 'driftpost_list_permissions') {
     return {
@@ -1002,139 +855,6 @@ export async function executeMcpTool(name, args, auth, port) {
     const jobId = String(safeArgs.job_id || '').trim();
     if (!jobId) throw new Error('job_id is required.');
     return await internalApi(port, `/api/jobs/${encodeURIComponent(jobId)}`, auth.token);
-  }
-
-  if (name === 'driftpost_list_meta_ads') {
-    const params = new URLSearchParams();
-    for (const key of ['connection_id', 'ad_account_id', 'page_id', 'status', 'query', 'limit']) {
-      if (safeArgs[key] !== undefined) params.set(key, String(safeArgs[key]));
-    }
-    const data = await internalApi(port, `/api/automations/meta-ads?${params}`, auth.token);
-    const requestedStatus = String(safeArgs.status || 'all');
-    const campaigns = (Array.isArray(data.campaigns) ? data.campaigns : [])
-      .filter((item) => requestedStatus === 'all' || item.status === requestedStatus)
-      .slice(0, Math.max(1, Math.min(30, Number(safeArgs.limit) || 20)))
-      .map((item) => ({
-        id: item.id,
-        name: item.name || item.primary_text?.slice(0, 80) || 'Meta campaign',
-        status: item.status,
-        ad_account_name: item.ad_account_name,
-        objective: item.objective,
-        currency: item.currency,
-        daily_budget: item.budget_amount,
-        start_time: item.start_time,
-        end_time: item.end_time,
-        meta_campaign_id: item.meta_campaign_id,
-        meta_adset_id: item.meta_adset_id,
-        primary_text: item.primary_text,
-        headline: item.headline,
-      }));
-    return {
-      total: data.campaigns_total ?? null,
-      returned: campaigns.length,
-      truncated: data.campaigns_truncated !== false || (data.campaigns_total ?? Infinity) > campaigns.length,
-      campaigns,
-    };
-  }
-
-  if (name === 'driftpost_get_meta_ad_assets') {
-    const suffix = safeArgs.connection_id ? `?connection_id=${encodeURIComponent(safeArgs.connection_id)}` : '';
-    const data = await internalApi(port, `/api/automations/meta-ads${suffix}`, auth.token);
-    const query = String(safeArgs.query || '').trim();
-    const adAccounts = data.ad_accounts || [];
-    const pages = data.pages || [];
-    return {
-      connected: Boolean(data.connected),
-      selected_connection_id: data.selected_connection_id || null,
-      connections: data.connections || [],
-      total_ad_accounts: adAccounts.length,
-      total_pages: pages.length,
-      assets_incomplete: data.assets_incomplete !== false,
-      warnings: data.asset_warnings || [],
-      campaigns: (Array.isArray(data.campaigns) ? data.campaigns : []).slice(0, 20).map(safeMetaAdDetail),
-      campaigns_total: data.campaigns_total ?? null,
-      campaigns_truncated: data.campaigns_truncated !== false || (data.campaigns_total ?? Infinity) > 20,
-      ...(query ? {
-        query,
-        total_ad_accounts: adAccounts.length,
-        total_pages: pages.length,
-        ad_accounts: rankMetaAssetCandidates(adAccounts, query),
-        pages: rankMetaAssetCandidates(pages, query),
-        page_search_note: 'These are name-search matches, NOT Pages accessible to the matched ad account. An ad account name need not match a Page name. Use available_pages or resolve_meta_ad_setup to choose Page identity separately.',
-        available_pages: pages.map((page) => ({
-          id: page.id, name: page.name, instagram_actor_id: page.instagram_actor_id,
-          instagram_username: page.instagram_username, whatsapp_number: page.whatsapp_number,
-        })),
-      } : {
-        ad_accounts: adAccounts,
-        pages,
-      }),
-      asset_error: data.asset_error || null,
-    };
-  }
-
-  if (name === 'driftpost_prepare_meta_ad') {
-    const form = new FormData();
-    form.append('existing_video_url', String(safeArgs.existing_media_url || '').trim());
-    form.append('objective', String(safeArgs.objective || ''));
-    form.append('conversation_platform', String(safeArgs.conversation_platform || ''));
-    form.append('ad_account_id', String(safeArgs.ad_account_id || ''));
-    form.append('page_id', String(safeArgs.page_id || ''));
-    if (safeArgs.existing_campaign_id) form.append('create_adset_under_campaign', String(safeArgs.existing_campaign_id));
-    if (safeArgs.partnership_ad_code) form.append('partnership_ad_code', String(safeArgs.partnership_ad_code));
-    if (safeArgs.connection_id) form.append('connection_id', String(safeArgs.connection_id));
-    form.append('whatsapp_number', String(safeArgs.whatsapp_number || ''));
-    form.append('locations', JSON.stringify(Array.isArray(safeArgs.locations) ? safeArgs.locations : []));
-    form.append('location', (Array.isArray(safeArgs.locations) ? safeArgs.locations : []).map((item) => item.label).join('; ').slice(0, 1600));
-    form.append('budget_amount', String(safeArgs.budget_amount || ''));
-    form.append('start_time', String(safeArgs.start_time || ''));
-    form.append('end_time', String(safeArgs.end_time || ''));
-    if (safeArgs.ad_note) form.append('ad_note', String(safeArgs.ad_note).slice(0, 800));
-    return await internalApi(port, '/api/automations/meta-ads/prepare', auth.token, {
-      method: 'POST',
-      body: form,
-    });
-  }
-
-  if (name === 'driftpost_approve_meta_ad') {
-    const id = encodeURIComponent(String(safeArgs.campaign_id || '').trim());
-    if (!id) throw new Error('campaign_id is required.');
-    const review = {};
-    for (const key of Object.keys(META_AD_REVIEW_PROPERTIES)) {
-      if (safeArgs[key] !== undefined) review[key] = safeArgs[key];
-    }
-    const body = normalizeMetaAdReviewChanges(review);
-    if (safeArgs.draft_version !== undefined) body.draft_version = safeArgs.draft_version;
-    if (safeArgs.ad_account_id !== undefined) body.ad_account_id = String(safeArgs.ad_account_id).trim();
-    if (safeArgs.budget_amount !== undefined) {
-      if (typeof safeArgs.budget_amount !== 'number' || !Number.isFinite(safeArgs.budget_amount) || safeArgs.budget_amount < 1 || safeArgs.budget_amount > 1000000) throw new Error('Invalid budget_amount.');
-      body.budget_amount = safeArgs.budget_amount;
-    }
-    return await internalApi(port, `/api/automations/meta-ads/${id}/approve`, auth.token, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-  }
-
-  if (name === 'driftpost_edit_published_ad') {
-    const campaignId = String(safeArgs.campaign_id || '').trim();
-    if (!campaignId) throw new Error('campaign_id is required.');
-    const updates = {};
-    if (safeArgs.name !== undefined) updates.name = String(safeArgs.name || '').trim().slice(0, 180);
-    if (safeArgs.daily_budget !== undefined) updates.daily_budget = Number(safeArgs.daily_budget);
-    if (safeArgs.end_time !== undefined) updates.end_time = String(safeArgs.end_time || '').trim();
-    if (safeArgs.status !== undefined) updates.status = String(safeArgs.status || '').toUpperCase();
-    if (safeArgs.age_min !== undefined) updates.age_min = Number(safeArgs.age_min);
-    if (safeArgs.age_max !== undefined) updates.age_max = Number(safeArgs.age_max);
-    if (safeArgs.genders !== undefined) updates.genders = String(safeArgs.genders || '').toLowerCase();
-    if (!Object.keys(updates).length) throw new Error('Provide at least one supported campaign change.');
-    if (safeArgs.draft_version !== undefined) updates.draft_version = safeArgs.draft_version;
-    return await internalApi(port, `/api/automations/meta-ads/${encodeURIComponent(campaignId)}`, auth.token, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(updates),
-    });
   }
 
   if (name === 'driftpost_publish_post' || name === 'driftpost_schedule_post') {

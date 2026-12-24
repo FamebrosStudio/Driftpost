@@ -1,4 +1,4 @@
-/* Shared, restrained motion language for the workspace and Meta Ads surfaces. */
+/* Shared, restrained motion language for the workspace surfaces. */
 
 @keyframes workspace-page-enter {
   from {
@@ -59,9 +59,7 @@
 #root .ws .automation-account,
 #root .ws .team-account-group,
 #root .ws .team-video-panel,
-#root .ws .team-option,
-#root .ma-root > .ma-card,
-#root .ma-root > .ma-prompt-assets {
+#root .ws .team-option {
   transition:
     transform 240ms cubic-bezier(.2, .75, .25, 1),
     border-color 220ms ease,
@@ -71,31 +69,26 @@
 }
 
 #root .ws .ws-stat,
-#root .ws .ws-metric-card,
-#root .ma-root > .ma-card {
+#root .ws .ws-metric-card {
   animation: workspace-item-enter 460ms cubic-bezier(.2, .75, .25, 1) both;
 }
 
 #root .ws .ws-stat:nth-child(2),
-#root .ws .ws-metric-card:nth-child(2),
-#root .ma-root > .ma-card:nth-child(2) { animation-delay: 65ms; }
+#root .ws .ws-metric-card:nth-child(2) { animation-delay: 65ms; }
 #root .ws .ws-stat:nth-child(3),
-#root .ws .ws-metric-card:nth-child(3),
-#root .ma-root > .ma-card:nth-child(3) { animation-delay: 120ms; }
+#root .ws .ws-metric-card:nth-child(3) { animation-delay: 120ms; }
 
 @media (hover: hover) and (pointer: fine) {
   #root .ws .ws-stat:hover,
   #root .ws .ws-panel:hover,
-  #root .ws .ws-metric-card:hover,
-  #root .ma-root > .ma-card:hover {
+  #root .ws .ws-metric-card:hover {
     transform: translateY(-2px);
     border-color: color-mix(in srgb, var(--go, #e4e4e7) 32%, var(--line, #27272a));
     box-shadow: 0 12px 28px rgba(0, 0, 0, .14);
   }
 }
 
-#root .ws :is(button, a, [role="button"]),
-#root .ma-root :is(button, a, [role="button"]) {
+#root .ws :is(button, a, [role="button"]) {
   transition:
     transform 180ms cubic-bezier(.2, .75, .25, 1),
     box-shadow 200ms ease,
@@ -105,13 +98,11 @@
     opacity 180ms ease;
 }
 
-#root .ws :is(button, a, [role="button"]):active:not(:disabled),
-#root .ma-root :is(button, a, [role="button"]):active:not(:disabled) {
+#root .ws :is(button, a, [role="button"]):active:not(:disabled) {
   transform: scale(.975);
 }
 
-#root .ws button:disabled,
-#root .ma-root button:disabled {
+#root .ws button:disabled {
   cursor: not-allowed;
 }
 
@@ -128,26 +119,6 @@
 #root .ws .ws-live-status > span.is-refreshing,
 #root .ws .ws-live-status > i.is-refreshing {
   animation: workspace-status-pulse 1.5s ease-in-out infinite;
-}
-
-#root .ma-loading {
-  position: relative;
-  overflow: hidden;
-  animation: workspace-item-enter 350ms ease-out both;
-}
-
-#root .ma-loading::after {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 42%;
-  content: "";
-  pointer-events: none;
-  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .045), transparent);
-  animation: workspace-sheen 1.8s ease-in-out infinite;
-}
-
-#root .ma-loading .ma-spin {
-  animation: maSpin .9s linear infinite;
 }
 
 ::view-transition-old(root) {
@@ -168,9 +139,6 @@
   #root .ws .ws-metric-card,
   #root .ws .ws-live-status > span.is-refreshing,
   #root .ws .ws-live-status > i.is-refreshing,
-  #root .ma-root > .ma-card,
-  #root .ma-loading,
-  #root .ma-loading::after,
   ::view-transition-old(root),
   ::view-transition-new(root) {
     animation: none !important;
@@ -178,10 +146,7 @@
 
   #root .ws *,
   #root .ws *::before,
-  #root .ws *::after,
-  #root .ma-root *,
-  #root .ma-root *::before,
-  #root .ma-root *::after {
+  #root .ws *::after {
     transition-duration: .01ms !important;
     scroll-behavior: auto !important;
   }

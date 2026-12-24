@@ -1,11 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Megaphone } from 'lucide-react';
 import BorderGlow from '../components/reactbits/BorderGlow.jsx';
 import BrandIcon from '../brand.jsx';
 import { api } from '../lib.js';
 import { WorkspaceNav } from './Workspace.jsx';
-import MetaAdsAutomationPanel from './MetaAdsAutomationPanel.jsx';
-import { automationPlatformFromSearch } from './metaAdsAssistantContext.js';
 import './workspace.css';
 
 const EMPTY = {
@@ -102,13 +99,16 @@ const PLATFORMS = [
   { id: 'instagram', label: 'Instagram', icon: 'instagram' },
   { id: 'facebook', label: 'Facebook', icon: 'facebook' },
   { id: 'google-business', label: 'Google Business', icon: 'google' },
-  { id: 'meta-ads', label: 'Meta Ads', icon: 'meta-ads' },
 ];
 
+function automationPlatformFromSearch(search) {
+  const params = new URLSearchParams(search);
+  const tab = params.get('tab');
+  if (['instagram', 'facebook', 'google-business'].includes(tab)) return tab;
+  return params.get('connected') === 'google-business' || params.has('google_business_error') ? 'google-business' : 'instagram';
+}
+
 function PlatformIcon({ icon }) {
-  if (icon === 'meta-ads') {
-    return <Megaphone size={15} strokeWidth={2} aria-hidden="true" />;
-  }
   if (icon === 'google') {
     return (
       <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -158,32 +158,24 @@ function ToggleSwitch({ checked, onChange, label, description }) {
   );
 }
 
-export default function AutomationsPage({ session, onNavigate, onSignOut, onPlatformChange }) {
+export default function AutomationsPage({ session, onNavigate, onSignOut }) {
   const [platform, setPlatform] = useState(() => automationPlatformFromSearch(window.location.search));
-  useEffect(() => { onPlatformChange?.(platform); }, [platform, onPlatformChange]);
 
   useEffect(() => {
-    const openMetaAds = () => { setPlatform('meta-ads'); onPlatformChange?.('meta-ads'); };
     const syncPlatform = () => {
-      const next = automationPlatformFromSearch(window.location.search);
-      setPlatform(next);
-      onPlatformChange?.(next);
+      setPlatform(automationPlatformFromSearch(window.location.search));
     };
-    window.addEventListener('driftpost:open-meta-ads', openMetaAds);
     window.addEventListener('popstate', syncPlatform);
     return () => {
-      window.removeEventListener('driftpost:open-meta-ads', openMetaAds);
       window.removeEventListener('popstate', syncPlatform);
     };
-  }, [onPlatformChange]);
+  }, []);
   const platformName =
     platform === 'facebook'
       ? 'Facebook'
       : platform === 'google-business'
         ? 'Google Business Profile'
-        : platform === 'meta-ads'
-          ? 'Meta Ads'
-          : 'Instagram';
+        : 'Instagram';
 
   const [accounts, setAccounts] = useState([]);
   const [googleConnections, setGoogleConnections] = useState([]);
@@ -205,15 +197,11 @@ export default function AutomationsPage({ session, onNavigate, onSignOut, onPlat
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(
-    () =>
-      new URLSearchParams(window.location.search).get('google_business_error') ||
-      new URLSearchParams(window.location.search).get('meta_ads_error') ||
-      ''
+    () => new URLSearchParams(window.location.search).get('google_business_error') || ''
   );
   const [message, setMessage] = useState(() => {
     const connected = new URLSearchParams(window.location.search).get('connected');
     if (connected === 'google-business') return 'Google Business Profile account connected.';
-    if (connected === 'meta-ads') return 'Meta Ads Manager connected. Ready to create Engagement ads.';
     return '';
   });
 
@@ -225,18 +213,13 @@ export default function AutomationsPage({ session, onNavigate, onSignOut, onPlat
     if (
       params.has('connected') ||
       params.has('oauth_error') ||
-      params.has('google_business_error') ||
-      params.has('meta_ads_error')
+      params.has('google_business_error')
     ) {
       window.history.replaceState({}, '', `${window.location.pathname}?tab=${encodeURIComponent(platform)}${window.location.hash}`);
     }
   }, []);
 
   useEffect(() => {
-    if (platform === 'meta-ads') {
-      setLoading(false);
-      return undefined;
-    }
     let active = true;
     setLoading(true);
     setAccounts([]);
@@ -534,7 +517,6 @@ export default function AutomationsPage({ session, onNavigate, onSignOut, onPlat
   };
 
   const isGoogle = platform === 'google-business';
-  const isMetaAds = platform === 'meta-ads';
 
   return (
     <div className="ws">
@@ -552,29 +534,25 @@ export default function AutomationsPage({ session, onNavigate, onSignOut, onPlat
             <h1 className="auto-title">
               {isGoogle
                 ? 'Google Review Auto-Replies'
-                : isMetaAds
-                  ? 'Meta Ad Automation'
-                  : `${platformName} Automations`}
+                : `${platformName} Automations`}
             </h1>
           </div>
-          {!isMetaAds ? (
-            <div className="auto-header-actions">
-              {!isGoogle ? (
-                <span className={`auto-status-pill ${ready ? 'is-ready' : ''}`}>
-                  <span className="auto-status-dot" />
-                  {ready ? 'Webhook active' : 'Setup required'}
-                </span>
-              ) : null}
-              <button
-                type="button"
-                className="auto-btn-primary"
-                disabled={saving || !selected}
-                onClick={save}
-              >
-                {saving ? 'Saving…' : 'Save automation'}
-              </button>
-            </div>
-          ) : null}
+          <div className="auto-header-actions">
+            {!isGoogle ? (
+              <span className={`auto-status-pill ${ready ? 'is-ready' : ''}`}>
+                <span className="auto-status-dot" />
+                {ready ? 'Webhook active' : 'Setup required'}
+              </span>
+            ) : null}
+            <button
+              type="button"
+              className="auto-btn-primary"
+              disabled={saving || !selected}
+              onClick={save}
+            >
+              {saving ? 'Saving…' : 'Save automation'}
+            </button>
+          </div>
         </header>
 
         {/* Segmented Platform Switcher */}
@@ -597,7 +575,6 @@ export default function AutomationsPage({ session, onNavigate, onSignOut, onPlat
                 setError('');
                 setMessage('');
                 setPlatform(p.id);
-                onPlatformChange?.(p.id);
                 const params = new URLSearchParams(window.location.search);
                 params.set('tab', p.id);
                 window.history.pushState({}, '', `${window.location.pathname}?${params}${window.location.hash}`);
@@ -613,10 +590,6 @@ export default function AutomationsPage({ session, onNavigate, onSignOut, onPlat
         {error ? <div className="auto-banner is-error">{error}</div> : null}
         {message ? <div className="auto-banner is-success">{message}</div> : null}
 
-        {isMetaAds ? (
-          <MetaAdsAutomationPanel key={session?.user?.id || 'signed-out'} session={session} onNavigate={onNavigate} />
-        ) : (
-          <>
         {/* Google Business Connections Bar */}
         {isGoogle ? (
           <section className="auto-card auto-connections-card">
@@ -1174,8 +1147,6 @@ export default function AutomationsPage({ session, onNavigate, onSignOut, onPlat
                 </AutoCard>
               </div>
             )}
-          </>
-        )}
           </>
         )}
       </main>

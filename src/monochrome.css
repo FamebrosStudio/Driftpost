@@ -302,8 +302,6 @@ html[data-theme="light"] body {
 /* Preserve pill radius for switches, pills, and chips */
 #root .auto-switch,
 #root .s2-switch,
-#root .ma-chip,
-#root .ma-toggle-chip,
 #root .lp-back-pill {
   border-radius: 9999px !important;
 }
@@ -311,7 +309,6 @@ html[data-theme="light"] body {
 /* Preserve clean transparent look for link/text/close buttons */
 #root button.link,
 #root .ws-text-button,
-#root .ma-chip-x,
 #root .lp-nav-links button {
   background: transparent !important;
   border-color: transparent !important;
@@ -320,8 +317,6 @@ html[data-theme="light"] body {
 /* Shadcn Minimal Primary Buttons */
 #root .ws-primary,
 #root .auto-btn-primary,
-#root .ma-btn-primary,
-#root .ma-btn-approve,
 #root .lp-btn-primary,
 #root .card-nav__cta,
 #root .s1-continue,
@@ -341,8 +336,6 @@ html[data-theme="light"] body {
 
 #root .ws-primary:hover:not(:disabled),
 #root .auto-btn-primary:hover:not(:disabled),
-#root .ma-btn-primary:hover:not(:disabled),
-#root .ma-btn-approve:hover:not(:disabled),
 #root .lp-btn-primary:hover:not(:disabled),
 #root .card-nav__cta:hover,
 #root .s1-continue:hover:not(:disabled),
@@ -357,7 +350,6 @@ html[data-theme="light"] body {
 #root .ws-secondary,
 #root .auto-btn-secondary,
 #root .auto-btn-ghost,
-#root .ma-btn-ghost,
 #root .lp-back-pill,
 #root .auth-google-btn,
 #root .s2-back,
@@ -374,7 +366,6 @@ html[data-theme="light"] body {
 #root .ws-secondary:hover:not(:disabled),
 #root .auto-btn-secondary:hover:not(:disabled),
 #root .auto-btn-ghost:hover:not(:disabled),
-#root .ma-btn-ghost:hover:not(:disabled),
 #root .lp-back-pill:hover:not(:disabled),
 #root .auth-google-btn:hover:not(:disabled) {
   background: var(--mono-surface-3) !important;
@@ -391,9 +382,6 @@ html[data-theme="light"] body {
 #root .ws-welcome,
 #root .ws-create-mode-card,
 #root .auto-card,
-#root .ma-card,
-#root .ma-subcard,
-#root .ma-library-box,
 #root .s1-card,
 #root .s2-card,
 #root .s3-card,
@@ -444,7 +432,6 @@ html[data-theme="light"] body {
 
 /* Segmented Controls & Tabs (Shadcn Tabs style) */
 #root .auto-segmented,
-#root .ma-launch-mode,
 #root .auth-tabs {
   background: var(--mono-surface) !important;
   border: 1px solid var(--mono-border) !important;
@@ -454,7 +441,6 @@ html[data-theme="light"] body {
 }
 
 #root .auto-seg-btn,
-#root .ma-mode-btn,
 #root .auth-tab {
   border-radius: var(--mono-radius-sm) !important;
   color: var(--mono-ink-2) !important;
@@ -464,13 +450,11 @@ html[data-theme="light"] body {
 }
 
 #root .auto-seg-btn:hover,
-#root .ma-mode-btn:hover,
 #root .auth-tab:hover {
   color: var(--mono-ink) !important;
 }
 
 #root .auto-seg-btn.is-active,
-#root .ma-mode-btn.is-active,
 #root .auth-tab.is-active {
   background: var(--mono-primary-bg) !important;
   color: var(--mono-primary-ink) !important;
@@ -718,12 +702,6 @@ html body #root .assistant-error {
 /* Statuses stay neutral unless color communicates state. */
 #root .auto-status-pill,
 #root .auto-status-pill.is-ready,
-#root .ma-goal-pill,
-#root .ma-status-tag,
-#root .ma-status-tag.is-published,
-#root .ma-status-tag.is-ok,
-#root .ma-status-tag.is-pending_approval,
-#root .ma-status-tag.is-failed,
 #root .lp-preview-badge,
 #root .lp-live-pill {
   background: var(--mono-surface-2) !important;
@@ -733,28 +711,17 @@ html body #root .assistant-error {
 }
 
 #root .auto-status-dot,
-#root .ma-dot,
-#root .ma-dot.is-live,
 #root .lp-live-dot {
   background: var(--mono-ink) !important;
   box-shadow: none !important;
 }
 
-#root .auto-status-pill.is-ready,
-#root .ma-status-tag.is-published,
-#root .ma-status-tag.is-ok {
+#root .auto-status-pill.is-ready {
   color: #55d6a5 !important;
   border-color: rgba(64, 201, 154, .34) !important;
   background: rgba(64, 201, 154, .1) !important;
 }
 
-#root .ma-status-tag.is-pending_approval {
-  color: #f1bd68 !important;
-  border-color: rgba(241, 184, 91, .35) !important;
-  background: rgba(241, 184, 91, .1) !important;
-}
-
-#root .ma-status-tag.is-failed,
 #root .auto-banner.is-error {
   color: #ff858b !important;
   border-color: rgba(240, 113, 120, .34) !important;
@@ -779,45 +746,6 @@ html body #root .assistant-error {
 
 #root .auto-banner.is-error {
   border-left-color: #f07178 !important;
-}
-
-#root .ma-history-err {
-  color: var(--mono-ink-2) !important;
-  border-left: 2px solid var(--mono-ink-2);
-  padding-left: 8px;
-}
-
-/* Meta Ads Specific Monochrome Overrides */
-#root .ma-dest-btn {
-  background: var(--mono-surface-2) !important;
-  color: var(--mono-ink-2) !important;
-  border: 1px solid var(--mono-border) !important;
-  border-radius: var(--mono-radius-md) !important;
-}
-
-#root .ma-dest-btn.is-active,
-#root .ma-toggle-chip.is-on {
-  background: var(--mono-primary-bg) !important;
-  color: var(--mono-primary-ink) !important;
-  border-color: var(--mono-primary-bg) !important;
-}
-
-#root .ma-approval-card {
-  border: 1px solid var(--mono-ink) !important;
-}
-
-#root .ma-library-ref strong {
-  color: var(--mono-ink) !important;
-}
-
-#root .ma-dropzone {
-  background: var(--mono-surface-2) !important;
-  border: 1px dashed var(--mono-border-strong) !important;
-  border-radius: var(--mono-radius-lg) !important;
-}
-
-#root .ma-dropzone:hover {
-  border-color: var(--mono-primary-bg) !important;
 }
 
 /* Charts and progress stay quiet with one branded data accent. */
@@ -1071,9 +999,7 @@ html body #root .ws-welcome .ws-primary,
 html body #root .ws-empty .ws-primary,
 html body #root .ws .ws-welcome-actions > .ws-primary,
 html body #root .ws .ws-heading-action > .ws-primary,
-html body #root .auto-btn-primary,
-html body #root .ma-btn-primary,
-html body #root .ma-btn-approve {
+html body #root .auto-btn-primary {
   background: linear-gradient(135deg, #3b82f6, #1d4ed8) !important;
   background-image: linear-gradient(135deg, #3b82f6, #1d4ed8) !important;
   color: #ffffff !important;
@@ -1087,9 +1013,7 @@ html body #root .ma-btn-approve {
 
 html body #root .ws .ws-primary:hover:not(:disabled),
 html body #root .ws button.ws-primary:hover:not(:disabled),
-html body #root .ws .ws-welcome-actions > .ws-primary:hover:not(:disabled),
-html body #root .ma-btn-primary:hover:not(:disabled),
-html body #root .ma-btn-approve:hover:not(:disabled) {
+html body #root .ws .ws-welcome-actions > .ws-primary:hover:not(:disabled) {
   background: linear-gradient(135deg, #60a5fa, #2563eb) !important;
   background-image: linear-gradient(135deg, #60a5fa, #2563eb) !important;
   border-color: rgba(147, 197, 253, .86) !important;
@@ -1167,10 +1091,6 @@ html body #root .ws button.ws-primary,
 html body #root .ws button.ws-primary *,
 html body #root .auto-btn-primary,
 html body #root .auto-btn-primary *,
-html body #root .ma-btn-primary,
-html body #root .ma-btn-primary *,
-html body #root .ma-btn-approve,
-html body #root .ma-btn-approve *,
 html body #root .lp-btn-primary,
 html body #root .lp-btn-primary *,
 html body #root .card-nav__cta,

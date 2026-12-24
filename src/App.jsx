@@ -533,11 +533,10 @@ const DOC_GUIDE = [
   {
     id: 'automation', title: '7. Configure automations', summary: 'Automation is platform-permission dependent; saving a rule alone may not enable live responses.',
     steps: [
-      ['Open Automations', 'Choose Automations and select the relevant channel or tool, such as Instagram, Facebook, Google Business, or Meta Ads.'],
+      ['Open Automations', 'Choose Automations and select the relevant channel or tool, such as Instagram, Facebook, or Google Business.'],
       ['Configure a rule', 'For supported message automations, set the trigger or keyword and the reply/action. Keep the response accurate, useful, and compliant with platform rules.'],
       ['Connect and authorize the platform', 'Instagram and Facebook response automation requires the right connected professional account, Meta permissions, and webhook configuration. If a prerequisite is missing, resolve it before expecting a live response.'],
       ['Test and monitor', 'Save the rule, then verify its enabled state and review the automation activity/results. Do not assume that a saved draft rule has already replied to a real user.'],
-      ['Meta Ads safety', 'Use the Meta Ads area to inspect and prepare supported ad work. Review the selected account, campaign details, creative, budget, and confirmation steps carefully; live changes require explicit review/approval where prompted.'],
     ],
   },
   {

@@ -1,7 +1,7 @@
 // Call only after the HTTP route verifies private-brand access and hydrates edits.
 import * as memory from './brand-memory/index.js';
 import { namedCaptionBrands } from './caption-brand-context.js';
-import { redactAssistantSecrets } from './meta-ads-assistant-context.js';
+import { redactAssistantSecrets } from './assistant-redact.js';
 
 const brandProfileCache = new Map();
 const BRAND_PROFILE_CACHE_MS = 30_000;

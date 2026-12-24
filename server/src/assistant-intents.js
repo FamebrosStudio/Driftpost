@@ -1,10 +1,5 @@
 const NAVIGATION_PAGES = [
   {
-    page: 'meta-ads',
-    aliases: ['meta ads', 'facebook ads', 'ads manager', 'ad campaign manager'],
-    match: /\b(meta ads?|facebook ads?|ads manager|ad campaign manager)\b/,
-  },
-  {
     page: 'automations',
     aliases: ['automation', 'automations', 'auto replies', 'automatic replies'],
     match: /\b(automations?|auto replies|automatic replies)\b/,
@@ -85,11 +80,9 @@ export function detectWorkspaceNavigation(message) {
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
   if (!normalized || NEGATION.test(normalized)) return null;
-  const contextualTab = normalized.match(/^on (meta ads?|facebook ads?|ads manager|automations?)$/);
+  const contextualTab = normalized.match(/^on (automations?)$/);
   if (contextualTab) {
-    return /\b(ads manager|facebook ads?|meta ads?)\b/.test(contextualTab[1])
-      ? 'meta-ads'
-      : 'automations';
+    return 'automations';
   }
   if (!NAVIGATION_VERB.test(normalized)) return null;
   const exact = NAVIGATION_PAGES.find(({ match }) => match.test(normalized));

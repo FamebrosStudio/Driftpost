@@ -418,18 +418,6 @@
   }
 }
 
-#root .ma-card:not(.ma-loading) {
-  transition: border-color 170ms ease, box-shadow 170ms ease, transform 170ms ease;
-}
-
-#root .ma-card:not(.ma-loading):hover {
-  border-color: var(--mono-accent-border);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 16%);
-  transform: translateY(-1px);
-}
-
-html body #root .ma-btn-primary,
-html body #root .ma-btn-approve,
 html body #root .ws .ws-primary {
   background: linear-gradient(135deg, #3b82f6, #1d4ed8) !important;
   background-image: linear-gradient(135deg, #3b82f6, #1d4ed8) !important;
@@ -438,8 +426,6 @@ html body #root .ws .ws-primary {
   transition: transform 160ms ease, box-shadow 160ms ease, background 160ms ease !important;
 }
 
-html body #root .ma-btn-primary:hover:not(:disabled),
-html body #root .ma-btn-approve:hover:not(:disabled),
 html body #root .ws .ws-primary:hover:not(:disabled) {
   background: linear-gradient(135deg, #60a5fa, #2563eb) !important;
   background-image: linear-gradient(135deg, #60a5fa, #2563eb) !important;
@@ -448,8 +434,6 @@ html body #root .ws .ws-primary:hover:not(:disabled) {
   transform: translateY(-1px) !important;
 }
 
-html body #root .ma-btn-primary:active:not(:disabled),
-html body #root .ma-btn-approve:active:not(:disabled),
 html body #root .ws .ws-primary:active:not(:disabled) {
   transform: translateY(0) scale(.98) !important;
 }
@@ -629,43 +613,6 @@ html body #root .assistant-launcher:active {
 
 #root .ws-platform-analytics-grid {
   gap: 20px;
-}
-
-#root .ma-loading {
-  flex-direction: row;
-  align-items: center;
-  min-height: 84px;
-  gap: 13px;
-  border-color: var(--mono-border);
-  background: var(--mono-surface);
-  color: var(--mono-ink);
-}
-
-#root .ma-loading > span:last-child {
-  display: grid;
-  gap: 5px;
-}
-
-#root .ma-loading small {
-  color: var(--mono-ink-2);
-  font-size: 11px;
-  font-weight: 400;
-}
-
-#root .ma-loading-mark {
-  display: grid;
-  width: 34px;
-  height: 34px;
-  flex: 0 0 34px;
-  place-items: center;
-  border: 1px solid color-mix(in srgb, var(--mono-primary-bg) 34%, var(--mono-border));
-  border-radius: 11px;
-  color: var(--mono-primary-bg);
-  background: color-mix(in srgb, var(--mono-primary-bg) 12%, var(--mono-surface));
-}
-
-#root .ma-loading .ma-spin {
-  animation: maSpin 1s linear infinite;
 }
 
 #root .ws-cursor-preview img {

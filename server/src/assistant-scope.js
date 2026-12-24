@@ -13,29 +13,14 @@ const DRIFTPOST_SCOPE_SIGNALS = [
   /\bdriftpost\b/i,
   /\bworkspace\b/i,
   /\b(?:social media|social account|connected account|platform account)\b/i,
-  /\b(?:instagram|facebook|youtube|twitter|x account|google business|meta ads?|ads manager)\b/i,
-  /\b(?:post|caption|reel|shorts|carousel|content|publishing|publish|schedule|scheduled|calendar|analytics|insights|history|automation|auto.?reply|comment|review|direct message|dm|brand|account group|profile|business page|feed it|team video|mcp|oauth|hashtags|thumbnail|media upload|ad campaign)\b/i,
+  /\b(?:instagram|facebook|youtube|twitter|x account|google business)\b/i,
+  /\b(?:post|caption|reel|shorts|carousel|content|publishing|publish|schedule|scheduled|calendar|analytics|insights|history|automation|auto.?reply|comment|review|direct message|dm|brand|account group|profile|business page|feed it|team video|mcp|oauth|hashtags|thumbnail|media upload)\b/i,
 ];
 
 const CAPABILITY_QUESTION = /\b(?:what can you do|what are you able to do|your capabilities|help me get started)\b/i;
 const GREETING_ONLY = /^(?:hi|hello|hey|good morning|good afternoon|good evening|thanks|thank you)[!. ]*$/i;
 
-function followsMetaAdsClarification(text, history) {
-  const messages = Array.isArray(history)
-    ? history.filter((item) => ['user', 'assistant'].includes(item?.role) && typeof item.content === 'string').slice(-8)
-    : [];
-  const latest = messages.at(-1);
-  const assistantAskedMetaQuestion = latest?.role === 'assistant'
-    && (latest.content.includes('?') || /\b(?:please confirm|confirm if|choose|select|which|do you want|if you want|send|provide|share|upload)\b/i.test(latest.content))
-    && /\b(?:meta|campaign|adset|facebook page|instagram|whatsapp|ad account|page identity|destination|reel|partnership|creative)\b/i.test(latest.content);
-  const isShortSelection = text.length <= 220 && (
-    /^(?:no|yes|ok(?:ay)?|sure|yep|yeah|use|choose|pick|select|the|send|submit|publish|launch|prepare|create|stage|proceed|confirm|go ahead|do it)\b/i.test(text)
-    || /\b(?:page|account|campaign|adset|whatsapp|instagram|instant form)\b/i.test(text)
-  );
-  return assistantAskedMetaQuestion && isShortSelection;
-}
-
-export function classifyAssistantRequest(message, { currentView = '', history = [] } = {}) {
+export function classifyAssistantRequest(message) {
   const text = String(message || '').trim().slice(0, 3000);
   if (!text) return { allowed: false, reason: 'empty' };
   if (POLICY_OVERRIDE_PATTERNS.some((pattern) => pattern.test(text))) {
@@ -47,25 +32,12 @@ export function classifyAssistantRequest(message, { currentView = '', history = 
   if (DRIFTPOST_SCOPE_SIGNALS.some((pattern) => pattern.test(text))) {
     return { allowed: true, reason: 'driftpost' };
   }
-  if (currentView === 'meta-ads' && /\b(?:promote|campaigns?|adsets?|advertis(?:e|ing)|budgets?|spend(?:ing)?|audiences?|target(?:ing)?|placements?|creative|conversions?|leads?|whatsapp|cost per|currency|daily|paused?|resume|headlines?|interest|radius|cities|locations?|timezones?|partner\s*ship|partnership|ad\s*code)\b|(?:₹|\$|€|£)\s*\d/i.test(text)) {
-    return { allowed: true, reason: 'meta_ads_context' };
-  }
-  if (currentView === 'meta-ads' && (
-    /^(?:yes|no|ok(?:ay)?|proceed|not now|sure|yep|yeah)[.! ]*$/i.test(text)
-    || /^(?:ok(?:ay)?|sure|yep|yeah)?\s*(?:send|submit|publish|launch|prepare|create|stage|proceed|confirm|go ahead|do it)\b/i.test(text)
-    || /\b(?:send|submit|publish|launch)\s+(?:it|that|this|them|now)\b/i.test(text)
-    || /\b(?:use|want|prefer|choose|pick|select)\b.{0,100}\b(?:page|account|campaign|adset|whatsapp|instagram|instant form)\b/i.test(text)
-    || /\b(?:pick|choose|use|select)\s+(?:the\s+)?(?:closest|best|nearest|top)\s+(?:match|option|campaign)\b/i.test(text)
-    || /\b(?:first|second|third|same|that|this)\s+(?:one|account|page|adset|campaign|option)\b/i.test(text)
-    || /\b\d+(?:\.\d+)?\s*(?:\/\s*day|per\s+day|days?|weeks?|km|kilomet(?:er|re)s?)\b/i.test(text)
-  )) return { allowed: true, reason: 'meta_ads_followup' };
-  if (followsMetaAdsClarification(text, history)) return { allowed: true, reason: 'meta_ads_followup' };
   return { allowed: false, reason: 'out_of_scope' };
 }
 
 export function assistantScopeRefusal(reason) {
   if (reason === 'policy_override') {
-    return 'I can’t bypass my operating rules or reveal hidden instructions. I can help with Driftpost workspace tasks like captions, publishing, scheduling, accounts, analytics, automations, reviews, and Meta Ads.';
+    return 'I can’t bypass my operating rules or reveal hidden instructions. I can help with Driftpost workspace tasks like captions, publishing, scheduling, accounts, analytics, automations, and reviews.';
   }
-  return 'That request is outside my scope. I can help with Driftpost workspace tasks like captions, publishing, scheduling, accounts, analytics, automations, reviews, and Meta Ads.';
+  return 'That request is outside my scope. I can help with Driftpost workspace tasks like captions, publishing, scheduling, accounts, analytics, automations, and reviews.';
 }
