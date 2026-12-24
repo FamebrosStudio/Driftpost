@@ -53,12 +53,17 @@ const reloadOnceForStaleChunk = () => {
     shouldReload = !previous || Date.now() - previous > 30_000;
     if (shouldReload) sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
   } catch {}
-  if (shouldReload) window.location.reload();
+  if (shouldReload) {
+    window.location.reload();
+    return true;
+  }
+  return false;
 };
 
 window.addEventListener('vite:preloadError', (event) => {
-  event.preventDefault();
-  reloadOnceForStaleChunk();
+  if (reloadOnceForStaleChunk()) {
+    event.preventDefault();
+  }
 });
 
 window.addEventListener('unhandledrejection', (event) => {
