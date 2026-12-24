@@ -1,0 +1,90 @@
+@keyframes dp-skeleton-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.dp-skel {
+  display: block;
+  border-radius: 6px;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.04) 25%,
+    rgba(255, 255, 255, 0.09) 50%,
+    rgba(255, 255, 255, 0.04) 75%
+  );
+  background-size: 220% 100%;
+  animation: dp-skeleton-shimmer 1.6s ease-in-out infinite;
+}
+
+[data-theme="light"] .dp-skel,
+[data-mood="daylight"] .dp-skel {
+  background: linear-gradient(
+    90deg,
+    rgba(0, 0, 0, 0.05) 25%,
+    rgba(0, 0, 0, 0.1) 50%,
+    rgba(0, 0, 0, 0.05) 75%
+  );
+  background-size: 220% 100%;
+}
+
+.dp-skel-page {
+  width: min(1100px, 100%);
+  margin: 0 auto;
+  padding: 28px 20px;
+  display: grid;
+  gap: 18px;
+}
+
+.dp-skel-head {
+  display: grid;
+  gap: 8px;
+}
+
+.dp-skel-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.dp-skel-card {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--mono-border, #27272a);
+  border-radius: 12px;
+  background: var(--mono-surface, #09090b);
+}
+
+.dp-skel-rows {
+  display: grid;
+  gap: 10px;
+}
+
+.dp-skel-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--mono-border, #27272a);
+  border-radius: 10px;
+  background: var(--mono-surface, #09090b);
+}
+
+.dp-skel-row-body {
+  display: grid;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+@media (max-width: 680px) {
+  .dp-skel-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dp-skel {
+    animation: none;
+  }
+}

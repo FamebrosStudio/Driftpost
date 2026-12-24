@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Clock, ExternalLink, RefreshCw, Search } from 'lucide-react';
 import BrandIcon from '../brand.jsx';
+import { SkeletonRows } from '../components/Skeleton.jsx';
 import { api } from '../lib.js';
 import { WorkspaceNav } from './Workspace.jsx';
 import './workspace.css';
@@ -222,7 +223,7 @@ export default function DailyPostingPage({ session, onNavigate, onSignOut }) {
         {error ? <div className="auto-banner is-error">{error}</div> : null}
 
         {loading && !data ? (
-          <div className="ws-panel dp-daily-empty">Loading today’s brand posting status…</div>
+          <SkeletonRows count={6} />
         ) : !brands.length ? (
           <div className="ws-panel dp-daily-empty">
             {query ? `No brands matched “${query}”.` : filter === 'pending' ? 'All active brands have been posted for this date.' : 'No brands to show.'}
