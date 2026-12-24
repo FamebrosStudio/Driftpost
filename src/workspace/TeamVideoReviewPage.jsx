@@ -34,6 +34,7 @@ export default function TeamVideoReviewPage({ session, onNavigate, onSignOut, on
   const [mediaLoading, setMediaLoading] = useState(false);
   const [mediaError, setMediaError] = useState('');
   const [reviewConfirmed, setReviewConfirmed] = useState(false);
+  const [accountQuery, setAccountQuery] = useState('');
   const initializedJobRef = useRef('');
   const userId = session.user.id;
   const token = session.access_token;
@@ -273,11 +274,39 @@ export default function TeamVideoReviewPage({ session, onNavigate, onSignOut, on
               <button type="button" disabled={!!busy || previewIndex >= previewCount - 1} onClick={() => setPreviewIndex((index) => index + 1)}>Next image</button>
             </div>}
             <label className="team-review-field"><span>Brand to publish as</span><select disabled={!!busy} value={brandId} onChange={(event) => { setBrandId(event.target.value); setCaptions(emptyCaptions()); setReviewConfirmed(false); }}><option value="">Choose a saved brand</option>{brands.map((brand) => <option key={brand.id} value={brand.id}>{brand.name}{(selectedJob.result?.suggested_brands || []).some((item) => item.id === brand.id) ? ' · AI suggested' : ''}</option>)}</select></label>
-            <fieldset className="team-review-accounts"><legend>Destination accounts</legend>{PLATFORMS.flatMap((platform) => {
-              const accounts = connections.filter((item) => item.platform === platform.id);
-              if (!accounts.length) return [];
-              return [<div key={platform.id}><b>{platform.name}</b>{accounts.map((account) => <label key={account.id}><input type="checkbox" disabled={!!busy} checked={connectionIds.includes(account.id)} onChange={() => toggleConnection(account.id)} />{account.account_name || platform.name}</label>)}</div>];
-            })}</fieldset>
+            <fieldset className="team-review-accounts">
+              <legend>Destination accounts{connectionIds.length ? ` (${connectionIds.length} selected)` : ''}</legend>
+              <input
+                type="search"
+                className="team-review-account-search"
+                placeholder="Search destination accounts…"
+                aria-label="Search destination accounts"
+                value={accountQuery}
+                onChange={(event) => setAccountQuery(event.target.value)}
+              />
+              <div className="team-review-accounts-grid">
+                {PLATFORMS.flatMap((platform) => {
+                  const q = accountQuery.trim().toLowerCase();
+                  const accounts = connections
+                    .filter((item) => item.platform === platform.id)
+                    .filter((item) => !q || String(item.account_name || platform.name).toLowerCase().includes(q));
+                  if (!accounts.length) return [];
+                  return [
+                    <div className="team-review-col" key={platform.id}>
+                      <b>{platform.name} <span>({accounts.length})</span></b>
+                      <div className="team-review-col-list">
+                        {accounts.map((account) => (
+                          <label key={account.id}>
+                            <input type="checkbox" disabled={!!busy} checked={connectionIds.includes(account.id)} onChange={() => toggleConnection(account.id)} />
+                            <span>{account.account_name || platform.name}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>,
+                  ];
+                })}
+              </div>
+            </fieldset>
             <div className="team-review-caption-head"><div><h3>Captions</h3><p>Generate for the chosen brand or edit each destination directly.</p></div><button type="button" onClick={generate} disabled={busy === 'generate' || !mediaFile || !brandId || !connectionIds.length}>{busy === 'generate' ? 'Analyzing…' : 'Generate with AI'}</button></div>
             {selectedPlatforms.map((platform) => <div className="team-review-caption" key={platform}><b>{PLATFORMS.find((item) => item.id === platform)?.name || platform}</b>{platform === 'youtube' && <input aria-label="YouTube title" maxLength={100} placeholder="Video title" value={captions.youtube.title} onChange={(event) => updateCaption('youtube', 'title', event.target.value)} />}<textarea aria-label={`${platform} caption`} rows={4} maxLength={platform === 'instagram' ? 2200 : platform === 'x' ? 280 : undefined} placeholder={`Write the ${platform} caption…`} value={platform === 'instagram' ? captions.instagram.caption : platform === 'facebook' ? captions.facebook.message : platform === 'youtube' ? captions.youtube.description : captions.x.text} onChange={(event) => updateCaption(platform, platform === 'instagram' ? 'caption' : platform === 'facebook' ? 'message' : platform === 'youtube' ? 'description' : 'text', event.target.value)} /></div>)}
             <label className="team-review-confirm"><input type="checkbox" disabled={!!busy || !mediaFile} checked={reviewConfirmed} onChange={(event) => setReviewConfirmed(event.target.checked)} /> I inspected the original media and confirm this brand, captions and destination accounts are correct.</label>

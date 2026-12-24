@@ -947,3 +947,82 @@
 .drive-job-status.scheduled { color: var(--go); }
 .dp-progress-wrap.is-scheduled .dp-progress-track > i { animation: none !important; }
 .team-folder-picker{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:-3px 0 14px}.team-folder-picker input{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}.team-folder-picker button{padding:8px 11px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font:inherit;font-size:11px;font-weight:650;cursor:pointer}.team-folder-picker button:hover{border-color:var(--go)}.team-folder-picker input:focus-visible+button{outline:2px solid var(--go);outline-offset:2px}.team-folder-picker small{color:var(--faint);font-size:10px}
+
+/* Fix stretched checkboxes & unbounded 150-account wall in Video Review */
+#root .team-review-accounts {
+  display: grid !important;
+  gap: 10px;
+}
+
+#root .team-review-account-search {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 11px;
+  border: 1px solid var(--line, #27272a);
+  border-radius: 8px;
+  background: var(--bg, #09090b);
+  color: var(--ink, #fafafa);
+  font: inherit;
+  font-size: 12px;
+}
+
+#root .team-review-accounts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+#root .team-review-col {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line, #27272a);
+  border-radius: 9px;
+  background: var(--bg, #09090b);
+}
+
+#root .team-review-col > b {
+  font-size: 12px;
+  color: var(--ink, #fafafa);
+}
+
+#root .team-review-col > b span {
+  font-weight: 500;
+  color: var(--muted, #a1a1aa);
+}
+
+#root .team-review-col-list {
+  display: grid;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+#root .team-review-accounts label,
+#root .team-review-confirm {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  font-size: 12px;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+#root .team-review-accounts input[type="checkbox"],
+#root .team-review-confirm input[type="checkbox"] {
+  width: 16px !important;
+  height: 16px !important;
+  min-width: 16px !important;
+  min-height: 16px !important;
+  max-width: 16px !important;
+  max-height: 16px !important;
+  flex: 0 0 16px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border-radius: 4px !important;
+  accent-color: #3b82f6;
+  cursor: pointer;
+}
