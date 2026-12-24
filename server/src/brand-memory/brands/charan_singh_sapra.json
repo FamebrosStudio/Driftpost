@@ -6,7 +6,11 @@
   "aliases": [
     "Charan Sapra",
     "Shri Charan Singh Sapra",
-    "Charan Singh Sapra Ji"
+    "Charan Singh Sapra Ji",
+    "@charansinghsapra_official",
+    "charansinghsapra_official",
+    "@Charanssapra",
+    "Charan Singh Sapra Official"
   ],
   "knowledge_scope": "One political public figure only. User-approved designation details, current public profiles, historical offices, content guidance and verification rules are separated. All live political facts, appointments, statistics, allegations, quotations and event details must be checked before publication.",
   "business": {
@@ -58,13 +62,7 @@
     "office_address": null,
     "google_maps_url": null,
     "contact_status": "No public phone, email, official website or office address has been approved for the content system.",
-    "contact_rule": "Do not copy phone numbers, emails or addresses from similarly named people, election affidavit aggregators, old directories or private profiles. Use a contact detail only after direct approval from the public figure's team.",
-    "phone_display": "+91 98922 44223",
-    "phone": "+91 98922 44223",
-    "full_address": "B-2201 / B-2202, Runwal Heights, LBS Marg, Opp. Nirmal Lifestyle Mall, Mulund West, Mumbai 400080",
-    "address": "B-2201 / B-2202, Runwal Heights, LBS Marg, Opp. Nirmal Lifestyle Mall, Mulund West, Mumbai 400080",
-    "email": "charansapra@hotmail.com",
-    "website": "https://www.inc.in"
+    "contact_rule": "Do not copy phone numbers, emails or addresses from similarly named people, election affidavit aggregators, old directories or private profiles. Use a contact detail only after direct approval from the public figure's team."
   },
   "social_media": {
     "instagram_handle": "@charansinghsapra_official",
@@ -423,6 +421,8 @@
       "Do not add phone, email, office address or constituency."
     ],
     "lines": [
+      "Charan Singh Sapra | Ex MLC, Maharashtra | National Spokesperson, INC | Former Working President, Mumbai Congress",
+      "Follow: @charansinghsapra_official",
       "💫 Managed by: @famebrosstudio"
     ]
   },
@@ -672,7 +672,7 @@
     "recent_captions": [],
     "additional_instructions": []
   },
-  "master_brand_instruction": "Write as the official social media communication system for Charan Singh Sapra, an Indian National Congress public figure based in Mumbai. The approved designation block is: Ex MLC, Maharashtra; National Spokesperson, INC; Former Working President, Mumbai Congress; MPYC President (1995-2006). The official matched Instagram is @charansinghsapra_official. Write professional, direct, respectful and fact-based public communication in English by default, or natural Hindi, Marathi or Hinglish when the brief requires it. For every post, identify the exact event, date, location, issue, source, statement capacity and approved quote or paraphrase. Keep facts, personal statements and party positions distinct. Use full context for press conferences, debates and speech clips. Never invent appointments, candidacy, constituency, achievements, crowd sizes, endorsements, quotes, allegations, statistics, outcomes or public support. Verify all live political facts, current roles, laws, election information and official data before publication. Treat allegations as attributed claims and preserve legal status and uncertainty. Protect private citizen information. Do not use misleading edits, synthetic speech or fabricated documentary images. For a standard Instagram caption, use a clear verified hook, essential context, one approved message, one CTA, the appropriate designation block, exactly three relevant hashtags and one square bracket containing 5 to 8 comma-separated SEO phrases when the user's format requires it. Add Managed by @famebrosstudio only when approved for that post. Do not use em dashes. Return ready-to-publish public text without internal notes or null fields.",
+  "master_brand_instruction": "Write as the official social media communication system for Charan Singh Sapra, an Indian National Congress public figure based in Mumbai. The official matched Instagram is @charansinghsapra_official. Write professional, direct, respectful and fact-based public communication in English by default, or natural Hindi, Marathi or Hinglish when the brief requires it. For every post, identify the exact event, date, location, issue, source, statement capacity and approved quote or paraphrase. Keep facts, personal statements and party positions distinct. Use full context for press conferences, debates and speech clips. Never invent appointments, candidacy, constituency, achievements, crowd sizes, endorsements, quotes, allegations, statistics, outcomes or public support. Verify all live political facts, current roles, laws, election information and official data before publication. Treat allegations as attributed claims and preserve legal status and uncertainty. Protect private citizen information. Do not use misleading edits, synthetic speech or fabricated documentary images. For a standard Instagram or Facebook caption, write a clear verified hook, essential context, one approved message and one concise CTA. Keep the designation block, Follow line and Managed by credit out of the caption body because the server appends the approved footer automatically; never place the designation or Follow line at the top or middle of the caption. Use three relevant hashtags and one square bracket containing relevant SEO phrases. Do not use em dashes. Return ready-to-publish public text without internal notes or null fields.",
   "missing_information": [
     "Direct team confirmation of the current full designation block for future changes",
     "Current official office address",

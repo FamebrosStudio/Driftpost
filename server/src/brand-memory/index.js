@@ -310,6 +310,12 @@ function loadDeepAll() {
         && /^📍\s+\S+/.test(String(autoLines[0] || '').trim())
         && String(autoLines[0] || '').trim().length < 28
         && /managed by/i.test(String(autoLines[1] || ''));
+      const shouldApplyAutoFooter = Boolean(
+        d.fixed_footer?.explicit
+        || d.fixed_footer?.user_edited
+        || (autoLines.length > 1 && !isAccidentalTwoLineStub)
+        || !prevFooterLines.length,
+      );
       const mergedDeep = prev && f.startsWith('auto-')
         ? {
             ...mergeRecord(prev, d),
@@ -319,7 +325,7 @@ function loadDeepAll() {
             business: { ...(prev.business || {}), ...(d.business || {}) },
             contact: { ...(prev.contact || {}), ...(d.contact || {}) },
             social_media: { ...(prev.social_media || {}), ...(d.social_media || {}) },
-            fixed_footer: autoLines.length && !isAccidentalTwoLineStub ? { ...(prev.fixed_footer || {}), ...d.fixed_footer } : prev.fixed_footer,
+            fixed_footer: shouldApplyAutoFooter ? { ...(prev.fixed_footer || {}), ...d.fixed_footer } : prev.fixed_footer,
             seo_keyword_bank: Array.isArray(d.seo_keyword_bank) && d.seo_keyword_bank.length ? d.seo_keyword_bank : prev.seo_keyword_bank,
             suggested_hashtag_bank: d.suggested_hashtag_bank || prev.suggested_hashtag_bank,
             sample_caption: cleanAutoSample ?? prev.sample_caption,
@@ -1327,8 +1333,12 @@ export function feedBrand({ brandName = '', rawText = '' } = {}) {
     rawPreview: raw.slice(0, 400),
   };
 
-  if (existingIdx >= 0) custom[existingIdx] = { ...custom[existingIdx], ...entry };
-  else custom.push(entry);
+  if (existingIdx >= 0) {
+    const { captionOverrides: _clearedOverrides, ...prevWithoutOverrides } = custom[existingIdx];
+    custom[existingIdx] = { ...prevWithoutOverrides, ...entry };
+  } else {
+    custom.push(entry);
+  }
   saveCustom(custom);
   cache = null;
 
@@ -1368,7 +1378,7 @@ export function feedBrand({ brandName = '', rawText = '' } = {}) {
       target_audience: targetAudience || null,
     },
     accuracy_rules: strictRules.length ? strictRules : null,
-    fixed_footer: { lines: footer },
+    fixed_footer: { lines: footer, explicit: approvedFooter.length > 0 },
     seo_keyword_bank: kw,
     suggested_hashtag_bank: { brand: hashtags, location: [], topic: [] },
     raw_fed_text: raw.slice(0, 8000),
