@@ -227,3 +227,114 @@
   color: var(--mono-ink-2, #a1a1aa);
   font-size: 13px;
 }
+
+/* Clean, restrained Analytics layout */
+#root .ws-platform-analytics {
+  display: grid;
+  gap: 20px;
+  padding: 22px 24px !important;
+  margin-top: 16px;
+}
+
+#root .ws-platform-analytics-heading {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--mono-border, #27272a);
+}
+
+#root .ws-selected-account-values,
+#root .ws-platform-post-stats {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)) !important;
+  gap: 10px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+#root .ws-selected-account-values > span,
+#root .ws-platform-post-stats > span {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--mono-border, #27272a);
+  border-radius: 10px;
+  background: var(--mono-surface-2, #18181b);
+}
+
+#root .ws-selected-account-values > span b,
+#root .ws-platform-post-stats > span b {
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--mono-ink, #fafafa);
+}
+
+#root .ws-selected-account-values > span small,
+#root .ws-platform-post-stats > span small {
+  font-size: 11px;
+  color: var(--mono-ink-2, #a1a1aa);
+}
+
+#root .ws-top-content-list {
+  display: grid;
+  gap: 8px;
+}
+
+#root .ws-top-content-row {
+  display: grid !important;
+  grid-template-columns: 28px minmax(0, 1fr) auto auto !important;
+  align-items: center !important;
+  gap: 14px !important;
+  padding: 12px 14px !important;
+  border: 1px solid var(--mono-border, #27272a) !important;
+  border-radius: 10px !important;
+  background: var(--mono-surface-2, #18181b) !important;
+}
+
+#root .ws-content-copy {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+#root .ws-content-copy b {
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#root .ws-content-copy small {
+  font-size: 11px;
+  color: var(--mono-ink-2, #a1a1aa);
+}
+
+#root .ws-content-interactions {
+  text-align: right;
+}
+
+#root .ws-chart {
+  padding: 14px;
+  border: 1px solid var(--mono-border, #27272a);
+  border-radius: 10px;
+  background: var(--mono-surface-2, #18181b);
+}
+
+#root .ws-chart-track {
+  height: 52px !important;
+  width: 6px !important;
+  margin: 0 auto !important;
+  border-radius: 3px !important;
+  background: var(--mono-surface-3, #27272a) !important;
+}
+
+#root .ws-chart-track i {
+  width: 100% !important;
+  border-radius: 3px !important;
+}
+
+@media (max-width: 680px) {
+  #root .ws-top-content-row {
+    grid-template-columns: 24px minmax(0, 1fr) auto !important;
+  }
+}

@@ -33,6 +33,13 @@ const NAV_GROUPS = [
   { label: 'Workspace', items: [['accounts', 'Accounts', 'users']] },
   { label: 'Studio', gated: true, items: [['team-video', 'Team video', 'video'], ['team-video-review', 'Video review', 'review'], ['feed-it', 'Feed It', 'feed']] },
 ];
+const cleanAnalyticsSnippet = (raw = '') => String(raw || '')
+  .replace(/\[[^\]]*\]/g, '')
+  .replace(/#[\w\u0900-\u097F]+/g, '')
+  .replace(/\s+/g, ' ')
+  .trim()
+  .slice(0, 120) || 'Published post';
+
 const platformName = (id) => PLATFORMS.find((p) => p.id === id)?.name || id;
 // Normalize display names and @handles so "@brandstudio" and "Brand Studio"
 // can select the same client group, while preserving distinct suffixes such as
@@ -895,10 +902,18 @@ export function AnalyticsPage({ session, onNavigate, onSignOut }) {
               : accountHasNoPosts ? <div className="ws-content-empty"><div><b>No recent public posts found</b><p>The platform returned no posts for this account.</p></div></div>
                 : !ranked.length ? <div className="ws-content-empty"><div><b>No posts in this time range</b><p>Choose a longer period or check whether this platform allows Driftpost to read post insights.</p></div></div>
                   : <div className="ws-top-content-list">{ranked.slice(0, 3).map((item, index) => <article className="ws-top-content-row" key={`${item.platform}:${item.connectionId}:${item.postId}`}>
-                  <span className="ws-content-rank">{String(index + 1).padStart(2, '0')}</span><div className="ws-content-copy"><b title={item.text || ''}>{item.text || 'Published post'}</b><small>{Number(item.at) ? new Date(Number(item.at)).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'Date unavailable'}</small></div>
+                  <span className="ws-content-rank">{String(index + 1).padStart(2, '0')}</span>
+                  <div className="ws-content-copy">
+                    <b title={item.text || ''}>{cleanAnalyticsSnippet(item.text)}</b>
+                    <small>
+                      {Number(item.at) ? new Date(Number(item.at)).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'Date unavailable'}
+                      {' · '}{Number(item.likes || 0).toLocaleString()} likes
+                      {' · '}{Number(item.comments || 0).toLocaleString()} comments
+                      {item.views != null ? ` · ${Number(item.views).toLocaleString()} views` : ''}
+                    </small>
+                  </div>
                   <div className="ws-content-interactions"><b>{Number(item.interactions).toLocaleString()}</b><small>interactions</small></div>
-                  {/^https?:\/\//i.test(item.url || '') && <a className="ws-content-open" href={item.url} target="_blank" rel="noreferrer">Open post <Icon name="arrowRight" size={12} /></a>}
-                  <div className="ws-content-breakdown">{[['Likes', item.likes], ['Comments', item.comments], ['Shares / replies', item.shares], ...(item.views == null ? [] : [['Views', item.views]])].map(([label, value]) => <span key={label}><b>{Number(value || 0).toLocaleString()}</b><small>{label}</small></span>)}</div>
+                  {/^https?:\/\//i.test(item.url || '') && <a className="ws-content-open" href={item.url} target="_blank" rel="noreferrer">Open <Icon name="arrowRight" size={12} /></a>}
                 </article>)}</div>}
           <div className="ws-platform-section-heading"><div><span className="ws-eyebrow">Publishing cadence</span><h3>Posts over the last 7 days</h3></div></div>
           <div className="ws-chart" role="img" aria-label={`${platformName(account.platform)} published posts per day for the last seven days`}>{dailyPosts.map((item) => <div className="ws-chart-day" key={item.day.toISOString()}><div className="ws-chart-track"><i style={{ height: `${Math.max(item.count ? 10 : 3, item.count / maxDailyPosts * 100)}%` }} title={`${item.count} posts`} /></div><b>{item.count}</b><small>{item.day.toLocaleDateString(undefined, { weekday: 'short' })}</small></div>)}</div>
