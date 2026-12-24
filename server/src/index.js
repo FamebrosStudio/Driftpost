@@ -45,6 +45,10 @@ import { authorizeMcpDevice, createMcpDeviceAuthorization, findMcpAccessToken, p
 import { registerMcpRoutes } from './mcp-server.js';
 import { cancelAssistantAction, confirmAssistantAction, runAssistantTurn } from './assistant-agent.js';
 import {
+  extractTagAndCollabEvents,
+  recordBrandNotifications,
+} from './brand-notifications.js';
+import {
   buildContentHash,
   buildDailyBrandRoster,
   checkDailyDuplicate,
@@ -349,6 +353,12 @@ app.post('/api/meta/webhook', express.raw({ type: 'application/json', limit: '1m
       if (connectionsError) throw connectionsError;
       if (!connections?.length) console.info('[meta automation] webhook account is not connected', { platform, accountSuffix: igId.slice(-4) });
       for (const connection of connections || []) {
+        try {
+          const tagEvents = extractTagAndCollabEvents(platform, entry, connection);
+          if (tagEvents.length) await recordBrandNotifications(supabase, tagEvents);
+        } catch (notifErr) {
+          console.warn('[brand-notifications] save skipped:', String(notifErr?.message || notifErr).slice(0, 200));
+        }
         const { data: automation, error: automationError } = await supabase.from('instagram_automations')
           .select('rules, enabled').eq('connection_id', connection.id).eq('user_id', connection.user_id).maybeSingle();
         if (automationError) throw automationError;
@@ -1774,6 +1784,54 @@ async function pollGoogleBusinessReviews() {
 }
 setTimeout(() => { void pollGoogleBusinessReviews(); }, 15 * 1000).unref();
 setInterval(() => { void pollGoogleBusinessReviews(); }, 5 * 60 * 1000).unref();
+
+// --- Brand Tag & Collaboration Request Pop-up Notifications (manual review only) ---
+app.get('/api/notifications/brand-events', requireUser, connectionsLimit, burstLimit, async (req, res) => {
+  try {
+    const { data, error } = await supabase
+      .from('brand_notifications')
+      .select('id, platform, brand_name, event_type, actor_name, content_url, preview_text, created_at')
+      .eq('user_id', req.user.id)
+      .eq('dismissed', false)
+      .order('created_at', { ascending: false })
+      .limit(20);
+    if (error) return res.json({ unread_count: 0, notifications: [] });
+    const list = data || [];
+    res.json({ unread_count: list.length, notifications: list });
+  } catch (e) {
+    res.status(500).json({ error: e?.message || 'Could not load brand notifications.' });
+  }
+});
+
+app.post('/api/notifications/brand-events/:id/dismiss', requireUser, strictBurstLimit, async (req, res) => {
+  try {
+    const id = String(req.params.id || '').trim();
+    if (!id) return res.status(400).json({ error: 'Missing notification ID.' });
+    const { error } = await supabase
+      .from('brand_notifications')
+      .update({ dismissed: true, read_at: new Date().toISOString() })
+      .eq('id', id)
+      .eq('user_id', req.user.id);
+    if (error) throw error;
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e?.message || 'Could not dismiss notification.' });
+  }
+});
+
+app.post('/api/notifications/brand-events/dismiss-all', requireUser, strictBurstLimit, async (req, res) => {
+  try {
+    const { error } = await supabase
+      .from('brand_notifications')
+      .update({ dismissed: true, read_at: new Date().toISOString() })
+      .eq('user_id', req.user.id)
+      .eq('dismissed', false);
+    if (error) throw error;
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e?.message || 'Could not clear notifications.' });
+  }
+});
 
 // --- Synced Account Groups (Stage 1 + Google Drive & Team Video filename routing) ---
 app.get('/api/daily-posting', requireUser, connectionsLimit, burstLimit, async (req, res) => {
