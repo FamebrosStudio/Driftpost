@@ -59,6 +59,7 @@ export default function DailyPostingPage({ session, onNavigate, onSignOut }) {
       const res = await api(`/api/daily-posting?date=${encodeURIComponent(targetDate)}`, token);
       setData(res);
       setCountdown(formatResetCountdown(res.next_reset_at));
+      if (res.storage_warning) setError(res.storage_warning);
     } catch (e) {
       setError(e?.message || 'Could not load daily posting status.');
     } finally {

@@ -1784,11 +1784,8 @@ app.get('/api/daily-posting', requireUser, connectionsLimit, burstLimit, async (
       supabase.from('account_groups').select('id, name, account_ids, platforms').eq('user_id', req.user.id),
       supabase.from('platform_connections').select('id, platform, account_name').eq('user_id', req.user.id),
     ]);
-    if (dailyErr) {
-      return res.status(500).json({ error: 'Daily posting storage is not ready. Apply Supabase migration 024_daily_brand_posts.sql.' });
-    }
     const roster = buildDailyBrandRoster({
-      dailyRows: dailyRows || [],
+      dailyRows: dailyErr ? [] : (dailyRows || []),
       accountGroups: groups || [],
       connections: connections || [],
       includeActiveRoster: canUsePrivateBrandData(req.user),
@@ -1798,6 +1795,7 @@ app.get('/api/daily-posting', requireUser, connectionsLimit, burstLimit, async (
       timezone: DAILY_POSTING_TIMEZONE,
       day_of_week: istDayOfWeek(new Date(`${postDate}T12:00:00+05:30`)),
       next_reset_at: nextIstMidnightIso(),
+      ...(dailyErr ? { storage_warning: 'Run Supabase migration 024_daily_brand_posts.sql to save daily ticks.' } : {}),
       ...roster,
     });
   } catch (e) {
