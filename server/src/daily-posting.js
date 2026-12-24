@@ -1,0 +1,385 @@
+import crypto from 'node:crypto';
+import { canonicalBrandKey, resolveBrand } from './brand-memory/index.js';
+
+export const DAILY_POSTING_TIMEZONE = 'Asia/Kolkata';
+
+// Active agency brand roster used to seed the daily posting checklist alongside
+// connected accounts and saved account groups.
+export const ACTIVE_BRANDS = [
+  'Hair Match Salon',
+  'Vivid Resort',
+  'Shree Mahalaxmi Jewellers (Kurla)',
+  'Kanchanmala Jewellers (Chembur)',
+  'Mahalaxmi Jewellers (Ghatla)',
+  'Rajlaxmi Jewellers',
+  'Jolly Tailor',
+  'MAP Clothing',
+  'Pardesi Sneakers',
+  'Roopali Saree',
+  'Charan Singh Sapra',
+  'Smietz Beauty Hub',
+  'Devi & Company',
+  'Hazel Dryfruits',
+  'Creamy Layer',
+  'Laxya LEL Fitness',
+  'GS Shetty School',
+  'Uva Fashions Mumbai',
+  'Pixi Grow',
+  'Ideal Tailor',
+  'Almas Bridal Gallery',
+  'Perfume Vault',
+  'Cotton Plus',
+  'Chinese and Grill',
+  'Rahul Battery',
+  'SRK Modular',
+  'Velvet Lounge Salon',
+  'Cosmo',
+  'Global Tiles',
+  'Emaari Abayas',
+  'Jitesh Singer',
+  'UNS Creation',
+  'Greentomato Clothing',
+  'Butterfly Clothing',
+  'Enhansico Interior',
+  'Velora Realty',
+  'Kraft 24',
+  'Verlaine',
+  'Yaanvi Jewels',
+  'Delhi Grill Restaurant',
+];
+
+const istDateFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: DAILY_POSTING_TIMEZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+const istWeekdayFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: DAILY_POSTING_TIMEZONE,
+  weekday: 'short',
+});
+
+export function istDateString(date = new Date()) {
+  const d = date instanceof Date ? date : new Date(date);
+  return istDateFormatter.format(Number.isNaN(d.getTime()) ? new Date() : d);
+}
+
+export function istDayOfWeek(date = new Date()) {
+  const d = date instanceof Date ? date : new Date(date);
+  return istWeekdayFormatter.format(Number.isNaN(d.getTime()) ? new Date() : d);
+}
+
+export function normalizePostDate(raw, now = new Date()) {
+  const value = String(raw || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  return istDateString(now);
+}
+
+export function nextIstMidnightIso(now = new Date()) {
+  const todayIst = istDateString(now);
+  const [year, month, day] = todayIst.split('-').map(Number);
+  // 00:00:00 IST (+05:30) of the next calendar day in UTC
+  const nextUtcMs = Date.UTC(year, month - 1, day + 1, 0, 0, 0) - (5.5 * 60 * 60 * 1000);
+  return new Date(nextUtcMs).toISOString();
+}
+
+export function normalizeBrandKey(name) {
+  const key = canonicalBrandKey(String(name || '').replace(/^@+/, ''));
+  return key || String(name || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+export function detectContentType(platform, media, mediaList = [], body = {}) {
+  const list = Array.isArray(mediaList) && mediaList.length ? mediaList : (media ? [media] : []);
+  if (list.length > 1) return 'carousel';
+  const first = list[0];
+  const mime = String(first?.mimetype || '').toLowerCase();
+  const isVideo = mime.startsWith('video/');
+  const isImage = mime.startsWith('image/');
+  if (platform === 'instagram') {
+    if (String(body?.ig_story_only || '') === '1') return 'story';
+    if (isVideo) return 'reel';
+    if (isImage) return 'photo';
+    return 'static';
+  }
+  if (platform === 'youtube') return isVideo ? 'short' : 'video';
+  if (platform === 'facebook') {
+    if (isVideo) return 'reel';
+    if (isImage) return 'photo';
+    return 'static';
+  }
+  if (platform === 'x') {
+    if (isVideo) return 'video';
+    if (isImage) return 'photo';
+    return 'static';
+  }
+  return isVideo ? 'video' : isImage ? 'photo' : 'static';
+}
+
+export function buildContentHash({ caption = '', mediaNames = [] } = {}) {
+  const normCaption = String(caption || '')
+    .toLowerCase()
+    .replace(/#[\w\u0900-\u097F]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 300);
+  const normMedia = (Array.isArray(mediaNames) ? mediaNames : [])
+    .map((n) => String(n || '').trim().toLowerCase())
+    .filter(Boolean)
+    .sort()
+    .join(',');
+  if (!normCaption && !normMedia) return '';
+  return crypto.createHash('sha256').update(`${normCaption}|${normMedia}`).digest('hex').slice(0, 24);
+}
+
+export function resolveBrandForPublish({
+  brandName = '',
+  accountName = '',
+  connectionId = '',
+  accountGroups = [],
+} = {}) {
+  // 1. Check saved account groups by connectionId first (most explicit routing)
+  if (connectionId && Array.isArray(accountGroups)) {
+    const group = accountGroups.find((g) => Array.isArray(g.account_ids) && g.account_ids.includes(connectionId));
+    if (group?.name) {
+      const rag = resolveBrand(group.name, 400)?.brand;
+      const resolvedName = rag?.name || group.name;
+      return { brandKey: normalizeBrandKey(resolvedName), brandName: resolvedName, groupId: group.id };
+    }
+  }
+
+  // 2. Check explicit brandName or accountName against RAG brand memory
+  const candidates = [brandName, accountName].map((s) => String(s || '').trim()).filter(Boolean);
+  for (const candidate of candidates) {
+    const rag = resolveBrand(candidate, 400)?.brand;
+    if (rag?.name) {
+      return { brandKey: normalizeBrandKey(rag.name), brandName: rag.name, groupId: null };
+    }
+  }
+
+  // 3. Check against ACTIVE_BRANDS
+  for (const candidate of candidates) {
+    const key = normalizeBrandKey(candidate);
+    const active = ACTIVE_BRANDS.find((name) => normalizeBrandKey(name) === key);
+    if (active) {
+      return { brandKey: normalizeBrandKey(active), brandName: active, groupId: null };
+    }
+  }
+
+  // 4. Fallback to cleaned label
+  const fallback = candidates[0] || 'Unknown Brand';
+  return { brandKey: normalizeBrandKey(fallback) || 'unknown', brandName: fallback, groupId: null };
+}
+
+export function checkDailyDuplicate({
+  dailyRow,
+  brandName = '',
+  platform = '',
+  contentType = '',
+  caption = '',
+  mediaNames = [],
+} = {}) {
+  if (!dailyRow) {
+    return { is_duplicate: false, severity: 'none', warnings: [], posted_today: null };
+  }
+  const entries = Array.isArray(dailyRow.entries) ? dailyRow.entries : [];
+  const incomingHash = buildContentHash({ caption, mediaNames });
+  const sameContent = incomingHash
+    ? entries.some((entry) => entry?.content_hash && entry.content_hash === incomingHash)
+    : false;
+  const samePlatform = platform
+    ? (Array.isArray(dailyRow.platforms) && dailyRow.platforms.includes(platform))
+    : false;
+
+  const warnings = [];
+  const label = dailyRow.brand_name || brandName || 'This brand';
+  if (sameContent) {
+    warnings.push(`${label} already published identical or very similar content today.`);
+  }
+  if (samePlatform) {
+    warnings.push(`${label} has already been posted on ${platform} today.`);
+  } else {
+    const postedPlatforms = Array.isArray(dailyRow.platforms) && dailyRow.platforms.length
+      ? dailyRow.platforms.join(', ')
+      : dailyRow.source === 'manual' ? 'marked manually' : 'another platform';
+    warnings.push(`${label} is already marked as posted today (${postedPlatforms}).`);
+  }
+
+  return {
+    is_duplicate: true,
+    severity: sameContent ? 'same_content' : 'brand_posted',
+    warnings,
+    posted_today: {
+      brand_key: dailyRow.brand_key,
+      brand_name: dailyRow.brand_name,
+      post_date: dailyRow.post_date,
+      source: dailyRow.source,
+      platforms: dailyRow.platforms || [],
+      content_types: dailyRow.content_types || [],
+      entries,
+      posted_at: dailyRow.posted_at,
+    },
+  };
+}
+
+export function buildDailyBrandRoster({
+  dailyRows = [],
+  accountGroups = [],
+  connections = [],
+  includeActiveRoster = true,
+} = {}) {
+  const byKey = new Map();
+
+  const ensureBrand = (name, extra = {}) => {
+    const cleanName = String(name || '').trim();
+    if (!cleanName) return null;
+    const key = normalizeBrandKey(cleanName);
+    if (!key) return null;
+    if (!byKey.has(key)) {
+      byKey.set(key, {
+        brand_key: key,
+        brand_name: cleanName,
+        status: 'pending',
+        source: null,
+        platforms: [],
+        content_types: [],
+        entries: [],
+        connected_platforms: [],
+        group_id: null,
+        posted_at: null,
+      });
+    }
+    const item = byKey.get(key);
+    if (extra.group_id && !item.group_id) item.group_id = extra.group_id;
+    if (Array.isArray(extra.connected_platforms)) {
+      item.connected_platforms = [...new Set([...item.connected_platforms, ...extra.connected_platforms])];
+    }
+    return item;
+  };
+
+  // 1. Saved account groups
+  for (const group of accountGroups || []) {
+    const rag = resolveBrand(group.name, 400)?.brand;
+    ensureBrand(rag?.name || group.name, {
+      group_id: group.id,
+      connected_platforms: group.platforms || [],
+    });
+  }
+
+  // 2. Connected accounts
+  for (const conn of connections || []) {
+    const resolved = resolveBrandForPublish({
+      accountName: conn.account_name,
+      connectionId: conn.id,
+      accountGroups,
+    });
+    ensureBrand(resolved.brandName, {
+      group_id: resolved.groupId,
+      connected_platforms: conn.platform ? [conn.platform] : [],
+    });
+  }
+
+  // 3. Active agency brand roster (for internal/agency accounts)
+  if (includeActiveRoster) {
+    for (const name of ACTIVE_BRANDS) {
+      const rag = resolveBrand(name, 400)?.brand;
+      ensureBrand(rag?.name || name);
+    }
+  }
+
+  // 4. Overlay today's posted records
+  for (const row of dailyRows || []) {
+    const item = ensureBrand(row.brand_name) || {
+      brand_key: row.brand_key,
+      brand_name: row.brand_name,
+      connected_platforms: [],
+      group_id: null,
+    };
+    item.status = 'posted';
+    item.source = row.source || 'auto';
+    item.platforms = Array.isArray(row.platforms) ? row.platforms : [];
+    item.content_types = Array.isArray(row.content_types) ? row.content_types : [];
+    item.entries = Array.isArray(row.entries) ? row.entries : [];
+    item.posted_at = row.posted_at || row.updated_at || null;
+    byKey.set(item.brand_key, item);
+  }
+
+  const brands = [...byKey.values()].sort((a, b) => {
+    if (a.status !== b.status) return a.status === 'pending' ? -1 : 1;
+    return a.brand_name.localeCompare(b.brand_name, undefined, { sensitivity: 'base' });
+  });
+
+  const posted = brands.filter((b) => b.status === 'posted').length;
+  return {
+    summary: { total: brands.length, posted, pending: brands.length - posted },
+    brands,
+  };
+}
+
+export async function recordDailyBrandPost(supabase, {
+  userId,
+  brandKey,
+  brandName,
+  platform = '',
+  contentType = '',
+  accountName = '',
+  connectionId = '',
+  url = null,
+  caption = '',
+  contentHash = '',
+  source = 'auto',
+  date = null,
+} = {}) {
+  const postDate = normalizePostDate(date);
+  const key = normalizeBrandKey(brandKey || brandName);
+  const name = String(brandName || brandKey || '').trim();
+  if (!userId || !key || !name) return null;
+
+  const { data: existing } = await supabase
+    .from('daily_brand_posts')
+    .select('id, platforms, content_types, entries, source')
+    .eq('user_id', userId)
+    .eq('post_date', postDate)
+    .eq('brand_key', key)
+    .maybeSingle();
+
+  const nextPlatforms = [...new Set([...(existing?.platforms || []), ...(platform ? [platform] : [])])];
+  const nextTypes = [...new Set([...(existing?.content_types || []), ...(contentType ? [contentType] : [])])];
+  const nextEntries = [
+    ...(Array.isArray(existing?.entries) ? existing.entries : []),
+    {
+      platform: platform || null,
+      content_type: contentType || null,
+      account_name: accountName || null,
+      connection_id: connectionId || null,
+      url: url || null,
+      caption_preview: String(caption || '').trim().slice(0, 140),
+      content_hash: contentHash || null,
+      source,
+      published_at: new Date().toISOString(),
+    },
+  ].slice(-25);
+
+  const nextSource = existing?.source === 'auto' || source === 'auto' ? 'auto' : 'manual';
+  const nowIso = new Date().toISOString();
+
+  const { data, error } = await supabase
+    .from('daily_brand_posts')
+    .upsert({
+      user_id: userId,
+      post_date: postDate,
+      brand_key: key,
+      brand_name: name,
+      source: nextSource,
+      platforms: nextPlatforms,
+      content_types: nextTypes,
+      entries: nextEntries,
+      posted_at: nowIso,
+      updated_at: nowIso,
+    }, { onConflict: 'user_id,post_date,brand_key' })
+    .select('*')
+    .single();
+
+  if (error) throw error;
+  return data;
+}

@@ -890,8 +890,42 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
     return urls;
   };
 
+  const [dupWarning, setDupWarning] = useState(null);
+
+  const checkDuplicateBeforePublish = async (pid) => {
+    try {
+      const targetAcc = !isGroupFlow ? accountFor(pid) : null;
+      const caption = (cfgFor(pid).caption || cfgFor(pid).description || cfgFor(pid).message || cfgFor(pid).text || '').trim();
+      const mediaNames = (files || []).map((f) => f?.name || f?.raw?.name || '').filter(Boolean);
+      const res = await fetchWithAuth(`${apiUrl}/api/daily-posting/check-duplicate`, session.access_token, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          brand_name: s1.brandName || s1.groupName || targetAcc?.account_name || '',
+          account_name: targetAcc?.account_name || '',
+          connection_id: targetAcc?.id || '',
+          platform: pid,
+          caption,
+          media_names: mediaNames,
+        }),
+      });
+      if (!res.ok) return true;
+      const check = await res.json();
+      if (check?.is_duplicate) {
+        setDupWarning(check);
+        const msg = `${(check.warnings || []).join(' ')}\n\nAre you sure you want to publish this again today?`;
+        return window.confirm(msg);
+      }
+      setDupWarning(null);
+      return true;
+    } catch {
+      return true;
+    }
+  };
+
   const publishOne = async (pid) => {
     if (busy[pid] || greyed(pid) || firing.current.has('all') || results[pid]?.state === 'completed' || !claim(`post:${pid}`)) return;
+    if (!(await checkDuplicateBeforePublish(pid))) { release(`post:${pid}`); return; }
     if (isGroupFlow && !groupMemberIds(pid).length) { release(`post:${pid}`); return; }
     if (!isGroupFlow && !accountFor(pid)) { release(`post:${pid}`); return; }
     const mirrorPid = pid === 'instagram' && mirrorTarget === 'facebook'
@@ -979,6 +1013,10 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
     }
     if (targets.some((pid) => busy[pid] || firing.current.has(`post:${pid}`) || firing.current.has(`photo:${pid}`)) || !claim('all')) {
       setPubMsg('Already posting — wait for it to finish.');
+      return;
+    }
+    if (!(await checkDuplicateBeforePublish(targets[0]))) {
+      release('all');
       return;
     }
     const requestCount = (pid) => isGroupFlow
@@ -1423,6 +1461,12 @@ export default function StageThreePage({ session, onBack, onSignOut, onNavigate,
               </div>
             )}
             <div className="s3-pub">
+              {dupWarning?.is_duplicate && (
+                <div className="s3-dup-warning" role="alert">
+                  <strong>Potential duplicate post today ({dupWarning.date} IST)</strong>
+                  <span>{(dupWarning.warnings || []).join(' ')}</span>
+                </div>
+              )}
               <div className="s3-pub-row">
                 <div className="s3-pub-track"><i style={{ width: `${effective.length ? (reviewedCount / effective.length) * 100 : 0}%` }} /></div>
                 <span className="s3-pub-count">{reviewedCount}/{effective.length} reviewed</span>

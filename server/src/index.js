@@ -44,6 +44,19 @@ import { enqueueDirectUpload, getDriveReviewFile, getDriveScanError, resolveInta
 import { authorizeMcpDevice, createMcpDeviceAuthorization, findMcpAccessToken, pollMcpDeviceAuthorization } from './mcp-auth.js';
 import { registerMcpRoutes } from './mcp-server.js';
 import { cancelAssistantAction, confirmAssistantAction, runAssistantTurn } from './assistant-agent.js';
+import {
+  buildContentHash,
+  buildDailyBrandRoster,
+  checkDailyDuplicate,
+  DAILY_POSTING_TIMEZONE,
+  detectContentType,
+  istDayOfWeek,
+  nextIstMidnightIso,
+  normalizeBrandKey,
+  normalizePostDate,
+  recordDailyBrandPost,
+  resolveBrandForPublish,
+} from './daily-posting.js';
 
 const required = ['FRONTEND_URL', 'SUPABASE_URL', 'SUPABASE_SECRET_KEY', 'TOKEN_ENCRYPTION_KEY', 'STATE_SIGNING_SECRET'];
 const missing = required.filter((n) => !process.env[n]);
@@ -1763,6 +1776,106 @@ setTimeout(() => { void pollGoogleBusinessReviews(); }, 15 * 1000).unref();
 setInterval(() => { void pollGoogleBusinessReviews(); }, 5 * 60 * 1000).unref();
 
 // --- Synced Account Groups (Stage 1 + Google Drive & Team Video filename routing) ---
+app.get('/api/daily-posting', requireUser, connectionsLimit, burstLimit, async (req, res) => {
+  try {
+    const postDate = normalizePostDate(req.query?.date);
+    const [{ data: dailyRows, error: dailyErr }, { data: groups }, { data: connections }] = await Promise.all([
+      supabase.from('daily_brand_posts').select('*').eq('user_id', req.user.id).eq('post_date', postDate),
+      supabase.from('account_groups').select('id, name, account_ids, platforms').eq('user_id', req.user.id),
+      supabase.from('platform_connections').select('id, platform, account_name').eq('user_id', req.user.id),
+    ]);
+    if (dailyErr) {
+      return res.status(500).json({ error: 'Daily posting storage is not ready. Apply Supabase migration 024_daily_brand_posts.sql.' });
+    }
+    const roster = buildDailyBrandRoster({
+      dailyRows: dailyRows || [],
+      accountGroups: groups || [],
+      connections: connections || [],
+      includeActiveRoster: canUsePrivateBrandData(req.user),
+    });
+    res.json({
+      date: postDate,
+      timezone: DAILY_POSTING_TIMEZONE,
+      day_of_week: istDayOfWeek(new Date(`${postDate}T12:00:00+05:30`)),
+      next_reset_at: nextIstMidnightIso(),
+      ...roster,
+    });
+  } catch (e) {
+    res.status(500).json({ error: e?.message || 'Could not load daily posting status.' });
+  }
+});
+
+app.post('/api/daily-posting/toggle', requireUser, strictBurstLimit, async (req, res) => {
+  try {
+    const postDate = normalizePostDate(req.body?.date);
+    const brandName = String(req.body?.brand_name || '').trim().slice(0, 140);
+    const brandKey = normalizeBrandKey(req.body?.brand_key || brandName);
+    const posted = Boolean(req.body?.posted);
+    if (!brandKey) return res.status(400).json({ error: 'Select a valid brand.' });
+    if (posted) {
+      const row = await recordDailyBrandPost(supabase, {
+        userId: req.user.id,
+        brandKey,
+        brandName: brandName || brandKey,
+        source: 'manual',
+        caption: String(req.body?.note || '').trim().slice(0, 140),
+        date: postDate,
+      });
+      return res.json({ ok: true, posted: true, date: postDate, record: row });
+    }
+    const { error } = await supabase
+      .from('daily_brand_posts')
+      .delete()
+      .eq('user_id', req.user.id)
+      .eq('post_date', postDate)
+      .eq('brand_key', brandKey);
+    if (error) throw error;
+    res.json({ ok: true, posted: false, date: postDate, brand_key: brandKey });
+  } catch (e) {
+    res.status(500).json({ error: e?.message || 'Could not update daily posting status.' });
+  }
+});
+
+app.post('/api/daily-posting/check-duplicate', requireUser, burstLimit, async (req, res) => {
+  try {
+    const postDate = normalizePostDate(req.body?.date);
+    const { data: groups } = await supabase
+      .from('account_groups')
+      .select('id, name, account_ids, platforms')
+      .eq('user_id', req.user.id);
+    const resolved = resolveBrandForPublish({
+      brandName: req.body?.brand_name,
+      accountName: req.body?.account_name,
+      connectionId: req.body?.connection_id,
+      accountGroups: groups || [],
+    });
+    const { data: dailyRow } = await supabase
+      .from('daily_brand_posts')
+      .select('*')
+      .eq('user_id', req.user.id)
+      .eq('post_date', postDate)
+      .eq('brand_key', resolved.brandKey)
+      .maybeSingle();
+    const check = checkDailyDuplicate({
+      dailyRow,
+      brandName: resolved.brandName,
+      platform: String(req.body?.platform || '').toLowerCase(),
+      contentType: String(req.body?.content_type || '').toLowerCase(),
+      caption: req.body?.caption || '',
+      mediaNames: Array.isArray(req.body?.media_names) ? req.body.media_names : [],
+    });
+    res.json({
+      date: postDate,
+      timezone: DAILY_POSTING_TIMEZONE,
+      brand_key: resolved.brandKey,
+      brand_name: resolved.brandName,
+      ...check,
+    });
+  } catch (e) {
+    res.status(500).json({ error: e?.message || 'Could not check daily posting status.' });
+  }
+});
+
 app.get('/api/groups', requireUser, connectionsLimit, burstLimit, async (req, res) => {
   try {
     const { data, error } = await supabase
@@ -4081,6 +4194,35 @@ async function runPublish(job, conn, payload, body, userId) {
     }
     job.state = 'completed'; job.progress = 100; job.message = job.warning || 'Published'; job.completedAt = Date.now();
     await supabase.from('post_history').insert({ user_id: userId, platform: job.platform, status: 'published', url: job.url || null, caption: String(body.text || '').slice(0, 500) }).then(() => {});
+    try {
+      const { data: userGroups } = await supabase
+        .from('account_groups')
+        .select('id, name, account_ids, platforms')
+        .eq('user_id', userId);
+      const resolvedBrand = resolveBrandForPublish({
+        brandName: body.brand_name || '',
+        accountName: conn?.account_name || '',
+        connectionId: conn?.id || '',
+        accountGroups: userGroups || [],
+      });
+      const captionText = body.ig_caption || body.fb_message || body.yt_description || body.yt_title || body.x_text || body.text || '';
+      const mediaNames = files.map((m) => m?.originalname || '').filter(Boolean);
+      await recordDailyBrandPost(supabase, {
+        userId,
+        brandKey: resolvedBrand.brandKey,
+        brandName: resolvedBrand.brandName,
+        platform: job.platform,
+        contentType: detectContentType(job.platform, file, files, body),
+        accountName: conn?.account_name || '',
+        connectionId: conn?.id || '',
+        url: job.url || null,
+        caption: captionText,
+        contentHash: buildContentHash({ caption: captionText, mediaNames }),
+        source: 'auto',
+      });
+    } catch (dailyErr) {
+      console.warn('[daily-posting] auto-tick skipped:', String(dailyErr?.message || dailyErr).slice(0, 200));
+    }
   } catch (e) {
     job.state = 'failed';
     job.message = ['facebook', 'instagram'].includes(job.platform)

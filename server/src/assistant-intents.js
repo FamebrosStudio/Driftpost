@@ -5,6 +5,11 @@ const NAVIGATION_PAGES = [
     match: /\b(automations?|auto replies|automatic replies)\b/,
   },
   {
+    page: 'daily-posting',
+    aliases: ['daily posting', 'daily checklist', 'daily tracker', 'posting tracker'],
+    match: /\b(daily posting|daily checklist|daily tracker|posting tracker)\b/,
+  },
+  {
     page: 'calendar',
     aliases: ['calendar', 'content calendar', 'posting calendar'],
     match: /\b(calendar|content calendar|posting calendar)\b/,

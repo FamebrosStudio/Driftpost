@@ -28,7 +28,7 @@ import './workspace.css';
 import '../ios-polish.css';
 
 const NAV_GROUPS = [
-  { label: 'Publishing desk', items: [['home', 'Overview', 'home'], ['create', 'Compose', 'plus'], ['calendar', 'Calendar', 'calendar'], ['history', 'History', 'clock']] },
+  { label: 'Publishing desk', items: [['home', 'Overview', 'home'], ['create', 'Compose', 'plus'], ['daily-posting', 'Daily posting', 'review'], ['calendar', 'Calendar', 'calendar'], ['history', 'History', 'clock']] },
   { label: 'Insights & tools', items: [['analytics', 'Analytics', 'chart'], ['automations', 'Automations', 'bolt']] },
   { label: 'Workspace', items: [['accounts', 'Accounts', 'users']] },
   { label: 'Studio', gated: true, items: [['team-video', 'Team video', 'video'], ['team-video-review', 'Video review', 'review'], ['feed-it', 'Feed It', 'feed']] },
