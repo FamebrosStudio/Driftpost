@@ -112,6 +112,45 @@ export default function DailyPostingPage({ session, onNavigate, onSignOut }) {
     }
   };
 
+  const saveTarget = useCallback(async (brand, value, platform = 'instagram') => {
+    if (!token) return;
+    setError('');
+    try {
+      await api('/api/daily-posting/target', token, {
+        method: 'POST',
+        body: { brand_key: brand.brand_key, brand_name: brand.brand_name, platform, daily_target: Number(value) },
+      });
+      await load(date);
+    } catch (e) {
+      setError(e?.message || 'Could not save daily target.');
+    }
+  }, [token, date, load]);
+
+  const toggleBrandRow = async (brand) => {
+    const platforms = brand.connected_platforms || [];
+    if (!token || togglingKey || !platforms.length) return;
+    if (brand.status === 'complete') {
+      setTogglingKey(`${brand.brand_key}:all`);
+      setError('');
+      try {
+        for (const pf of platforms) {
+          await api('/api/daily-posting/toggle', token, {
+            method: 'POST',
+            body: { date, platform: pf, brand_key: brand.brand_key, brand_name: brand.brand_name, posted: false },
+          });
+        }
+        await load(date);
+      } catch (e) {
+        setError(e?.message || 'Could not update brand status.');
+      } finally {
+        setTogglingKey('');
+      }
+      return;
+    }
+    const nextPf = platforms.find((pf) => (brand.counts?.[pf] ?? 0) < (brand.targets?.[pf] ?? 1)) || platforms[0];
+    await toggleBrand(brand, nextPf);
+  };
+
   const brands = useMemo(() => {
     const list = Array.isArray(data?.brands) ? data.brands : [];
     const q = query.trim().toLowerCase();
@@ -168,7 +207,7 @@ export default function DailyPostingPage({ session, onNavigate, onSignOut }) {
         <section className="dp-daily-stats" aria-label="Daily posting summary">
           <div className="ws-stat"><span>Complete</span><strong>{summary.complete}</strong><small>{pct}% of active brands</small></div>
           <div className="ws-stat"><span>In progress</span><strong>{summary.in_progress}</strong><small>{data?.day_of_week || ''} · {date}</small></div>
-          <div className="ws-stat"><span>Pending</span><strong>{summary.pending}</strong><small>{summary.posts || 0} of {summary.targets || 0} Instagram posts today</small></div>
+          <div className="ws-stat"><span>Pending</span><strong>{summary.pending}</strong><small>{summary.posts || 0} of {summary.targets || 0} posts across connected platforms</small></div>
         </section>
 
         <div className="dp-daily-progress-wrap" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
@@ -213,19 +252,13 @@ export default function DailyPostingPage({ session, onNavigate, onSignOut }) {
           <SkeletonRows count={6} />
         ) : !brands.length ? (
           <div className="ws-panel dp-daily-empty">
-            {query ? `No brands matched “${query}”.` : filter === 'pending' ? 'All active brands have at least one Instagram post for this date.' : 'No brands to show.'}
+            {query ? `No brands matched “${query}”.` : filter === 'pending' ? 'All active brands have met their daily posting targets for this date.' : 'No brands to show.'}
           </div>
         ) : (
           <div className="dp-daily-list">
             {brands.map((brand) => {
               const isComplete = brand.status === 'complete';
               const isPartial = brand.status === 'in_progress';
-              const count = brand.instagram_count ?? 0;
-              const target = brand.daily_target ?? 1;
-              const saveTarget = async (value, platform = 'instagram') => {
-                try { await api('/api/daily-posting/target', token, { method: 'POST', body: { brand_key: brand.brand_key, brand_name: brand.brand_name, platform, daily_target: Number(value) } }); await load(date); }
-                catch (e) { setError(e?.message || 'Could not save daily target.'); }
-              };
               const busy = togglingKey.startsWith(`${brand.brand_key}:`);
               return (
                 <article
@@ -236,7 +269,8 @@ export default function DailyPostingPage({ session, onNavigate, onSignOut }) {
                     type="button"
                     className={`dp-daily-check${isComplete ? ' is-checked' : ''}`}
                     aria-pressed={isComplete}
-                    aria-label={isComplete ? `Clear ${brand.brand_name}'s manual posts for today` : `Count one manual post for ${brand.brand_name}`} onClick={() => void toggleBrand(brand, 'instagram')}
+                    aria-label={isComplete ? `Clear ${brand.brand_name}'s manual posts for today` : `Count one manual post for ${brand.brand_name}`}
+                    onClick={() => void toggleBrandRow(brand)}
                     disabled={busy || !brand.has_platforms}
                   >
                     {isComplete ? <Check size={14} strokeWidth={3} /> : null}
@@ -256,7 +290,7 @@ export default function DailyPostingPage({ session, onNavigate, onSignOut }) {
                             <span key={pf} className={`dp-daily-pf ${st}`}>
                               <button type="button" title={`Toggle one manual ${pf} post for ${brand.brand_name}`} disabled={togglingKey === `${brand.brand_key}:${pf}`} onClick={() => void toggleBrand(brand, pf)}><strong>{c}/{t}</strong> {pf}</button>
                               <i aria-hidden="true">·</i>
-                              <select aria-label={`${brand.brand_name} daily ${pf} target`} value={t} onChange={(e) => void saveTarget(e.target.value, pf)}>
+                              <select aria-label={`${brand.brand_name} daily ${pf} target`} value={t} onChange={(e) => void saveTarget(brand, e.target.value, pf)}>
                                 {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}/day</option>)}
                               </select>
                             </span>

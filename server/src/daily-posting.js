@@ -402,11 +402,11 @@ export function buildDailyBrandRoster({
       posted: complete, // backward-compat alias
       connected: brands.filter((b) => b.has_platforms).length,
       posts: brands.reduce((n, b) => n + Object.values(b.counts || {}).reduce((a, c) => a + c, 0), 0),
-      targets: brands.reduce((n, b) => n + Object.values(b.targets || {}).reduce((a, c) => a + c, 0), 0),
+      targets: brands.reduce((n, b) => n + (b.connected_platforms || []).reduce((a, pf) => a + (b.targets?.[pf] || 0), 0), 0),
       by_platform: Object.fromEntries(DAILY_PLATFORMS.map((pf) => [pf, {
         posts: brands.reduce((n, b) => n + (b.counts?.[pf] || 0), 0),
-        targets: brands.reduce((n, b) => n + (b.targets?.[pf] || 0), 0),
-        complete: brands.filter((b) => b.platform_status?.[pf] === 'complete').length,
+        targets: brands.reduce((n, b) => n + ((b.connected_platforms || []).includes(pf) ? (b.targets?.[pf] || 0) : 0), 0),
+        complete: brands.filter((b) => (b.connected_platforms || []).includes(pf) && b.platform_status?.[pf] === 'complete').length,
       }])),
     },
     brands,

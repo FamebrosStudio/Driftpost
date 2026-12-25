@@ -1909,7 +1909,7 @@ app.post('/api/daily-posting/toggle', requireUser, strictBurstLimit, async (req,
         userId: req.user.id, brandKey, brandName: brandName || brandKey,
         platform, contentType: 'manual', source: 'manual',
         caption: String(req.body?.note || '').trim().slice(0, 140),
-        date: postDate, externalId: `manual:${postDate}:${brandKey}:${platform}`,
+        date: postDate, externalId: `manual:${postDate}:${brandKey}:${platform}:${Date.now()}`,
       });
       return res.json({ ok: true, posted: true, date: postDate, record: row });
     }
