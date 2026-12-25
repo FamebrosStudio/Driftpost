@@ -171,6 +171,53 @@ export function resolveBrandForPublish({
   return { brandKey: normalizeBrandKey(fallback) || 'unknown', brandName: fallback, groupId: null };
 }
 
+export const DAILY_PLATFORMS = ['instagram', 'youtube', 'facebook', 'x'];
+export const PLATFORM_LABELS = { instagram: 'Instagram', youtube: 'YouTube', facebook: 'Facebook', x: 'X' };
+export function normalizeDailyPlatform(value) {
+  const v = String(value || '').toLowerCase();
+  return DAILY_PLATFORMS.includes(v) ? v : 'instagram';
+}
+
+export function normalizeDailyTarget(value, fallback = 1) {
+  const n = Number.parseInt(value, 10);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(10, Math.max(1, n));
+}
+
+export function instagramContentType(mediaType = '', mediaProductType = '') {
+  const product = String(mediaProductType || '').toUpperCase();
+  if (product === 'STORIES') return 'story';
+  const type = String(mediaType || '').toUpperCase();
+  if (type === 'VIDEO') return 'reel';
+  if (type === 'CAROUSEL_ALBUM') return 'carousel';
+  if (type === 'IMAGE') return 'photo';
+  return 'static';
+}
+
+// Only successful posts for the given platform count. Stories, other
+// platforms, failed/unpublished entries and duplicates (same external_id)
+// never count. Manual ticks are platform entries.
+export function countPlatformPosts(entries = [], platform = 'instagram') {
+  const target = normalizeDailyPlatform(platform);
+  const seen = new Set();
+  let count = 0;
+  for (const entry of Array.isArray(entries) ? entries : []) {
+    if (String(entry?.platform || '').toLowerCase() !== target) continue;
+    if (String(entry?.content_type || '').toLowerCase() === 'story') continue;
+    const id = entry?.external_id || entry?.url || null;
+    if (id) { if (seen.has(id)) continue; seen.add(id); }
+    count += 1;
+  }
+  return count;
+}
+export const countInstagramPosts = (entries = []) => countPlatformPosts(entries, 'instagram');
+
+export function platformStatus(count, target) {
+  const t = normalizeDailyTarget(target);
+  if (count >= t) return 'complete';
+  return count > 0 ? 'in_progress' : 'pending';
+}
+
 export function checkDailyDuplicate({
   dailyRow,
   brandName = '',
@@ -178,47 +225,28 @@ export function checkDailyDuplicate({
   contentType = '',
   caption = '',
   mediaNames = [],
+  externalId = '',
+  target = 1,
+  targets = null,
 } = {}) {
-  if (!dailyRow) {
-    return { is_duplicate: false, severity: 'none', warnings: [], posted_today: null };
-  }
-  const entries = Array.isArray(dailyRow.entries) ? dailyRow.entries : [];
   const incomingHash = buildContentHash({ caption, mediaNames });
-  const sameContent = incomingHash
-    ? entries.some((entry) => entry?.content_hash && entry.content_hash === incomingHash)
-    : false;
-  const samePlatform = platform
-    ? (Array.isArray(dailyRow.platforms) && dailyRow.platforms.includes(platform))
-    : false;
-
-  const warnings = [];
-  const label = dailyRow.brand_name || brandName || 'This brand';
-  if (sameContent) {
-    warnings.push(`${label} already published identical or very similar content today.`);
+  const entries = Array.isArray(dailyRow?.entries) ? dailyRow.entries : [];
+  const sameContent = Boolean(incomingHash && entries.some((e) => e?.content_hash && e.content_hash === incomingHash));
+  const sameExternal = Boolean(externalId && entries.some((e) => e?.external_id && e.external_id === externalId));
+  // A different post within the daily target is never a duplicate.
+  if (!sameContent && !sameExternal) {
+    return { is_duplicate: false, severity: 'none', warnings: [], posted_today: dailyRow || null, instagram_count: countPlatformPosts(entries, platform), platform_count: countPlatformPosts(entries, platform), counts: Object.fromEntries(DAILY_PLATFORMS.map((pf) => [pf, countPlatformPosts(entries, pf)])), target: normalizeDailyTarget(targets?.[normalizeDailyPlatform(platform)] ?? target) };
   }
-  if (samePlatform) {
-    warnings.push(`${label} has already been posted on ${platform} today.`);
-  } else {
-    const postedPlatforms = Array.isArray(dailyRow.platforms) && dailyRow.platforms.length
-      ? dailyRow.platforms.join(', ')
-      : dailyRow.source === 'manual' ? 'marked manually' : 'another platform';
-    warnings.push(`${label} is already marked as posted today (${postedPlatforms}).`);
-  }
-
+  const label = dailyRow?.brand_name || brandName || 'This brand';
   return {
     is_duplicate: true,
-    severity: sameContent ? 'same_content' : 'brand_posted',
-    warnings,
-    posted_today: {
-      brand_key: dailyRow.brand_key,
-      brand_name: dailyRow.brand_name,
-      post_date: dailyRow.post_date,
-      source: dailyRow.source,
-      platforms: dailyRow.platforms || [],
-      content_types: dailyRow.content_types || [],
-      entries,
-      posted_at: dailyRow.posted_at,
-    },
+    severity: 'same_content',
+    warnings: [sameExternal ? `${label} already published this exact ${PLATFORM_LABELS[normalizeDailyPlatform(platform)]} post today.` : `${label} already published identical or very similar content today.`],
+    posted_today: dailyRow || null,
+    instagram_count: countPlatformPosts(entries, platform),
+    platform_count: countPlatformPosts(entries, platform),
+    counts: Object.fromEntries(DAILY_PLATFORMS.map((pf) => [pf, countPlatformPosts(entries, pf)])),
+    target: normalizeDailyTarget(targets?.[normalizeDailyPlatform(platform)] ?? target),
   };
 }
 
@@ -227,7 +255,34 @@ export function buildDailyBrandRoster({
   accountGroups = [],
   connections = [],
   includeActiveRoster = true,
+  targets = [],
 } = {}) {
+  const targetByKey = new Map(); // `${brandKey}|${platform}` -> target
+  for (const t of Array.isArray(targets) ? targets : []) {
+    const key = normalizeBrandKey(t?.brand_key || t?.brand_name);
+    if (key) targetByKey.set(`${key}|${normalizeDailyPlatform(t?.platform)}`, normalizeDailyTarget(t?.daily_target));
+  }
+  const targetFor = (brandKey, platform) => targetByKey.get(`${brandKey}|${normalizeDailyPlatform(platform)}`) || 1;
+  const computePlatforms = (item) => {
+    const entries = item.entries || [];
+    item.counts = {}; item.targets = {}; item.platform_status = {}; item.remaining_by_platform = {};
+    for (const pf of DAILY_PLATFORMS) {
+      item.counts[pf] = countPlatformPosts(entries, pf);
+      item.targets[pf] = targetFor(item.brand_key, pf);
+      item.platform_status[pf] = platformStatus(item.counts[pf], item.targets[pf]);
+      item.remaining_by_platform[pf] = Math.max(0, item.targets[pf] - item.counts[pf]);
+    }
+    item.instagram_count = item.counts.instagram;
+    item.daily_target = item.targets.instagram;
+    item.remaining = item.remaining_by_platform.instagram;
+    // A brand only ever tracks the platforms it actually has connected.
+    item.connected_platforms = DAILY_PLATFORMS.filter((pf) => (item.connected_platforms || []).includes(pf));
+    item.has_platforms = item.connected_platforms.length > 0;
+    item.status = !item.has_platforms ? 'pending'
+      : item.connected_platforms.every((pf) => item.platform_status[pf] === 'complete') ? 'complete'
+      : item.connected_platforms.some((pf) => item.counts[pf] > 0) ? 'in_progress' : 'pending';
+    return item;
+  };
   const byKey = new Map();
 
   const ensureBrand = (name, extra = {}) => {
@@ -247,12 +302,14 @@ export function buildDailyBrandRoster({
         connected_platforms: [],
         group_id: null,
         posted_at: null,
+        counts: {}, targets: {}, platform_status: {}, remaining_by_platform: {},
+        instagram_count: 0, daily_target: 1, remaining: 1, status: 'pending',
       });
     }
     const item = byKey.get(key);
     if (extra.group_id && !item.group_id) item.group_id = extra.group_id;
     if (Array.isArray(extra.connected_platforms)) {
-      item.connected_platforms = [...new Set([...item.connected_platforms, ...extra.connected_platforms])];
+      item.connected_platforms = DAILY_PLATFORMS.filter((pf) => [...item.connected_platforms, ...extra.connected_platforms].includes(pf));
     }
     return item;
   };
@@ -273,7 +330,7 @@ export function buildDailyBrandRoster({
         const item = byKey.get(key);
         if (group.id && !item.group_id) item.group_id = group.id;
         if (Array.isArray(group.platforms)) {
-          item.connected_platforms = [...new Set([...item.connected_platforms, ...group.platforms])];
+          item.connected_platforms = DAILY_PLATFORMS.filter((pf) => [...item.connected_platforms, ...(group.platforms || [])].includes(pf));
         }
       }
     }
@@ -287,7 +344,7 @@ export function buildDailyBrandRoster({
         const item = byKey.get(resolved.brandKey);
         if (resolved.groupId && !item.group_id) item.group_id = resolved.groupId;
         if (conn.platform) {
-          item.connected_platforms = [...new Set([...item.connected_platforms, conn.platform])];
+          item.connected_platforms = DAILY_PLATFORMS.filter((pf) => [...item.connected_platforms, conn.platform].includes(pf));
         }
       }
     }
@@ -321,23 +378,37 @@ export function buildDailyBrandRoster({
       connected_platforms: [],
       group_id: null,
     };
-    item.status = 'posted';
     item.source = row.source || 'auto';
     item.platforms = Array.isArray(row.platforms) ? row.platforms : [];
     item.content_types = Array.isArray(row.content_types) ? row.content_types : [];
     item.entries = Array.isArray(row.entries) ? row.entries : [];
     item.posted_at = row.posted_at || row.updated_at || null;
+    computePlatforms(item);
     byKey.set(item.brand_key, item);
   }
 
-  const brands = [...byKey.values()].sort((a, b) => {
-    if (a.status !== b.status) return a.status === 'pending' ? -1 : 1;
-    return a.brand_name.localeCompare(b.brand_name, undefined, { sensitivity: 'base' });
-  });
-
-  const posted = brands.filter((b) => b.status === 'posted').length;
+  for (const item of byKey.values()) computePlatforms(item);
+  const rank = { pending: 0, in_progress: 1, complete: 2 };
+  const brands = [...byKey.values()].sort((a, b) =>
+    (b.has_platforms ? 1 : 0) - (a.has_platforms ? 1 : 0)
+    || (rank[a.status] ?? 0) - (rank[b.status] ?? 0)
+    || a.brand_name.localeCompare(b.brand_name, undefined, { sensitivity: 'base' }));
+  const complete = brands.filter((b) => b.status === 'complete').length;
+  const inProgress = brands.filter((b) => b.status === 'in_progress').length;
   return {
-    summary: { total: brands.length, posted, pending: brands.length - posted },
+    summary: {
+      total: brands.length, complete, in_progress: inProgress,
+      pending: brands.length - complete - inProgress,
+      posted: complete, // backward-compat alias
+      connected: brands.filter((b) => b.has_platforms).length,
+      posts: brands.reduce((n, b) => n + Object.values(b.counts || {}).reduce((a, c) => a + c, 0), 0),
+      targets: brands.reduce((n, b) => n + Object.values(b.targets || {}).reduce((a, c) => a + c, 0), 0),
+      by_platform: Object.fromEntries(DAILY_PLATFORMS.map((pf) => [pf, {
+        posts: brands.reduce((n, b) => n + (b.counts?.[pf] || 0), 0),
+        targets: brands.reduce((n, b) => n + (b.targets?.[pf] || 0), 0),
+        complete: brands.filter((b) => b.platform_status?.[pf] === 'complete').length,
+      }])),
+    },
     brands,
   };
 }
@@ -355,6 +426,7 @@ export async function recordDailyBrandPost(supabase, {
   contentHash = '',
   source = 'auto',
   date = null,
+  externalId = '',
 } = {}) {
   const postDate = normalizePostDate(date);
   const key = normalizeBrandKey(brandKey || brandName);
@@ -371,22 +443,25 @@ export async function recordDailyBrandPost(supabase, {
 
   const nextPlatforms = [...new Set([...(existing?.platforms || []), ...(platform ? [platform] : [])])];
   const nextTypes = [...new Set([...(existing?.content_types || []), ...(contentType ? [contentType] : [])])];
+  const priorEntries = (Array.isArray(existing?.entries) ? existing.entries : [])
+    .filter((e) => !(externalId && e?.external_id && e.external_id === externalId));
   const nextEntries = [
-    ...(Array.isArray(existing?.entries) ? existing.entries : []),
+    ...priorEntries,
     {
       platform: platform || null,
       content_type: contentType || null,
       account_name: accountName || null,
       connection_id: connectionId || null,
       url: url || null,
+      external_id: externalId || null,
       caption_preview: String(caption || '').trim().slice(0, 140),
       content_hash: contentHash || null,
       source,
       published_at: new Date().toISOString(),
     },
-  ].slice(-25);
+  ].slice(-100);
 
-  const nextSource = existing?.source === 'auto' || source === 'auto' ? 'auto' : 'manual';
+  const nextSource = [existing?.source, source].includes('auto') ? 'auto' : [existing?.source, source].includes('direct') ? 'direct' : 'manual';
   const nowIso = new Date().toISOString();
 
   const { data, error } = await supabase

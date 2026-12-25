@@ -283,3 +283,18 @@
     grid-template-columns: 1fr;
   }
 }
+
+.dp-daily-row.is-partial { border-color: var(--accent, #e8a33d); }
+.dp-daily-badge.is-partial { background: color-mix(in srgb, var(--accent, #e8a33d) 18%, transparent); color: var(--accent, #e8a33d); }
+.dp-daily-target { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; opacity: .85; }
+.dp-daily-target select { padding: 2px 4px; border-radius: 6px; background: transparent; color: inherit; border: 1px solid var(--border, #444); }
+
+.dp-daily-platforms { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.dp-daily-pf { display: inline-flex; gap: 4px; align-items: center; padding: 2px 6px; border-radius: 999px; border: 1px solid var(--border, #444); font-size: 11px; }
+.dp-daily-pf button { background: none; border: 0; color: inherit; cursor: pointer; font: inherit; text-transform: capitalize; }
+.dp-daily-pf.complete { color: #55d6a5; border-color: rgba(64,201,154,.4); }
+.dp-daily-pf.in_progress { color: var(--accent, #e8a33d); border-color: var(--accent, #e8a33d); }
+.dp-daily-pf select { padding: 1px 3px; border-radius: 5px; background: transparent; color: inherit; border: 1px solid currentColor; font-size: 11px; }
+
+.dp-daily-row.is-unconnected { opacity: .55; }
+.dp-daily-unconnected { font-size: 12px; opacity: .8; }

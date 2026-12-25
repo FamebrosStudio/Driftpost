@@ -52,6 +52,7 @@ import { suggestBrandGroups } from './smart-brand-grouping.js';
 import {
   buildContentHash,
   buildDailyBrandRoster,
+  istDateString,
   checkDailyDuplicate,
   DAILY_POSTING_TIMEZONE,
   detectContentType,
@@ -59,9 +60,12 @@ import {
   nextIstMidnightIso,
   normalizeBrandKey,
   normalizePostDate,
+  normalizeDailyTarget,
   recordDailyBrandPost,
   resolveBrandForPublish,
 } from './daily-posting.js';
+import { syncInstagramDailyForUser } from './instagram-daily-sync.js';
+import { syncDailyForUser } from './platform-daily-sync.js';
 
 const required = ['FRONTEND_URL', 'SUPABASE_URL', 'SUPABASE_SECRET_KEY', 'TOKEN_ENCRYPTION_KEY', 'STATE_SIGNING_SECRET'];
 const missing = required.filter((n) => !process.env[n]);
@@ -1838,15 +1842,27 @@ app.post('/api/notifications/brand-events/dismiss-all', requireUser, strictBurst
 app.get('/api/daily-posting', requireUser, connectionsLimit, burstLimit, async (req, res) => {
   try {
     const postDate = normalizePostDate(req.query?.date);
-    const [{ data: dailyRows, error: dailyErr }, { data: groups }, { data: connections }] = await Promise.all([
+    const isToday = postDate === istDateString();
+    const wantSync = isToday && req.query?.sync !== '0';
+    let syncResult = null;
+    const [{ data: dailyRows, error: dailyErr }, { data: groups }, { data: connections }, { data: targets }] = await Promise.all([
       supabase.from('daily_brand_posts').select('*').eq('user_id', req.user.id).eq('post_date', postDate),
       supabase.from('account_groups').select('id, name, account_ids, platforms').eq('user_id', req.user.id),
       supabase.from('platform_connections').select('id, platform, account_name').eq('user_id', req.user.id),
+      supabase.from('brand_daily_targets').select('brand_key, brand_name, platform, daily_target').eq('user_id', req.user.id),
     ]);
+    if (wantSync) {
+      try { syncResult = await syncDailyForUser(supabase, req.user.id, { date: postDate, accountGroups: groups || [] }); } catch (e) { syncResult = { date: postDate, checked: 0, recorded: 0, errors: [String(e?.message || e).slice(0, 160)] }; }
+      if (syncResult.recorded) {
+        const { data: fresh } = await supabase.from('daily_brand_posts').select('*').eq('user_id', req.user.id).eq('post_date', postDate);
+        if (fresh) { return res.json({ date: postDate, timezone: DAILY_POSTING_TIMEZONE, day_of_week: istDayOfWeek(new Date(`${postDate}T12:00:00+05:30`)), next_reset_at: nextIstMidnightIso(), sync: syncResult, ...buildDailyBrandRoster({ dailyRows: fresh, accountGroups: groups || [], connections: connections || [], targets: targets || [], includeActiveRoster: canUsePrivateBrandData(req.user) }) }); }
+      }
+    }
     const roster = buildDailyBrandRoster({
       dailyRows: dailyErr ? [] : (dailyRows || []),
       accountGroups: groups || [],
       connections: connections || [],
+      targets: targets || [],
       includeActiveRoster: canUsePrivateBrandData(req.user),
     });
     res.json({
@@ -1854,7 +1870,8 @@ app.get('/api/daily-posting', requireUser, connectionsLimit, burstLimit, async (
       timezone: DAILY_POSTING_TIMEZONE,
       day_of_week: istDayOfWeek(new Date(`${postDate}T12:00:00+05:30`)),
       next_reset_at: nextIstMidnightIso(),
-      ...(dailyErr ? { storage_warning: 'Run Supabase migration 024_daily_brand_posts.sql to save daily ticks.' } : {}),
+      sync: syncResult,
+      ...(dailyErr ? { storage_warning: 'Run Supabase migrations 024 and 026 to save daily counts.' } : {}),
       ...roster,
     });
   } catch (e) {
@@ -1868,29 +1885,61 @@ app.post('/api/daily-posting/toggle', requireUser, strictBurstLimit, async (req,
     const brandName = String(req.body?.brand_name || '').trim().slice(0, 140);
     const brandKey = normalizeBrandKey(req.body?.brand_key || brandName);
     const posted = Boolean(req.body?.posted);
+    const platform = ['instagram', 'youtube', 'facebook', 'x'].includes(String(req.body?.platform || '').toLowerCase()) ? String(req.body.platform).toLowerCase() : 'instagram';
     if (!brandKey) return res.status(400).json({ error: 'Select a valid brand.' });
     if (posted) {
       const row = await recordDailyBrandPost(supabase, {
-        userId: req.user.id,
-        brandKey,
-        brandName: brandName || brandKey,
-        source: 'manual',
+        userId: req.user.id, brandKey, brandName: brandName || brandKey,
+        platform, contentType: 'manual', source: 'manual',
         caption: String(req.body?.note || '').trim().slice(0, 140),
-        date: postDate,
+        date: postDate, externalId: `manual:${postDate}:${brandKey}:${platform}`,
       });
       return res.json({ ok: true, posted: true, date: postDate, record: row });
     }
-    const { error } = await supabase
-      .from('daily_brand_posts')
-      .delete()
-      .eq('user_id', req.user.id)
-      .eq('post_date', postDate)
-      .eq('brand_key', brandKey);
-    if (error) throw error;
-    res.json({ ok: true, posted: false, date: postDate, brand_key: brandKey });
+    const { data: existing, error: readErr } = await supabase.from('daily_brand_posts').select('*')
+      .eq('user_id', req.user.id).eq('post_date', postDate).eq('brand_key', brandKey).maybeSingle();
+    if (readErr) throw readErr;
+    if (existing) {
+      const kept = (existing.entries || []).filter((e) => !(e.platform === platform && e.source === 'manual'));
+      if (!kept.length) {
+        const { error } = await supabase.from('daily_brand_posts').delete().eq('id', existing.id);
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.from('daily_brand_posts').update({
+          entries: kept, platforms: [...new Set(kept.map((e) => e.platform).filter(Boolean))],
+          content_types: [...new Set(kept.map((e) => e.content_type).filter(Boolean))], updated_at: new Date().toISOString(),
+        }).eq('id', existing.id);
+        if (error) throw error;
+      }
+    }
+    res.json({ ok: true, posted: false, date: postDate, brand_key: brandKey, platform });
   } catch (e) {
     res.status(500).json({ error: e?.message || 'Could not update daily posting status.' });
   }
+});
+
+app.post('/api/daily-posting/target', requireUser, strictBurstLimit, async (req, res) => {
+  try {
+    const brandName = String(req.body?.brand_name || '').trim().slice(0, 140);
+    const brandKey = normalizeBrandKey(req.body?.brand_key || brandName);
+    if (!brandKey || !brandName) return res.status(400).json({ error: 'Select a valid brand.' });
+    const dailyTarget = normalizeDailyTarget(req.body?.daily_target, 1);
+    const platform = ['instagram', 'youtube', 'facebook', 'x'].includes(String(req.body?.platform || '').toLowerCase()) ? String(req.body.platform).toLowerCase() : 'instagram';
+    const { data, error } = await supabase.from('brand_daily_targets').upsert({
+      user_id: req.user.id, brand_key: brandKey, brand_name: brandName, platform, daily_target: dailyTarget, updated_at: new Date().toISOString(),
+    }, { onConflict: 'user_id,brand_key,platform' }).select('*').single();
+    if (error) throw error;
+    res.json({ ok: true, target: data });
+  } catch (e) { res.status(500).json({ error: e?.message || 'Could not save daily target.' }); }
+});
+
+app.post('/api/daily-posting/sync', requireUser, burstLimit, async (req, res) => {
+  try {
+    const postDate = normalizePostDate(req.body?.date);
+    const { data: groups } = await supabase.from('account_groups').select('id, name, account_ids, platforms').eq('user_id', req.user.id);
+    const sync = await syncDailyForUser(supabase, req.user.id, { date: postDate, accountGroups: groups || [] });
+    res.json({ ok: true, sync });
+  } catch (e) { res.status(500).json({ error: e?.message || 'Could not sync posts.' }); }
 });
 
 app.post('/api/daily-posting/check-duplicate', requireUser, burstLimit, async (req, res) => {
@@ -1913,13 +1962,19 @@ app.post('/api/daily-posting/check-duplicate', requireUser, burstLimit, async (r
       .eq('post_date', postDate)
       .eq('brand_key', resolved.brandKey)
       .maybeSingle();
+    const dupPlatform = ['instagram', 'youtube', 'facebook', 'x'].includes(String(req.body?.platform || '').toLowerCase()) ? String(req.body.platform).toLowerCase() : 'instagram';
+    const { data: targetRows } = await supabase.from('brand_daily_targets').select('platform, daily_target')
+      .eq('user_id', req.user.id).eq('brand_key', resolved.brandKey);
+    const targets = Object.fromEntries((targetRows || []).map((r) => [r.platform, r.daily_target]));
     const check = checkDailyDuplicate({
-      dailyRow,
-      brandName: resolved.brandName,
+      dailyRow, brandName: resolved.brandName,
       platform: String(req.body?.platform || '').toLowerCase(),
       contentType: String(req.body?.content_type || '').toLowerCase(),
       caption: req.body?.caption || '',
       mediaNames: Array.isArray(req.body?.media_names) ? req.body.media_names : [],
+      externalId: String(req.body?.external_id || ''),
+      target: targets[dupPlatform] || 1,
+      targets,
     });
     res.json({
       date: postDate,
@@ -4380,19 +4435,22 @@ async function runPublish(job, conn, payload, body, userId) {
       });
       const captionText = body.ig_caption || body.fb_message || body.yt_description || body.yt_title || body.x_text || body.text || '';
       const mediaNames = files.map((m) => m?.originalname || '').filter(Boolean);
-      await recordDailyBrandPost(supabase, {
-        userId,
-        brandKey: resolvedBrand.brandKey,
-        brandName: resolvedBrand.brandName,
-        platform: job.platform,
-        contentType: detectContentType(job.platform, file, files, body),
-        accountName: conn?.account_name || '',
-        connectionId: conn?.id || '',
-        url: job.url || null,
-        caption: captionText,
-        contentHash: buildContentHash({ caption: captionText, mediaNames }),
-        source: 'auto',
-      });
+      const seenPublished = new Set();
+      for (const published of job.publishedPosts || []) {
+        if (!published?.postId || !['instagram', 'youtube', 'facebook', 'x'].includes(published.platform)) continue;
+        const dedupeKey = `${published.platform}:${published.postId}`;
+        if (seenPublished.has(dedupeKey)) continue;
+        seenPublished.add(dedupeKey);
+        await recordDailyBrandPost(supabase, {
+          userId, brandKey: resolvedBrand.brandKey, brandName: resolvedBrand.brandName,
+          platform: published.platform,
+          contentType: detectContentType(published.platform, file, files, body),
+          accountName: conn?.account_name || '', connectionId: published.connectionId || conn?.id || '',
+          url: job.url || null, caption: captionText,
+          contentHash: buildContentHash({ caption: captionText, mediaNames }),
+          source: 'auto', externalId: String(published.postId),
+        });
+      }
     } catch (dailyErr) {
       console.warn('[daily-posting] auto-tick skipped:', String(dailyErr?.message || dailyErr).slice(0, 200));
     }
