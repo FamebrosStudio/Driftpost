@@ -66,6 +66,7 @@ import {
 } from './daily-posting.js';
 import { syncInstagramDailyForUser } from './instagram-daily-sync.js';
 import { syncDailyForUser } from './platform-daily-sync.js';
+import { fetchInstagramAnalytics } from './instagram-analytics.js';
 
 const required = ['FRONTEND_URL', 'SUPABASE_URL', 'SUPABASE_SECRET_KEY', 'TOKEN_ENCRYPTION_KEY', 'STATE_SIGNING_SECRET'];
 const missing = required.filter((n) => !process.env[n]);
@@ -2260,6 +2261,43 @@ app.get('/api/analytics/accounts', requireUser, connectionsLimit, burstLimit, as
     res.json({ accounts: results, updated_at: new Date().toISOString() });
   } catch {
     res.status(500).json({ error: 'Could not load account analytics' });
+  }
+});
+
+app.get('/api/analytics/instagram/:connectionId', requireUser, connectionsLimit, burstLimit, async (req, res) => {
+  try {
+    const connectionId = String(req.params.connectionId || '').trim();
+    if (!/^[A-Za-z0-9-]{1,100}$/.test(connectionId)) {
+      return res.status(400).json({ error: 'Select a valid Instagram account.' });
+    }
+    const period = ['7', '30', 'all'].includes(String(req.query?.period || '')) ? String(req.query.period) : '30';
+    const { data: conn, error } = await supabase.from('platform_connections')
+      .select('id, platform, platform_account_id, account_name, encrypted_tokens')
+      .eq('user_id', req.user.id)
+      .eq('id', connectionId)
+      .eq('platform', 'instagram')
+      .maybeSingle();
+    if (error) return res.status(500).json({ error: 'Could not load Instagram connection.' });
+    if (!conn) return res.status(404).json({ error: 'Instagram account not found.' });
+    const tokens = decryptJson(conn.encrypted_tokens) || {};
+    if (!tokens.access_token) {
+      return res.status(400).json({ error: 'Reconnect this Instagram account in Accounts to refresh its token.' });
+    }
+    const analytics = await fetchInstagramAnalytics({
+      igUserId: conn.platform_account_id,
+      accessToken: tokens.access_token,
+      period,
+    });
+    res.json({
+      ok: true,
+      connection_id: conn.id,
+      account_name: conn.account_name,
+      period,
+      updated_at: new Date().toISOString(),
+      ...analytics,
+    });
+  } catch (e) {
+    res.status(500).json({ error: String(e?.message || 'Could not load Instagram analytics.').slice(0, 240) });
   }
 });
 
