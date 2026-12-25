@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, Clock, ExternalLink, RefreshCw, Search } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronDown, Clock, ExternalLink, RefreshCw, Search } from 'lucide-react';
 import BrandIcon from '../brand.jsx';
 import { SkeletonRows } from '../components/Skeleton.jsx';
 import { api } from '../lib.js';
@@ -84,6 +84,62 @@ function recomputeBrandAndSummary(prevData, brandKey, mutateBrand) {
       targets,
     },
   };
+}
+
+function TargetPicker({ value, label, onChange }) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onPointerDown = (e) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false);
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  return (
+    <span className={`dp-target-wrap${open ? ' is-open' : ''}`} ref={wrapRef}>
+      <button
+        type="button"
+        className="dp-target-trigger"
+        aria-label={label}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span>{value}/day</span>
+        <ChevronDown size={11} className="dp-target-caret" />
+      </button>
+      {open ? (
+        <div className="dp-target-menu" role="listbox" aria-label={label}>
+          {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
+            <button
+              key={n}
+              type="button"
+              role="option"
+              aria-selected={n === value}
+              className={`dp-target-opt${n === value ? ' is-selected' : ''}`}
+              onClick={() => {
+                setOpen(false);
+                if (n !== value) onChange(n);
+              }}
+            >
+              {n}/day
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </span>
+  );
 }
 
 export default function DailyPostingPage({ session, onNavigate, onSignOut }) {
@@ -361,9 +417,11 @@ export default function DailyPostingPage({ session, onNavigate, onSignOut }) {
                             <span key={pf} className={`dp-daily-pf ${st}`}>
                               <button type="button" title={`Toggle one manual ${pf} post for ${brand.brand_name}`} disabled={togglingKey === `${brand.brand_key}:${pf}`} onClick={() => void toggleBrand(brand, pf)}><strong>{c}/{t}</strong> {pf}</button>
                               <i aria-hidden="true">·</i>
-                              <select aria-label={`${brand.brand_name} daily ${pf} target`} value={t} onChange={(e) => void saveTarget(brand, e.target.value, pf)}>
-                                {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}/day</option>)}
-                              </select>
+                              <TargetPicker
+                                value={t}
+                                label={`${brand.brand_name} daily ${pf} target`}
+                                onChange={(nextVal) => void saveTarget(brand, nextVal, pf)}
+                              />
                             </span>
                           );
                         })}

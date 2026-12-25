@@ -316,7 +316,7 @@
   white-space: nowrap;
 }
 
-#root .ws .dp-daily-page .dp-daily-pf button {
+#root .ws .dp-daily-page .dp-daily-pf > button {
   display: inline-flex !important;
   align-items: center !important;
   gap: 5px !important;
@@ -334,11 +334,11 @@
   cursor: pointer;
 }
 
-#root .ws .dp-daily-page .dp-daily-pf button:hover {
+#root .ws .dp-daily-page .dp-daily-pf > button:hover {
   background: rgba(255, 255, 255, 0.06) !important;
 }
 
-#root .ws .dp-daily-page .dp-daily-pf button strong {
+#root .ws .dp-daily-page .dp-daily-pf > button strong {
   font-weight: 700;
 }
 
@@ -369,12 +369,104 @@
   background-repeat: no-repeat !important;
 }
 
-#root .ws .dp-daily-page .dp-daily-pf.complete button {
+#root .ws .dp-daily-page .dp-daily-pf.complete > button {
   color: #4ade80 !important;
 }
 
-#root .ws .dp-daily-page .dp-daily-pf.in_progress button {
+#root .ws .dp-daily-page .dp-daily-pf.in_progress > button {
   color: var(--accent, #e8a33d) !important;
+}
+
+/* Custom Driftpost dark TargetPicker (replaces ugly native OS select popup) */
+#root .ws .dp-daily-page .dp-target-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+#root .ws .dp-daily-page .dp-target-trigger {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  height: auto !important;
+  min-height: 0 !important;
+  min-width: 0 !important;
+  padding: 3px 8px !important;
+  border: 1px solid var(--mono-border, #27272a) !important;
+  border-radius: 999px !important;
+  background: var(--mono-surface-2, #14161c) !important;
+  box-shadow: none !important;
+  color: var(--mono-ink-2, #a1a1aa) !important;
+  font: inherit !important;
+  font-size: 11.5px !important;
+  font-weight: 500 !important;
+  line-height: 1.2 !important;
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+
+#root .ws .dp-daily-page .dp-target-trigger:hover,
+#root .ws .dp-daily-page .dp-target-wrap.is-open .dp-target-trigger {
+  border-color: var(--mono-border-strong, #3f3f46) !important;
+  color: var(--mono-ink, #fafafa) !important;
+  background: rgba(255, 255, 255, 0.06) !important;
+}
+
+#root .ws .dp-daily-page .dp-target-caret {
+  opacity: 0.65;
+  transition: transform 140ms ease;
+}
+
+#root .ws .dp-daily-page .dp-target-wrap.is-open .dp-target-caret {
+  transform: rotate(180deg);
+}
+
+#root .ws .dp-daily-page .dp-target-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 60;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(58px, 1fr));
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--mono-border-strong, #2e323c);
+  border-radius: 12px;
+  background: var(--mono-surface, #0b0d12);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.03) inset;
+  backdrop-filter: blur(12px);
+}
+
+#root .ws .dp-daily-page .dp-target-opt {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  height: auto !important;
+  min-height: 28px !important;
+  min-width: 0 !important;
+  padding: 4px 8px !important;
+  border: 0 !important;
+  border-radius: 7px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--mono-ink-2, #a1a1aa) !important;
+  font: inherit !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  line-height: 1 !important;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+#root .ws .dp-daily-page .dp-target-opt:hover {
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: var(--mono-ink, #fafafa) !important;
+}
+
+#root .ws .dp-daily-page .dp-target-opt.is-selected {
+  background: var(--mono-primary-bg, #fafafa) !important;
+  color: var(--mono-primary-ink, #18181b) !important;
+  font-weight: 600 !important;
 }
 
 .dp-daily-platforms { display: flex; flex-wrap: wrap; gap: 14px; margin-left: 10px; align-items: center; }
