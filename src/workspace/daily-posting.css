@@ -312,3 +312,9 @@
 .dp-daily-pf.complete { border-color: rgba(74,222,128,.5); }
 .dp-daily-pf.complete button { color: #4ade80; }
 .dp-daily-check { border-radius: 50%; }
+
+.dp-daily-platforms { display: flex; flex-wrap: wrap; gap: 10px; margin-left: 14px; }
+.dp-daily-pf { padding: 6px 10px 6px 14px; gap: 8px; }
+.dp-daily-name-row { gap: 12px; flex-wrap: wrap; }
+.dp-daily-row { padding: 14px 16px; }
+.dp-daily-meta { margin-top: 10px; }
