@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { PageSkeleton } from './components/Skeleton.jsx';
+import './components/skeleton.css';
 
 export default function PageLoading({ label = 'Loading this page…' }) {
   const [slow, setSlow] = useState(false);
@@ -9,8 +9,8 @@ export default function PageLoading({ label = 'Loading this page…' }) {
   }, []);
 
   return (
-    <main className="page-loading" role="status" aria-live="polite" aria-busy="true" aria-label={label}>
-      <PageSkeleton />
+    <div className="dp-route-loading" role="status" aria-live="polite" aria-busy="true" aria-label={label}>
+      <div className="dp-route-bar" aria-hidden="true" />
       {slow && (
         <div className="page-loading-recovery">
           <p>This is taking longer than expected. Reload Driftpost to retry this page.</p>
@@ -18,6 +18,6 @@ export default function PageLoading({ label = 'Loading this page…' }) {
           <a href="/">Go to home</a>
         </div>
       )}
-    </main>
+    </div>
   );
 }
