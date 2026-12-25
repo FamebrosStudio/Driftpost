@@ -1845,12 +1845,14 @@ app.get('/api/daily-posting', requireUser, connectionsLimit, burstLimit, async (
     const isToday = postDate === istDateString();
     const wantSync = isToday && req.query?.sync !== '0';
     let syncResult = null;
-    const [{ data: dailyRows, error: dailyErr }, { data: groups }, { data: connections }, { data: targets }] = await Promise.all([
-      supabase.from('daily_brand_posts').select('*').eq('user_id', req.user.id).eq('post_date', postDate),
-      supabase.from('account_groups').select('id, name, account_ids, platforms').eq('user_id', req.user.id),
-      supabase.from('platform_connections').select('id, platform, account_name').eq('user_id', req.user.id),
-      supabase.from('brand_daily_targets').select('brand_key, brand_name, platform, daily_target').eq('user_id', req.user.id),
+    const safeQuery = async (q) => { try { return await q; } catch (e) { return { data: null, error: e }; } };
+    const [{ data: dailyRows, error: dailyErr }, { data: groups }, { data: connections }, { data: targetRows }] = await Promise.all([
+      safeQuery(supabase.from('daily_brand_posts').select('*').eq('user_id', req.user.id).eq('post_date', postDate)),
+      safeQuery(supabase.from('account_groups').select('id, name, account_ids, platforms').eq('user_id', req.user.id)),
+      safeQuery(supabase.from('platform_connections').select('id, platform, account_name').eq('user_id', req.user.id)),
+      safeQuery(supabase.from('brand_daily_targets').select('brand_key, brand_name, platform, daily_target').eq('user_id', req.user.id)),
     ]);
+    let targets = targetRows;
     if (!targets) { // Migration 027 not applied yet: fall back to pre-platform rows.
       const { data: legacy } = await supabase.from('brand_daily_targets').select('brand_key, brand_name, daily_target').eq('user_id', req.user.id);
       targets = (legacy || []).map((r) => ({ ...r, platform: 'instagram' }));
@@ -1865,16 +1867,21 @@ app.get('/api/daily-posting', requireUser, connectionsLimit, burstLimit, async (
       } catch (e) { syncResult = { date: postDate, checked: 0, recorded: 0, errors: [String(e?.message || e).slice(0, 160)] }; }
       if (syncResult.recorded) {
         const { data: fresh } = await supabase.from('daily_brand_posts').select('*').eq('user_id', req.user.id).eq('post_date', postDate);
-        if (fresh) { return res.json({ date: postDate, timezone: DAILY_POSTING_TIMEZONE, day_of_week: istDayOfWeek(new Date(`${postDate}T12:00:00+05:30`)), next_reset_at: nextIstMidnightIso(), sync: syncResult, ...buildDailyBrandRoster({ dailyRows: fresh, accountGroups: groups || [], connections: connections || [], targets: targets || [], includeActiveRoster: canUsePrivateBrandData(req.user) }) }); }
+        if (fresh) { try { return res.json({ date: postDate, timezone: DAILY_POSTING_TIMEZONE, day_of_week: istDayOfWeek(new Date(`${postDate}T12:00:00+05:30`)), next_reset_at: nextIstMidnightIso(), sync: syncResult, ...buildDailyBrandRoster({ dailyRows: fresh, accountGroups: groups || [], connections: connections || [], targets: targets || [], includeActiveRoster: canUsePrivateBrandData(req.user) }) }); } catch (e) { /* fall through to safe roster below */ } }
       }
     }
-    const roster = buildDailyBrandRoster({
-      dailyRows: dailyErr ? [] : (dailyRows || []),
-      accountGroups: groups || [],
-      connections: connections || [],
-      targets: targets || [],
-      includeActiveRoster: canUsePrivateBrandData(req.user),
-    });
+    let roster;
+    try {
+      roster = buildDailyBrandRoster({
+        dailyRows: dailyErr ? [] : (dailyRows || []),
+        accountGroups: groups || [],
+        connections: connections || [],
+        targets: targets || [],
+        includeActiveRoster: canUsePrivateBrandData(req.user),
+      });
+    } catch (e) {
+      roster = { summary: { total: 0, complete: 0, in_progress: 0, pending: 0, posted: 0, connected: 0, posts: 0, targets: 0, by_platform: {} }, brands: [], debug: String(e?.stack || e).slice(0, 300) };
+    }
     res.json({
       date: postDate,
       timezone: DAILY_POSTING_TIMEZONE,
@@ -1885,7 +1892,7 @@ app.get('/api/daily-posting', requireUser, connectionsLimit, burstLimit, async (
       ...roster,
     });
   } catch (e) {
-    res.status(500).json({ error: e?.message || 'Could not load daily posting status.' });
+    res.status(500).json({ error: e?.message || 'Could not load daily posting status.', debug: String(e?.stack || e).slice(0, 400) });
   }
 });
 

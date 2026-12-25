@@ -392,7 +392,7 @@ export function buildDailyBrandRoster({
   const brands = [...byKey.values()].sort((a, b) =>
     (b.has_platforms ? 1 : 0) - (a.has_platforms ? 1 : 0)
     || (rank[a.status] ?? 0) - (rank[b.status] ?? 0)
-    || a.brand_name.localeCompare(b.brand_name, undefined, { sensitivity: 'base' }));
+    || String(a.brand_name || '').localeCompare(String(b.brand_name || ''), undefined, { sensitivity: 'base' }));
   const complete = brands.filter((b) => b.status === 'complete').length;
   const inProgress = brands.filter((b) => b.status === 'in_progress').length;
   return {
