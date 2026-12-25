@@ -1942,11 +1942,17 @@ app.post('/api/daily-posting/target', requireUser, strictBurstLimit, async (req,
     if (!brandKey || !brandName) return res.status(400).json({ error: 'Select a valid brand.' });
     const dailyTarget = normalizeDailyTarget(req.body?.daily_target, 1);
     const platform = ['instagram', 'youtube', 'facebook', 'x'].includes(String(req.body?.platform || '').toLowerCase()) ? String(req.body.platform).toLowerCase() : 'instagram';
-    const { data, error } = await supabase.from('brand_daily_targets').upsert({
+    let data, error;
+    ({ data, error } = await supabase.from('brand_daily_targets').upsert({
       user_id: req.user.id, brand_key: brandKey, brand_name: brandName, platform, daily_target: dailyTarget, updated_at: new Date().toISOString(),
-    }, { onConflict: 'user_id,brand_key,platform' }).select('*').single();
+    }, { onConflict: 'user_id,brand_key,platform' }).select('*').single());
+    if (error) { // Migration 027 not applied: legacy unique (user_id, brand_key), no platform column.
+      ({ data, error } = await supabase.from('brand_daily_targets').upsert({
+        user_id: req.user.id, brand_key: brandKey, brand_name: brandName, daily_target: dailyTarget, updated_at: new Date().toISOString(),
+      }, { onConflict: 'user_id,brand_key' }).select('*').single());
+    }
     if (error) throw error;
-    res.json({ ok: true, target: data });
+    res.json({ ok: true, target: { ...data, platform: data?.platform || platform } });
   } catch (e) { res.status(500).json({ error: e?.message || 'Could not save daily target.' }); }
 });
 
