@@ -144,6 +144,11 @@ export default function InstagramAnalyticsPage({ session, onNavigate, onSignOut 
   const [reportBusy, setReportBusy] = useState(false);
   const [reportCopied, setReportCopied] = useState(false);
 
+  // Real AI Reel & Growth explanation
+  const [aiExplain, setAiExplain] = useState(null);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiTick, setAiTick] = useState(0);
+
   // Load connected Instagram accounts
   useEffect(() => {
     if (!token) return undefined;
@@ -194,6 +199,33 @@ export default function InstagramAnalyticsPage({ session, onNavigate, onSignOut 
       });
     return () => { active = false; };
   }, [token, selectedId, period, refreshTick]);
+
+  // Automatically fetch real AI explanation once analytics data loads
+  useEffect(() => {
+    if (!token || !analytics) {
+      setAiExplain(null);
+      return undefined;
+    }
+    let active = true;
+    setAiBusy(true);
+    api('/api/analytics/instagram/ai-explain', token, {
+      method: 'POST',
+      body: {
+        brand_name: analytics.account_name || analytics.profile?.name || 'Brand',
+        analytics,
+      },
+    })
+      .then((res) => {
+        if (active && res?.explanation) setAiExplain(res.explanation);
+      })
+      .catch(() => {
+        if (active) setAiExplain(null);
+      })
+      .finally(() => {
+        if (active) setAiBusy(false);
+      });
+    return () => { active = false; };
+  }, [token, analytics, aiTick]);
 
   const copyIdea = useCallback(async (idea, idx) => {
     const text = `${idea.title} (${idea.format})\nWhy: ${idea.why}\nAction: ${idea.action}`;
@@ -415,6 +447,96 @@ export default function InstagramAnalyticsPage({ session, onNavigate, onSignOut 
                     : `${analytics.formats?.[0]?.count || 0} Reels in selected window`}
                 </small>
               </div>
+            </section>
+
+            {/* Real AI Reel & Growth Explanation Card */}
+            <section className="iga-card iga-ai-card" aria-label="AI Reel & Growth Analysis">
+              <div className="iga-card-head">
+                <div>
+                  <span className="ws-eyebrow">AI strategist brief</span>
+                  <h2>Which Reel Wins, Why It Works & What To Shoot Next</h2>
+                </div>
+                <div className="iga-row-actions">
+                  <span className="iga-pill-accent">
+                    <Sparkles size={12} />
+                    <span>{aiBusy ? 'Analyzing Reels…' : aiExplain?.ai_powered ? 'Live AI Analysis' : 'Data Analysis'}</span>
+                  </span>
+                  <button
+                    type="button"
+                    className="iga-ghost-btn"
+                    disabled={aiBusy}
+                    onClick={() => setAiTick((n) => n + 1)}
+                  >
+                    <RefreshCw size={12} className={aiBusy ? 'dp-spin' : ''} />
+                    <span>Refresh AI</span>
+                  </button>
+                </div>
+              </div>
+
+              {aiBusy && !aiExplain ? (
+                <div className="iga-ai-loading">
+                  <Sparkles size={15} className="dp-spin" />
+                  <span>Reading {analytics.account_name}’s top Reels, captions, and engagement signals…</span>
+                </div>
+              ) : aiExplain ? (
+                <div className="iga-ai-body">
+                  {aiExplain.headline ? <p className="iga-ai-headline">{aiExplain.headline}</p> : null}
+
+                  {aiExplain.best_reel ? (
+                    <div className="iga-ai-winner">
+                      <div className="iga-ai-winner-head">
+                        <span className="iga-ai-badge">#1 Best-Performing Reel</span>
+                        {aiExplain.best_reel.metrics ? <span className="iga-ai-metrics">{aiExplain.best_reel.metrics}</span> : null}
+                      </div>
+                      <h3>{aiExplain.best_reel.title}</h3>
+                      <p>{aiExplain.best_reel.why_it_won}</p>
+                      {aiExplain.best_reel.permalink ? (
+                        <a href={aiExplain.best_reel.permalink} target="_blank" rel="noreferrer" className="iga-post-link">
+                          <span>Watch winning Reel on Instagram</span>
+                          <ArrowUpRight size={13} />
+                        </a>
+                      ) : null}
+                    </div>
+                  ) : null}
+
+                  {aiExplain.what_to_do_next?.length ? (
+                    <div className="iga-ai-next">
+                      <span className="iga-ai-subhead">Recommended next Reels for {analytics.account_name}</span>
+                      <div className="iga-ai-next-grid">
+                        {aiExplain.what_to_do_next.map((idea, idx) => (
+                          <div className="iga-ai-idea" key={idx}>
+                            <div className="iga-rec-top">
+                              <span className="iga-rec-priority">Idea #{idx + 1}</span>
+                              <span className="iga-rec-format">{idea.format}</span>
+                            </div>
+                            <h4>{idea.title}</h4>
+                            {idea.hook ? <p className="iga-ai-hook"><strong>Hook:</strong> “{idea.hook}”</p> : null}
+                            <p className="iga-rec-why">{idea.why}</p>
+                            <div className="iga-rec-foot">
+                              <button
+                                type="button"
+                                className="iga-ghost-btn"
+                                onClick={() => void copyIdea({ title: idea.title, format: idea.format, why: idea.why, action: idea.hook }, 100 + idx)}
+                              >
+                                {copiedIdx === 100 + idx ? <Check size={12} /> : <Copy size={12} />}
+                                <span>{copiedIdx === 100 + idx ? 'Copied' : 'Copy hook'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="iga-ghost-btn"
+                                onClick={() => onNavigate('stage1')}
+                              >
+                                <span>Compose</span>
+                                <ArrowUpRight size={12} />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
             </section>
 
             {/* Claude-Inspired Editorial Insights: What's Working + What to Create Next */}

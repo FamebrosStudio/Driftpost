@@ -1,6 +1,7 @@
 // Instagram Analytics & Content Recommendation Engine for DriftPost.
 // Uses instagram_basic (always available) + optional instagram_manage_insights
 // (gracefully degrades when not granted, never fails the dashboard).
+import { buildChatBody, resolveProvider } from './ai-provider.js';
 
 const GRAPH = 'https://graph.facebook.com/v26.0';
 const IST_TZ = 'Asia/Kolkata';
@@ -375,4 +376,142 @@ export async function fetchInstagramAnalytics({ igUserId, accessToken, period = 
   }
 
   return analyzeInstagramPerformance({ profile, posts: enrichedMedia, accountInsights, insightsGranted });
+}
+
+export function buildFallbackAiExplanation({ brandName = 'This brand', analytics = {} } = {}) {
+  const topReel = analytics.top_videos?.[0] || analytics.posts?.[0] || null;
+  const avg = analytics.kpis?.avg_interactions || 0;
+  const mult = topReel && avg > 0 ? Number((topReel.interactions / avg).toFixed(1)) : null;
+  const bestFormat = [...(analytics.formats || [])].filter((f) => f.count > 0).sort((a, b) => b.avg_interactions - a.avg_interactions)[0];
+  return {
+    ai_powered: false,
+    headline: topReel
+      ? `${brandName}’s top ${topReel.format === 'reel' ? 'Reel' : 'post'} is driving ${mult && mult > 1 ? `${mult}×` : 'the strongest'} engagement on the page.`
+      : `${brandName} needs more recent Reels to build a clear growth baseline.`,
+    best_reel: topReel ? {
+      title: topReel.hook || 'Top performing Reel',
+      metrics: `${topReel.likes.toLocaleString()} likes · ${topReel.comments.toLocaleString()} comments${topReel.reach != null ? ` · ${topReel.reach.toLocaleString()} reach` : ''}`,
+      why_it_won: `This ${topReel.format === 'reel' ? 'Reel' : 'post'} earned ${topReel.interactions.toLocaleString()} total interactions${mult && mult > 1 ? ` (${mult}× above your ${avg.toLocaleString()} page average)` : ''}${topReel.engagement_rate != null ? ` at a ${topReel.engagement_rate}% engagement rate` : ''}. Its direct opening hook and format clearly resonated better than the rest of the feed.`,
+      permalink: topReel.permalink || '',
+    } : null,
+    what_is_working: (analytics.whats_working || []).map((w) => `${w.title}: ${w.detail}`).slice(0, 3),
+    what_to_do_next: (analytics.recommendations || []).slice(0, 3).map((r) => ({
+      title: r.title,
+      hook: r.action,
+      why: r.why,
+      format: r.format,
+    })),
+  };
+}
+
+export async function generateInstagramAiExplanation({
+  brandName = 'Brand',
+  analytics = {},
+  env = process.env,
+  fetchImpl = fetch,
+} = {}) {
+  const fallback = buildFallbackAiExplanation({ brandName, analytics });
+  const provider = resolveProvider(env);
+  if (!provider.hasKey) return fallback;
+
+  const compactPosts = (analytics.posts || []).slice(0, 12).map((p, i) => ({
+    rank: i + 1,
+    format: p.format,
+    hook: (p.hook || '').slice(0, 100),
+    caption_excerpt: (p.caption || '').replace(/\s+/g, ' ').slice(0, 180),
+    likes: p.likes,
+    comments: p.comments,
+    reach: p.reach,
+    views: p.views,
+    saves: p.saves,
+    shares: p.shares,
+    interactions: p.interactions,
+    engagement_rate: p.engagement_rate,
+    date: p.timestamp ? String(p.timestamp).slice(0, 10) : '',
+  }));
+
+  const systemText = [
+    'You are an elite Instagram growth strategist and creative director inside DriftPost.',
+    'Analyze the brand’s REAL Instagram metrics and recent Reels/posts below.',
+    'Write in crisp, direct, human-sounding editorial prose (like Claude) — zero fluff, zero generic clichés.',
+    'Always reference the actual winning Reel/post caption, real numbers, and brand niche.',
+    'Return ONLY valid JSON matching this exact shape:',
+    '{',
+    '  "headline": "1 crisp sentence summarizing page performance right now",',
+    '  "best_reel": {',
+    '    "title": "short label of the #1 performing Reel (or top post if no reels)",',
+    '    "metrics": "concise metrics string e.g. 420 likes · 35 comments · 12K reach",',
+    '    "why_it_won": "2-3 specific sentences explaining WHY this exact Reel beat the rest of the page (hook, angle, visual/topic appeal, audience signal)"',
+    '  },',
+    '  "what_is_working": ["3 short, specific bullets citing real patterns from the data"],',
+    '  "what_to_do_next": [',
+    '    {',
+    '      "title": "Specific next Reel idea for this exact brand",',
+    '      "hook": "Exact opening 3-second visual/spoken hook line",',
+    '      "why": "1 sentence linking this idea directly to what already worked",',
+    '      "format": "Reel · 15-25s"',
+    '    }',
+    '  ]',
+    '}',
+    'Include exactly 3 items in what_to_do_next.',
+  ].join('\n');
+
+  const userMsg = JSON.stringify({
+    brand_name: brandName,
+    username: analytics.profile?.username || '',
+    kpis: analytics.kpis || {},
+    formats: analytics.formats || [],
+    best_window: analytics.best_window || null,
+    top_hashtags: analytics.top_hashtags || [],
+    recent_posts_ranked: compactPosts,
+  });
+
+  try {
+    const body = buildChatBody({
+      provider,
+      model: provider.model,
+      systemText,
+      userMsg,
+      maxTokens: 900,
+      temperature: 0.55,
+    });
+    const res = await fetchImpl(provider.config.chatUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${provider.apiKey}`,
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(18000),
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) return fallback;
+    const rawText = payload?.choices?.[0]?.message?.content || '';
+    const parsed = JSON.parse(rawText);
+    const topReel = analytics.top_videos?.[0] || analytics.posts?.[0] || null;
+    return {
+      ai_powered: true,
+      provider: provider.label,
+      headline: String(parsed.headline || fallback.headline).trim(),
+      best_reel: parsed.best_reel ? {
+        title: String(parsed.best_reel.title || fallback.best_reel?.title || '').trim(),
+        metrics: String(parsed.best_reel.metrics || fallback.best_reel?.metrics || '').trim(),
+        why_it_won: String(parsed.best_reel.why_it_won || fallback.best_reel?.why_it_won || '').trim(),
+        permalink: topReel?.permalink || '',
+      } : fallback.best_reel,
+      what_is_working: Array.isArray(parsed.what_is_working) && parsed.what_is_working.length
+        ? parsed.what_is_working.map((s) => String(s || '').trim()).filter(Boolean).slice(0, 4)
+        : fallback.what_is_working,
+      what_to_do_next: Array.isArray(parsed.what_to_do_next) && parsed.what_to_do_next.length
+        ? parsed.what_to_do_next.slice(0, 3).map((item) => ({
+          title: String(item?.title || '').trim(),
+          hook: String(item?.hook || '').trim(),
+          why: String(item?.why || '').trim(),
+          format: String(item?.format || 'Reel · 15–25s').trim(),
+        })).filter((item) => item.title)
+        : fallback.what_to_do_next,
+    };
+  } catch {
+    return fallback;
+  }
 }

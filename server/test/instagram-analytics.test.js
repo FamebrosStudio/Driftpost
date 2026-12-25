@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analyzeInstagramPerformance, classifyInstagramFormat, fetchInstagramAnalytics } from '../src/instagram-analytics.js';
+import { analyzeInstagramPerformance, classifyInstagramFormat, fetchInstagramAnalytics, generateInstagramAiExplanation } from '../src/instagram-analytics.js';
 
 test('classifyInstagramFormat distinguishes reels, carousels, photos, and stories', () => {
   assert.equal(classifyInstagramFormat({ media_type: 'VIDEO', media_product_type: 'REELS' }), 'reel');
@@ -42,4 +42,36 @@ test('fetchInstagramAnalytics degrades gracefully when instagram_manage_insights
   assert.equal(data.permissions.instagram_manage_insights, false);
   assert.equal(data.kpis.followers, 5000);
   assert.equal(data.top_videos.length, 1);
+});
+
+test('generateInstagramAiExplanation calls AI provider and parses structured Reel analysis', async () => {
+  const analytics = analyzeInstagramPerformance({
+    profile: { username: 'hairmatch', followers_count: 10000, media_count: 20 },
+    posts: [{ id: '1', media_type: 'VIDEO', media_product_type: 'REELS', caption: 'Keratin glow reveal', permalink: 'https://instagram.com/reel/1', like_count: 420, comments_count: 30, timestamp: '2026-12-24T13:30:00Z' }],
+  });
+  const mockAiFetch = async () => ({
+    ok: true,
+    json: async () => ({
+      choices: [{
+        message: {
+          content: JSON.stringify({
+            headline: 'Transformation Reels are carrying Hair Match Salon’s reach.',
+            best_reel: { title: 'Keratin glow reveal', metrics: '420 likes · 30 comments', why_it_won: 'Immediate visual payoff in the first 2 seconds drove high saves and comments.' },
+            what_is_working: ['Before/after hair reveals outperform static promos.'],
+            what_to_do_next: [{ title: '3-step keratin aftercare Reel', hook: 'Stop doing this 48 hours after keratin…', why: 'Captures viewers who engaged with the reveal reel.', format: 'Reel · 20s' }],
+          }),
+        },
+      }],
+    }),
+  });
+  const res = await generateInstagramAiExplanation({
+    brandName: 'Hair Match Salon',
+    analytics,
+    env: { OPENAI_API_KEY: 'test-key' },
+    fetchImpl: mockAiFetch,
+  });
+  assert.equal(res.ai_powered, true);
+  assert.equal(res.best_reel.title, 'Keratin glow reveal');
+  assert.equal(res.best_reel.permalink, 'https://instagram.com/reel/1');
+  assert.equal(res.what_to_do_next.length, 1);
 });

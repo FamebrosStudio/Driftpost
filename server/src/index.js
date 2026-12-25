@@ -66,7 +66,7 @@ import {
 } from './daily-posting.js';
 import { syncInstagramDailyForUser } from './instagram-daily-sync.js';
 import { syncDailyForUser } from './platform-daily-sync.js';
-import { fetchInstagramAnalytics } from './instagram-analytics.js';
+import { fetchInstagramAnalytics, generateInstagramAiExplanation } from './instagram-analytics.js';
 
 const required = ['FRONTEND_URL', 'SUPABASE_URL', 'SUPABASE_SECRET_KEY', 'TOKEN_ENCRYPTION_KEY', 'STATE_SIGNING_SECRET'];
 const missing = required.filter((n) => !process.env[n]);
@@ -2298,6 +2298,17 @@ app.get('/api/analytics/instagram/:connectionId', requireUser, connectionsLimit,
     });
   } catch (e) {
     res.status(500).json({ error: String(e?.message || 'Could not load Instagram analytics.').slice(0, 240) });
+  }
+});
+
+app.post('/api/analytics/instagram/ai-explain', requireUser, connectionsLimit, burstLimit, async (req, res) => {
+  try {
+    const brandName = String(req.body?.brand_name || '').trim().slice(0, 120) || 'Brand';
+    const analytics = req.body?.analytics && typeof req.body.analytics === 'object' ? req.body.analytics : {};
+    const explanation = await generateInstagramAiExplanation({ brandName, analytics });
+    res.json({ ok: true, explanation });
+  } catch (e) {
+    res.status(500).json({ error: String(e?.message || 'Could not generate AI explanation.').slice(0, 200) });
   }
 });
 
