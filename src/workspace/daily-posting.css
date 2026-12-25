@@ -294,18 +294,90 @@
 .dp-daily-row.is-unconnected { opacity: .55; }
 .dp-daily-unconnected { font-size: 12px; opacity: .8; }
 
-/* Flat, minimal: text only, vertically centred, no boxes. */
-.dp-daily-pf { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; font-size: 13px; line-height: 1; white-space: nowrap; }
-.dp-daily-pf button { display: inline-flex; align-items: center; gap: 5px; line-height: 1; padding: 4px 2px; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
-.dp-daily-pf button strong { font-weight: 700; }
-.dp-daily-pf i { font-style: normal; opacity: .45; }
-.dp-daily-pf select { line-height: 1; padding: 4px 14px 4px 2px; border: 0; background-color: transparent; color: inherit; font: inherit; cursor: pointer; appearance: none; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: calc(100% - 7px) 50%, calc(100% - 3px) 50%; background-size: 4px 4px; background-repeat: no-repeat; }
-.dp-daily-pf.complete button { color: #4ade80; }
-.dp-daily-pf.in_progress button { color: var(--accent, #e8a33d); }
-.dp-daily-check { border-radius: 50%; }
+/* Override global #root .ws button/select !important rules in console-theme.css */
+#root .ws .dp-daily-page .dp-daily-check {
+  width: 24px !important;
+  height: 24px !important;
+  min-width: 24px !important;
+  min-height: 24px !important;
+  padding: 0 !important;
+  border-radius: 50% !important;
+}
 
-.dp-daily-platforms { display: flex; flex-wrap: wrap; gap: 10px; margin-left: 14px; }
-.dp-daily-pf { gap: 6px; }
-.dp-daily-name-row { gap: 12px; flex-wrap: wrap; }
+#root .ws .dp-daily-page .dp-daily-pf {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+#root .ws .dp-daily-page .dp-daily-pf button {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  height: auto !important;
+  min-height: 0 !important;
+  min-width: 0 !important;
+  line-height: 1.2 !important;
+  padding: 4px 6px !important;
+  border: 0 !important;
+  border-radius: 6px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: inherit !important;
+  font: inherit !important;
+  cursor: pointer;
+}
+
+#root .ws .dp-daily-page .dp-daily-pf button:hover {
+  background: rgba(255, 255, 255, 0.06) !important;
+}
+
+#root .ws .dp-daily-page .dp-daily-pf button strong {
+  font-weight: 700;
+}
+
+#root .ws .dp-daily-page .dp-daily-pf i {
+  font-style: normal;
+  opacity: 0.45;
+}
+
+#root .ws .dp-daily-page .dp-daily-pf select {
+  width: auto !important;
+  height: auto !important;
+  min-height: 0 !important;
+  min-width: 0 !important;
+  line-height: 1.2 !important;
+  padding: 4px 16px 4px 4px !important;
+  border: 0 !important;
+  border-radius: 6px !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  color: var(--mono-ink-2, #a1a1aa) !important;
+  font: inherit !important;
+  font-size: 12px !important;
+  cursor: pointer;
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%) !important;
+  background-position: calc(100% - 7px) 50%, calc(100% - 3px) 50% !important;
+  background-size: 4px 4px !important;
+  background-repeat: no-repeat !important;
+}
+
+#root .ws .dp-daily-page .dp-daily-pf.complete button {
+  color: #4ade80 !important;
+}
+
+#root .ws .dp-daily-page .dp-daily-pf.in_progress button {
+  color: var(--accent, #e8a33d) !important;
+}
+
+.dp-daily-platforms { display: flex; flex-wrap: wrap; gap: 14px; margin-left: 10px; align-items: center; }
+.dp-daily-name-row { gap: 10px; flex-wrap: wrap; align-items: center; }
 .dp-daily-row { padding: 14px 16px; }
-.dp-daily-meta { margin-top: 10px; }
+.dp-daily-meta { margin-top: 6px; }
