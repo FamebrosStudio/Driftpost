@@ -16,11 +16,13 @@ export async function fetchInstagramMediaToday({ igUserId, accessToken, date, fe
   const out = []; let url = `${GRAPH}/${encodeURIComponent(id)}/media?${new URLSearchParams({
     fields: 'id,caption,permalink,timestamp,media_type,media_product_type', limit: '25', access_token: token,
   })}`;
-  for (let page = 0; page < 4 && url; page += 1) {
-    const res = await fetchImpl(url, { signal: AbortSignal.timeout(12000) });
+  for (let page = 0; page < 2 && url; page += 1) {
+    const res = await fetchImpl(url, { signal: AbortSignal.timeout(5000) });
     const payload = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(payload?.error?.message || 'Instagram media list failed');
     for (const item of payload.data || []) {
+      // Newest-first: once we pass today's boundary, no later page can help.
+      if (istDateString(item.timestamp) < date) { url = null; break; }
       if (istDateString(item.timestamp) !== date) continue;
       const contentType = instagramContentType(item.media_type, item.media_product_type);
       if (contentType === 'story') continue;

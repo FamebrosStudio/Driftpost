@@ -1851,8 +1851,18 @@ app.get('/api/daily-posting', requireUser, connectionsLimit, burstLimit, async (
       supabase.from('platform_connections').select('id, platform, account_name').eq('user_id', req.user.id),
       supabase.from('brand_daily_targets').select('brand_key, brand_name, platform, daily_target').eq('user_id', req.user.id),
     ]);
+    if (!targets) { // Migration 027 not applied yet: fall back to pre-platform rows.
+      const { data: legacy } = await supabase.from('brand_daily_targets').select('brand_key, brand_name, daily_target').eq('user_id', req.user.id);
+      targets = (legacy || []).map((r) => ({ ...r, platform: 'instagram' }));
+    }
     if (wantSync) {
-      try { syncResult = await syncDailyForUser(supabase, req.user.id, { date: postDate, accountGroups: groups || [] }); } catch (e) { syncResult = { date: postDate, checked: 0, recorded: 0, errors: [String(e?.message || e).slice(0, 160)] }; }
+      try {
+        // Never let a slow platform API hang the page: cap sync at 10s.
+        syncResult = await Promise.race([
+          syncDailyForUser(supabase, req.user.id, { date: postDate, accountGroups: groups || [] }),
+          new Promise((resolve) => setTimeout(() => resolve({ date: postDate, checked: 0, recorded: 0, timed_out: true, errors: ['sync timed out'] }), 10000)),
+        ]);
+      } catch (e) { syncResult = { date: postDate, checked: 0, recorded: 0, errors: [String(e?.message || e).slice(0, 160)] }; }
       if (syncResult.recorded) {
         const { data: fresh } = await supabase.from('daily_brand_posts').select('*').eq('user_id', req.user.id).eq('post_date', postDate);
         if (fresh) { return res.json({ date: postDate, timezone: DAILY_POSTING_TIMEZONE, day_of_week: istDayOfWeek(new Date(`${postDate}T12:00:00+05:30`)), next_reset_at: nextIstMidnightIso(), sync: syncResult, ...buildDailyBrandRoster({ dailyRows: fresh, accountGroups: groups || [], connections: connections || [], targets: targets || [], includeActiveRoster: canUsePrivateBrandData(req.user) }) }); }

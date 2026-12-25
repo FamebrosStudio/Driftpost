@@ -6,7 +6,7 @@ import {
 } from './daily-posting.js';
 
 const GRAPH = 'https://graph.facebook.com/v26.0';
-const timeout = (ms = 12000) => ({ signal: AbortSignal.timeout(ms) });
+const timeout = (ms = 5000) => ({ signal: AbortSignal.timeout(ms) });
 
 // Each fetcher returns IST-today feed posts: {external_id, url, caption, content_type}.
 export async function fetchYouTubeUploadsToday({ channelId, accessToken, date, fetchImpl = fetch }) {
@@ -63,30 +63,31 @@ export async function syncDailyForUser(supabase, userId, { date = istDateString(
     .select('id, platform, platform_account_id, account_name, encrypted_tokens, token_expires_at')
     .eq('user_id', userId).in('platform', Object.keys(FETCHERS));
   if (error) throw error;
-  let checked = 0; let recorded = 0; const byPlatform = {}; const errors = [];
-  for (const conn of connections || []) {
+  const results = await Promise.allSettled((connections || []).map(async (conn) => {
     const platform = normalizeDailyPlatform(conn.platform);
-    try {
-      const tokens = decryptJson(conn.encrypted_tokens) || {};
-      if (platform === 'youtube' && tokens.refresh_token) {
-        try { tokens.access_token = await validAccessToken(supabase, conn); } catch { /* fall through */ }
-      }
-      if (!tokens.access_token) continue;
-      const media = await FETCHERS[platform](conn, tokens, date, fetchImpl);
-      checked += 1;
-      byPlatform[platform] = (byPlatform[platform] || 0) + media.length;
-      const resolved = resolveBrandForPublish({ accountName: conn.account_name, connectionId: conn.id, accountGroups });
-      for (const item of media) {
-        await recordDailyBrandPost(supabase, {
-          userId, brandKey: resolved.brandKey, brandName: resolved.brandName,
-          platform, contentType: item.content_type, accountName: conn.account_name,
-          connectionId: conn.id, url: item.url, caption: item.caption,
-          contentHash: buildContentHash({ caption: item.caption }), source: 'direct',
-          date, externalId: String(item.external_id),
-        });
-        recorded += 1;
-      }
-    } catch (e) { errors.push(`${platform}: ${String(e?.message || e).slice(0, 120)}`); }
-  }
+    const tokens = decryptJson(conn.encrypted_tokens) || {};
+    if (platform === 'youtube' && tokens.refresh_token) {
+      try { tokens.access_token = await validAccessToken(supabase, conn); } catch { /* fall through */ }
+    }
+    if (!tokens.access_token) return { platform, checked: 0, recorded: 0 };
+    const media = await FETCHERS[platform](conn, tokens, date, fetchImpl);
+    const resolved = resolveBrandForPublish({ accountName: conn.account_name, connectionId: conn.id, accountGroups });
+    for (const item of media) {
+      await recordDailyBrandPost(supabase, {
+        userId, brandKey: resolved.brandKey, brandName: resolved.brandName,
+        platform, contentType: item.content_type, accountName: conn.account_name,
+        connectionId: conn.id, url: item.url, caption: item.caption,
+        contentHash: buildContentHash({ caption: item.caption }), source: 'direct',
+        date, externalId: String(item.external_id),
+      });
+    }
+    return { platform, checked: 1, recorded: media.length };
+  }));
+  let checked = 0; let recorded = 0; const byPlatform = {}; const errors = [];
+  results.forEach((r, i) => {
+    const platform = normalizeDailyPlatform((connections || [])[i]?.platform);
+    if (r.status === 'fulfilled') { checked += r.value.checked; recorded += r.value.recorded; byPlatform[platform] = (byPlatform[platform] || 0) + r.value.recorded; }
+    else errors.push(`${platform}: ${String(r.reason?.message || r.reason).slice(0, 120)}`);
+  });
   return { date, checked, recorded, by_platform: byPlatform, errors };
 }

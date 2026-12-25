@@ -52,24 +52,26 @@ export default function DailyPostingPage({ session, onNavigate, onSignOut }) {
   const token = session?.access_token || '';
   const isToday = date === todayIstDate();
 
-  const load = useCallback(async (targetDate = date, { sync = false } = {}) => {
+  const load = useCallback(async (targetDate = date, { sync = false, background = false } = {}) => {
     if (!token) return;
-    setLoading(true);
-    setError('');
+    if (!background) { setLoading(true); setError(''); }
     try {
-      const res = await api(`/api/daily-posting?date=${encodeURIComponent(targetDate)}${sync ? '&sync=1' : ''}`, token);
+      const res = await api(`/api/daily-posting?date=${encodeURIComponent(targetDate)}${sync ? '&sync=1' : '&sync=0'}`, token);
       setData(res);
       setCountdown(formatResetCountdown(res.next_reset_at));
-      if (res.storage_warning) setError(res.storage_warning);
+      if (res.storage_warning && !background) setError(res.storage_warning);
     } catch (e) {
-      setError(e?.message || 'Could not load daily posting status.');
+      if (!background) setError(e?.message || 'Could not load daily posting status.');
     } finally {
-      setLoading(false);
+      if (!background) setLoading(false);
     }
   }, [token, date]);
 
+  // Fast first paint (no sync), then refresh in the background once sync lands.
   useEffect(() => {
-    void load(date);
+    void load(date, { sync: false });
+    const t = window.setTimeout(() => { if (date === todayIstDate()) void load(date, { sync: true, background: true }); }, 1500);
+    return () => window.clearTimeout(t);
   }, [date, load]);
 
   // Auto-reset in the browser right when 12:00 AM IST arrives
