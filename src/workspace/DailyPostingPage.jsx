@@ -255,7 +255,7 @@ export default function DailyPostingPage({ session, onNavigate, onSignOut }) {
                           return (
                             <span key={pf} className={`dp-daily-pf ${st}`}>
                               <button type="button" title={`Toggle one manual ${pf} post for ${brand.brand_name}`} disabled={togglingKey === `${brand.brand_key}:${pf}`} onClick={() => void toggleBrand(brand, pf)}><strong>{c}/{t}</strong> {pf}</button>
-                              <i aria-hidden="true" />
+                              <i aria-hidden="true">·</i>
                               <select aria-label={`${brand.brand_name} daily ${pf} target`} value={t} onChange={(e) => void saveTarget(e.target.value, pf)}>
                                 {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}/day</option>)}
                               </select>
