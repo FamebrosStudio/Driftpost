@@ -39,6 +39,53 @@ function formatIstTime(iso) {
   }
 }
 
+function recomputeBrandAndSummary(prevData, brandKey, mutateBrand) {
+  if (!prevData || !Array.isArray(prevData.brands)) return prevData;
+  const brands = prevData.brands.map((b) => {
+    if (b.brand_key !== brandKey) return b;
+    const next = mutateBrand({
+      ...b,
+      counts: { ...(b.counts || {}) },
+      targets: { ...(b.targets || {}) },
+      platform_status: { ...(b.platform_status || {}) },
+      remaining_by_platform: { ...(b.remaining_by_platform || {}) },
+      entries: Array.isArray(b.entries) ? [...b.entries] : [],
+    });
+    const platforms = next.connected_platforms || [];
+    for (const pf of ['instagram', 'youtube', 'facebook', 'x']) {
+      const c = next.counts[pf] ?? 0;
+      const t = next.targets[pf] ?? 1;
+      next.platform_status[pf] = c >= t ? 'complete' : c > 0 ? 'in_progress' : 'pending';
+      next.remaining_by_platform[pf] = Math.max(0, t - c);
+    }
+    next.instagram_count = next.counts.instagram ?? 0;
+    next.daily_target = next.targets.instagram ?? 1;
+    next.remaining = next.remaining_by_platform.instagram ?? 0;
+    next.status = !platforms.length ? 'pending'
+      : platforms.every((pf) => next.platform_status[pf] === 'complete') ? 'complete'
+      : platforms.some((pf) => (next.counts[pf] ?? 0) > 0) ? 'in_progress' : 'pending';
+    return next;
+  });
+  const complete = brands.filter((b) => b.status === 'complete').length;
+  const inProgress = brands.filter((b) => b.status === 'in_progress').length;
+  const posts = brands.reduce((n, b) => n + Object.values(b.counts || {}).reduce((a, c) => a + c, 0), 0);
+  const targets = brands.reduce((n, b) => n + (b.connected_platforms || []).reduce((a, pf) => a + (b.targets?.[pf] || 0), 0), 0);
+  return {
+    ...prevData,
+    brands,
+    summary: {
+      ...(prevData.summary || {}),
+      total: brands.length,
+      complete,
+      posted: complete,
+      in_progress: inProgress,
+      pending: brands.length - complete - inProgress,
+      posts,
+      targets,
+    },
+  };
+}
+
 export default function DailyPostingPage({ session, onNavigate, onSignOut }) {
   const [date, setDate] = useState(todayIstDate);
   const [filter, setFilter] = useState('all');
@@ -90,10 +137,25 @@ export default function DailyPostingPage({ session, onNavigate, onSignOut }) {
   }, [date, isToday, data?.next_reset_at]);
 
   const toggleBrand = async (brand, platform = 'instagram') => {
-    if (!token || togglingKey) return;
-    const nextPosted = (brand.counts?.[platform] ?? 0) < (brand.targets?.[platform] ?? 1);
-    setTogglingKey(`${brand.brand_key}:${platform}`);
+    if (!token) return;
+    const currentCount = brand.counts?.[platform] ?? 0;
+    const currentTarget = brand.targets?.[platform] ?? 1;
+    const nextPosted = currentCount < currentTarget;
+    const prevSnapshot = data;
     setError('');
+    setData((prev) => recomputeBrandAndSummary(prev, brand.brand_key, (b) => {
+      if (nextPosted) {
+        b.counts[platform] = (b.counts[platform] ?? 0) + 1;
+        b.entries.push({ platform, content_type: 'manual', source: 'manual', published_at: new Date().toISOString() });
+        b.posted_at = new Date().toISOString();
+      } else {
+        const kept = b.entries.filter((e) => !(e.platform === platform && e.source === 'manual'));
+        const removed = b.entries.length - kept.length;
+        b.entries = kept;
+        b.counts[platform] = Math.max(0, (b.counts[platform] ?? 0) - Math.max(1, removed));
+      }
+      return b;
+    }));
     try {
       await api('/api/daily-posting/toggle', token, {
         method: 'POST',
@@ -104,46 +166,55 @@ export default function DailyPostingPage({ session, onNavigate, onSignOut }) {
           posted: nextPosted,
         },
       });
-      await load(date);
     } catch (e) {
+      setData(prevSnapshot);
       setError(e?.message || 'Could not update brand status.');
-    } finally {
-      setTogglingKey('');
     }
   };
 
   const saveTarget = useCallback(async (brand, value, platform = 'instagram') => {
     if (!token) return;
+    const nextTarget = Math.min(10, Math.max(1, Number(value) || 1));
+    const prevSnapshot = data;
     setError('');
+    setData((prev) => recomputeBrandAndSummary(prev, brand.brand_key, (b) => {
+      b.targets[platform] = nextTarget;
+      return b;
+    }));
     try {
       await api('/api/daily-posting/target', token, {
         method: 'POST',
-        body: { brand_key: brand.brand_key, brand_name: brand.brand_name, platform, daily_target: Number(value) },
+        body: { brand_key: brand.brand_key, brand_name: brand.brand_name, platform, daily_target: nextTarget },
       });
-      await load(date);
     } catch (e) {
+      setData(prevSnapshot);
       setError(e?.message || 'Could not save daily target.');
     }
-  }, [token, date, load]);
+  }, [token, data]);
 
   const toggleBrandRow = async (brand) => {
     const platforms = brand.connected_platforms || [];
-    if (!token || togglingKey || !platforms.length) return;
+    if (!token || !platforms.length) return;
     if (brand.status === 'complete') {
-      setTogglingKey(`${brand.brand_key}:all`);
+      const prevSnapshot = data;
       setError('');
-      try {
+      setData((prev) => recomputeBrandAndSummary(prev, brand.brand_key, (b) => {
         for (const pf of platforms) {
-          await api('/api/daily-posting/toggle', token, {
-            method: 'POST',
-            body: { date, platform: pf, brand_key: brand.brand_key, brand_name: brand.brand_name, posted: false },
-          });
+          const kept = b.entries.filter((e) => !(e.platform === pf && e.source === 'manual'));
+          const removed = b.entries.length - kept.length;
+          b.entries = kept;
+          b.counts[pf] = Math.max(0, (b.counts[pf] ?? 0) - Math.max(1, removed));
         }
-        await load(date);
+        return b;
+      }));
+      try {
+        await Promise.all(platforms.map((pf) => api('/api/daily-posting/toggle', token, {
+          method: 'POST',
+          body: { date, platform: pf, brand_key: brand.brand_key, brand_name: brand.brand_name, posted: false },
+        })));
       } catch (e) {
+        setData(prevSnapshot);
         setError(e?.message || 'Could not update brand status.');
-      } finally {
-        setTogglingKey('');
       }
       return;
     }

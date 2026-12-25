@@ -1896,7 +1896,7 @@ app.get('/api/daily-posting', requireUser, connectionsLimit, burstLimit, async (
   }
 });
 
-app.post('/api/daily-posting/toggle', requireUser, strictBurstLimit, async (req, res) => {
+app.post('/api/daily-posting/toggle', requireUser, burstLimit, async (req, res) => {
   try {
     const postDate = normalizePostDate(req.body?.date);
     const brandName = String(req.body?.brand_name || '').trim().slice(0, 140);
@@ -1935,7 +1935,7 @@ app.post('/api/daily-posting/toggle', requireUser, strictBurstLimit, async (req,
   }
 });
 
-app.post('/api/daily-posting/target', requireUser, strictBurstLimit, async (req, res) => {
+app.post('/api/daily-posting/target', requireUser, burstLimit, async (req, res) => {
   try {
     const brandName = String(req.body?.brand_name || '').trim().slice(0, 140);
     const brandKey = normalizeBrandKey(req.body?.brand_key || brandName);
