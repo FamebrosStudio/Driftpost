@@ -26,10 +26,11 @@ import { useDevice } from '../utils/device.js';
 import { isSfxEnabled, setSfxEnabled } from '../utils/sfx.js';
 import { CURSOR_STYLES, getCursorStyle, setCursorStyle } from '../utils/interactivePhysics.js';
 import './workspace.css';
+import './posting-schedules.css';
 import '../ios-polish.css';
 
 const NAV_GROUPS = [
-  { label: 'Publishing desk', items: [['home', 'Overview', 'home'], ['create', 'Compose', 'plus'], ['daily-posting', 'Daily posting', 'review'], ['calendar', 'Calendar', 'calendar'], ['history', 'History', 'clock']] },
+  { label: 'Publishing desk', items: [['home', 'Overview', 'home'], ['create', 'Compose', 'plus'], ['daily-posting', 'Daily posting', 'review'], ['schedules', 'Schedules', 'calendar'], ['calendar', 'Calendar', 'calendar'], ['history', 'History', 'clock']] },
   { label: 'Insights & tools', items: [['analytics', 'Analytics', 'chart'], ['automations', 'Automations', 'bolt']] },
   { label: 'Workspace', items: [['accounts', 'Accounts', 'users']] },
   { label: 'Studio', gated: true, items: [['team-video', 'Team video', 'video'], ['team-video-review', 'Video review', 'review'], ['feed-it', 'Feed It', 'feed']] },
@@ -642,6 +643,9 @@ export function DashboardPage({ session, onNavigate, onCreate, onSignOut }) {
 export function CalendarPage({ session, onNavigate, onCreate, onSignOut }) {
   const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [rows, setRows] = useState([]);
+  const [brandSchedules, setBrandSchedules] = useState([]);
+  const [selectedBrand, setSelectedBrand] = useState('');
+  const [scheduleWarning, setScheduleWarning] = useState('');
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState('');
@@ -672,10 +676,22 @@ export function CalendarPage({ session, onNavigate, onCreate, onSignOut }) {
       .catch((error) => { if (active) setConnectionsError(error.message || 'Could not load connected accounts.'); });
     return () => { active = false; };
   }, [session.access_token]);
+  useEffect(() => {
+    let active = true;
+    setBrandSchedules([]); setScheduleWarning('');
+    api(`/api/brand-schedule/monthly?year=${month.getFullYear()}&month=${month.getMonth() + 1}`, session.access_token)
+      .then((data) => { if (active) setBrandSchedules(data.brands || []); })
+      .catch(() => { if (active) setScheduleWarning('Brand schedule overlay is unavailable.'); });
+    return () => { active = false; };
+  }, [session.access_token, month]);
   const byDate = useMemo(() => rows.reduce((map, row) => { const key = localIso(new Date(row.scheduled_at)); (map[key] ||= []).push(row); return map; }, {}), [rows]);
   const dates = Array.from({ length: 42 }, (_, i) => { const d = new Date(gridStart); d.setDate(gridStart.getDate() + i); return d; });
-  const dayRows = byDate[selected] || [];
-  const changeMonth = (delta) => { const next = new Date(month.getFullYear(), month.getMonth() + delta, 1); setMonth(next); setSelected(localIso(next)); };
+  const scheduledBrands = brandSchedules.filter((b) => b.calendar.some((c) => c.date === selected && c.isScheduled));
+  const selectedPlan = brandSchedules.find((b) => b.brand_key === selectedBrand);
+  const selectedCell = selectedPlan?.calendar.find((c) => c.date === selected);
+  const dayRows = (byDate[selected] || []).filter((r) => !selectedBrand ||
+    r.brand_key === selectedBrand || r.body?.brand_key === selectedBrand);
+  const changeMonth = (delta) => { const next = new Date(month.getFullYear(), month.getMonth() + delta, 1); setMonth(next); setSelected(localIso(next)); setSelectedBrand(''); };
   const cancel = async (id) => { setBusy(id); try { await cancelSchedule(session.access_token, id); setRows((old) => old.filter((r) => r.id !== id)); setNotice('Scheduled post cancelled.'); } catch (e) { setNotice(e.message || 'Could not cancel this post.'); } finally { setBusy(''); } };
   const move = async (event, day) => {
     event.preventDefault();
@@ -710,12 +726,27 @@ export function CalendarPage({ session, onNavigate, onCreate, onSignOut }) {
   return <PageFrame page="calendar" onNavigate={onNavigate} email={session.user?.email} user={session.user} onSignOut={onSignOut} eyebrow="Plan ahead" title="Calendar" intro="Plan individual posts or build one campaign with a shared caption and separate media for every account." action={<div className="ws-calendar-heading-actions"><BorderGlow className="btn-glow ws-btn-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.3} glowRadius={22}><button className="ws-secondary" onClick={() => onCreate(selected)}><Icon name="plus" size={15} /> Single post</button></BorderGlow><BorderGlow className="btn-glow ws-btn-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.3} glowRadius={22}><button className="ws-primary" onClick={() => setCampaignOpen((open) => !open)}><Icon name="plus" size={15} /> Multi-account campaign</button></BorderGlow></div>}>
     {connectionsError && <div className="ws-inline-state" role="status">{connectionsError}</div>}
     {campaignOpen && <CampaignComposer session={session} accounts={connections} day={selected} onClose={() => setCampaignOpen(false)} onSaved={() => setReloadTick((n) => n + 1)} />}
-    <BorderGlow className="bg-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.12} glowRadius={22}><section className="ws-panel ws-calendar-panel"><div className="ws-calendar-toolbar"><div><h2>{month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</h2><span className="ws-legend"><i /> Scheduled</span></div><div className="ws-month-actions"><button aria-label="Previous month" onClick={() => changeMonth(-1)}><Icon name="arrowLeft" size={15} /></button><button onClick={() => { const now = new Date(); setMonth(new Date(now.getFullYear(), now.getMonth(), 1)); setSelected(localIso(now)); }}>Today</button><button aria-label="Next month" onClick={() => changeMonth(1)}><Icon name="arrowRight" size={15} /></button></div></div>
+    <BorderGlow className="bg-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.12} glowRadius={22}><section className="ws-panel ws-calendar-panel"><div className="ws-calendar-toolbar"><div><h2>{month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</h2><span className="ws-legend"><i /> Scheduled</span></div><div className="ws-month-actions"><button aria-label="Previous month" onClick={() => changeMonth(-1)}><Icon name="arrowLeft" size={15} /></button><button onClick={() => { const now = new Date(); setMonth(new Date(now.getFullYear(), now.getMonth(), 1)); setSelected(localIso(now)); setSelectedBrand(''); }}>Today</button><button aria-label="Next month" onClick={() => changeMonth(1)}><Icon name="arrowRight" size={15} /></button></div></div>
       <div className="ws-calendar-grid ws-weekdays">{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => <span key={d}>{d}</span>)}</div>
-      <div className="ws-calendar-grid ws-days">{dates.map((date) => { const key = localIso(date); const items = byDate[key] || []; const today = key === localIso(new Date()); return <button key={key} className={`ws-day ${date.getMonth() === month.getMonth() ? '' : 'outside'} ${selected === key ? 'selected' : ''} ${today ? 'today' : ''}`} onClick={() => setSelected(key)} onDragOver={(event) => event.preventDefault()} onDrop={(event) => move(event, key)} title="Drop a scheduled post here to move it to this date"><span className="ws-day-number">{date.getDate()}</span>{items.slice(0, 2).map((item) => <span className={`ws-event ${item.status} ${item.status === 'scheduled' ? 'draggable' : ''}`} key={item.id} draggable={item.status === 'scheduled'} onDragStart={(event) => { event.dataTransfer.setData('text/plain', item.id); event.dataTransfer.effectAllowed = 'move'; }} title={`${platformName(item.platform)} · Drag to another date to reschedule`}><BrandIcon id={item.platform} size={12} /><b>{platformName(item.platform)}</b></span>)}{items.length > 2 && <small className="ws-more">+{items.length - 2} more</small>}</button>; })}</div>
+      <div className="ws-calendar-grid ws-days">{dates.map((date) => { const key = localIso(date); const items = byDate[key] || []; const today = key === localIso(new Date()); return <div role="button" tabIndex={0} key={key} className={`ws-day ${date.getMonth() === month.getMonth() ? '' : 'outside'} ${selected === key ? 'selected' : ''} ${today ? 'today' : ''}`} onClick={() => { setSelected(key); setSelectedBrand(''); }} onKeyDown={(e) => {
+        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setSelected(key); setSelectedBrand(''); }
+      }} onDragOver={(event) => event.preventDefault()} onDrop={(event) => move(event, key)} title="Drop a scheduled post here to move it to this date"><span className="ws-day-number">{date.getDate()}</span>
+      {brandSchedules.filter((b) => b.calendar.some((c) => c.date === key && c.isScheduled)).slice(0, 3).map((b) =>
+        <button type="button" key={b.brand_key} className="ws-event" title={b.brand_name}
+          onClick={(e) => { e.stopPropagation(); setSelected(key); setSelectedBrand(b.brand_key); }}>● {b.brand_name}</button>)}
+      {items.slice(0, 2).map((item) => <span className={`ws-event ${item.status} ${item.status === 'scheduled' ? 'draggable' : ''}`} key={item.id} draggable={item.status === 'scheduled'} onDragStart={(event) => { event.dataTransfer.setData('text/plain', item.id); event.dataTransfer.effectAllowed = 'move'; }} title={`${platformName(item.platform)} · Drag to another date to reschedule`}><BrandIcon id={item.platform} size={12} /><b>{platformName(item.platform)}</b></span>)}{items.length > 2 && <small className="ws-more">+{items.length - 2} more</small>}</div>; })}</div>
+      {scheduleWarning && <div className="ws-inline-state">{scheduleWarning}</div>}
       {loading && <div className="ws-inline-state">Loading schedule…</div>}{notice && <div className="ws-inline-state" role="status">{notice}</div>}
     </section></BorderGlow>
     <BorderGlow className="bg-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.12} glowRadius={22}><section className="ws-panel ws-day-panel"><div className="ws-panel-head"><div><span className="ws-eyebrow">Selected day</span><h2>{new Date(`${selected}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</h2></div><BorderGlow className="btn-glow ws-btn-glow" backgroundColor="#09090b" borderRadius={0} glowColor="199 95 74" colors={['#fafafa', '#d4d4d8', '#fafafa']} fillOpacity={0.3} glowRadius={22}><button className="ws-secondary" onClick={() => onCreate(selected)}><Icon name="plus" size={14} /> Plan for this day</button></BorderGlow></div>
+      {!!scheduledBrands.length && <div className="ps-actions">
+        <button onClick={() => setSelectedBrand('')}>All brands</button>
+        {scheduledBrands.map((b) => <button key={b.brand_key} aria-pressed={selectedBrand === b.brand_key}
+          onClick={() => setSelectedBrand(b.brand_key)}>{b.brand_name}</button>)}
+      </div>}
+      {selectedPlan && <div className="ws-inline-state"><b>{selectedPlan.brand_name}</b> · {selectedCell?.status || 'off'}
+        {(selectedCell?.entries || []).map((e, i) => <span key={i}> · {e.platform} {e.content_type}</span>)}
+      </div>}
       {!dayRows.length ? <div className="ws-empty compact"><b>{loading ? 'Checking your schedule…' : 'Nothing planned for this day'}</b><small>Choose another date or create a post to get started.</small></div> : <div className="ws-upcoming">{dayRows.map((row) => { const needsApproval = row.body?.approval_status === 'pending'; return <div className="ws-upcoming-row" key={row.id}><span className="ws-icon"><BrandIcon id={row.platform} size={17} /></span><div><b>{platformName(row.platform)} <em className={`ws-status ${needsApproval ? 'approval-needed' : row.status}`}>{needsApproval ? 'Needs approval' : row.status}</em></b><small>{row.body?.text || row.body?.caption || 'Scheduled post'}</small></div><time>{new Date(row.scheduled_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</time>{['scheduled', 'publishing'].includes(row.status) && <button className="ws-cancel" disabled={busy === row.id} onClick={() => cancel(row.id)}>{busy === row.id ? '…' : 'Cancel'}</button>}</div>; })}</div>}
     </section></BorderGlow>
     <footer className="ws-footnote">Scheduled posts publish automatically at the selected time. Past, failed, and cancelled items remain available in History.</footer>

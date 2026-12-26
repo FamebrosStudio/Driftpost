@@ -37,7 +37,7 @@ const PARALLEL_SAFE_TOOLS = new Set([
   'driftpost_search_web',
 ]);
 const WORKSPACE_PAGES = new Set([
-  'home', 'create', 'daily-posting', 'calendar', 'analytics', 'automations', 'history', 'accounts', 'settings', 'team-video', 'feed-it',
+  'home', 'create', 'daily-posting', 'schedules', 'calendar', 'analytics', 'automations', 'history', 'accounts', 'settings', 'team-video', 'feed-it',
 ]);
 
 const webSearchTool = {

@@ -66,6 +66,7 @@ import {
 } from './daily-posting.js';
 import { syncInstagramDailyForUser } from './instagram-daily-sync.js';
 import { syncDailyForUser } from './platform-daily-sync.js';
+import { enrichRoster, registerBrandScheduleRoutes } from './brand-schedule-routes.js';
 import { fetchInstagramAnalytics, generateInstagramAiExplanation } from './instagram-analytics.js';
 
 const required = ['FRONTEND_URL', 'SUPABASE_URL', 'SUPABASE_SECRET_KEY', 'TOKEN_ENCRYPTION_KEY', 'STATE_SIGNING_SECRET'];
@@ -1840,6 +1841,9 @@ app.post('/api/notifications/brand-events/dismiss-all', requireUser, strictBurst
 });
 
 // --- Synced Account Groups (Stage 1 + Google Drive & Team Video filename routing) ---
+registerBrandScheduleRoutes(app, { db: supabase, requireUser, burstLimit,
+  normalizeBrandKey, buildDailyBrandRoster, canUsePrivateBrandData });
+
 app.get('/api/daily-posting', requireUser, connectionsLimit, burstLimit, async (req, res) => {
   try {
     const postDate = normalizePostDate(req.query?.date);
@@ -1868,7 +1872,7 @@ app.get('/api/daily-posting', requireUser, connectionsLimit, burstLimit, async (
       } catch (e) { syncResult = { date: postDate, checked: 0, recorded: 0, errors: [String(e?.message || e).slice(0, 160)] }; }
       if (syncResult.recorded) {
         const { data: fresh } = await supabase.from('daily_brand_posts').select('*').eq('user_id', req.user.id).eq('post_date', postDate);
-        if (fresh) { try { return res.json({ date: postDate, timezone: DAILY_POSTING_TIMEZONE, day_of_week: istDayOfWeek(new Date(`${postDate}T12:00:00+05:30`)), next_reset_at: nextIstMidnightIso(), sync: syncResult, ...buildDailyBrandRoster({ dailyRows: fresh, accountGroups: groups || [], connections: connections || [], targets: targets || [], includeActiveRoster: canUsePrivateBrandData(req.user) }) }); } catch (e) { /* fall through to safe roster below */ } }
+        if (fresh) { try { return res.json({ date: postDate, timezone: DAILY_POSTING_TIMEZONE, day_of_week: istDayOfWeek(new Date(`${postDate}T12:00:00+05:30`)), next_reset_at: nextIstMidnightIso(), sync: syncResult, ...await enrichRoster(supabase, req.user.id, buildDailyBrandRoster({ dailyRows: fresh, accountGroups: groups || [], connections: connections || [], targets: targets || [], includeActiveRoster: canUsePrivateBrandData(req.user) }), postDate) }); } catch (e) { /* fall through to safe roster below */ } }
       }
     }
     let roster;
@@ -1890,7 +1894,7 @@ app.get('/api/daily-posting', requireUser, connectionsLimit, burstLimit, async (
       next_reset_at: nextIstMidnightIso(),
       sync: syncResult,
       ...(dailyErr ? { storage_warning: 'Run Supabase migrations 024 and 026 to save daily counts.' } : {}),
-      ...roster,
+      ...await enrichRoster(supabase, req.user.id, roster, postDate),
     });
   } catch (e) {
     res.status(500).json({ error: e?.message || 'Could not load daily posting status.', debug: String(e?.stack || e).slice(0, 400) });
@@ -2629,6 +2633,7 @@ app.post('/api/ai/captions', requireUser, requireCaptionAiAccess, (req, res, nex
           brandId: brandRecord?.id || requestedBrandId,
           brief: req.body?.summary,
           transcript,
+          excludeLastFrame: true,
         });
         if (videoCoverFrameIndex === null) videoCoverSelectionWarning = 'AI could not select a cover frame; a balanced middle frame will be used.';
       } catch (error) {
@@ -3157,7 +3162,7 @@ app.get('/api/intake/drive/jobs', requireUser, async (req, res) => {
   res.json({ jobs: data || [], ...(scanError ? { scan_error: scanError } : {}) });
 });
 
-app.post('/api/intake/direct', requireUser, upload.fields([{ name: 'media', maxCount: 10 }, { name: 'cover', maxCount: 1 }]), async (req, res) => {
+app.post('/api/intake/direct', requireUser, upload.fields([{ name: 'media', maxCount: 20 }, { name: 'cover', maxCount: 1 }]), async (req, res) => {
   const mediaFiles = Array.isArray(req.files?.media) ? req.files.media : [];
   const coverFile = Array.isArray(req.files?.cover) ? req.files.cover[0] || null : null;
   if (!canUsePrivateBrandData(req.user)) {
@@ -3198,7 +3203,7 @@ app.post('/api/intake/direct', requireUser, upload.fields([{ name: 'media', maxC
   }
 });
 
-app.post('/api/intake/preview-captions', requireUser, upload.fields([{ name: 'images', maxCount: 10 }, { name: 'video', maxCount: 1 }]), async (req, res) => {
+app.post('/api/intake/preview-captions', requireUser, upload.fields([{ name: 'images', maxCount: 20 }, { name: 'video', maxCount: 1 }]), async (req, res) => {
   const imageFiles = Array.isArray(req.files?.images) ? req.files.images : [];
   const videoFile = Array.isArray(req.files?.video) ? req.files.video[0] || null : null;
   const cleanup = async () => {
@@ -3724,9 +3729,9 @@ app.post('/api/publish', requireUser, publishRequestBurstLimit, publishQueueLimi
       await cleanup();
       return res.status(400).json({ error: 'No uploaded media was found. Re-upload the media and try again.' });
     }
-    if (platform === 'instagram' && count > 10) {
+    if (platform === 'instagram' && count > 20) {
       await cleanup();
-      return res.status(400).json({ error: 'Instagram publishing supports up to 10 carousel slides.' });
+      return res.status(400).json({ error: 'Instagram publishing supports up to 20 carousel slides.' });
     }
     if (platform === 'facebook' && count > 20) {
       await cleanup();
@@ -3738,7 +3743,7 @@ app.post('/api/publish', requireUser, publishRequestBurstLimit, publishQueueLimi
     }
     if (count > 1 && req.body.mediaType0?.startsWith('video/')) {
       await cleanup();
-      return res.status(400).json({ error: 'Carousel takes photos only (2-10). Post videos one at a time.' });
+      return res.status(400).json({ error: 'Carousel takes photos only (2-20). Post videos one at a time.' });
     }
   }
   const collaboratorError = instagramCollaboratorError(platform, req.body);
@@ -3757,9 +3762,9 @@ app.post('/api/publish', requireUser, publishRequestBurstLimit, publishQueueLimi
       return res.status(400).json({ error: 'Covers must be valid JPEG images no larger than 5 MB.' });
     }
   }
-  if (platform === 'instagram' && files.length > 10) {
+  if (platform === 'instagram' && files.length > 20) {
     await cleanup();
-    return res.status(400).json({ error: 'Instagram publishing supports up to 10 carousel slides.' });
+    return res.status(400).json({ error: 'Instagram publishing supports up to 20 carousel slides.' });
   }
   if (platform === 'facebook' && files.length > 20) {
     await cleanup();
@@ -3825,7 +3830,7 @@ app.post('/api/publish', requireUser, publishRequestBurstLimit, publishQueueLimi
   const vidCount = files.filter((f) => String(f.mimetype || '').startsWith('video/')).length;
   if (files.length > 1 && vidCount > 0 && (platform === 'instagram' || platform === 'facebook')) {
     await cleanup();
-    return res.status(400).json({ error: 'Carousel takes photos only (2-10). Post videos one at a time.' });
+    return res.status(400).json({ error: 'Carousel takes photos only (2-20). Post videos one at a time.' });
   }
   if (platform === 'x' && files.length > 4) {
     await cleanup();
@@ -4567,7 +4572,7 @@ async function runWithConcurrency(items, concurrency, worker) {
 }
 
 function validateMedia(platform, files) {
-  if (platform === 'instagram' && files.length > 10) return 'Instagram publishing supports up to 10 carousel slides.';
+  if (platform === 'instagram' && files.length > 20) return 'Instagram publishing supports up to 20 carousel slides.';
   if (platform === 'facebook' && files.length > 20) return 'Facebook allows up to 20 photos per carousel.';
   if (platform === 'x' && files.length > 4) return 'X allows up to 4 media attachments.';
   if (platform === 'youtube' && files.length > 1) return 'YouTube accepts one video per post.';
@@ -4582,7 +4587,7 @@ function validateMedia(platform, files) {
   const imgCount = files.filter((f) => String(f.mimetype || '').startsWith('image/')).length;
   const vidCount = files.filter((f) => String(f.mimetype || '').startsWith('video/')).length;
   if (files.length > 1 && vidCount > 0 && (platform === 'instagram' || platform === 'facebook')) {
-    return `Carousel takes photos only (2-${platform === 'instagram' ? 10 : 20}). Post videos one at a time.`;
+    return 'Carousel takes photos only (2-20). Post videos one at a time.';
   }
   if (platform === 'x' && files.length > 4) return 'X allows up to 4 photos per post';
   return null;

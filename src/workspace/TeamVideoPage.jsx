@@ -261,7 +261,7 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
     const videos = incoming.filter((item) => item.type?.startsWith('video/'));
     const images = incoming.filter((item) => item.type?.startsWith('image/'));
     if (videos.length && images.length) {
-      setError('Choose either one video or up to 10 carousel images — not both together.');
+      setError('Choose either one video or up to 20 carousel images — not both together.');
       return;
     }
     if (videos.length) {
@@ -276,8 +276,8 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
       setMediaFiles([videos[0]]);
       resetCoverState();
     } else if (images.length) {
-      if (images.length > 10) {
-        setError('Carousels support up to 10 images per post.');
+      if (images.length > 20) {
+        setError('Carousels support up to 20 images per post.');
         return;
       }
       const oversized = images.find((img) => img.size > 10 * 1024 * 1024);
@@ -328,7 +328,7 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
     setError('');
     setNotice('');
     if (!isAiAccount(session.user?.email)) return setError('This private team workflow is not available for this account.');
-    if (!mediaFiles.length) return setError('Choose a video or up to 10 carousel images first.');
+    if (!mediaFiles.length) return setError('Choose a video or up to 20 carousel images first.');
     if (!effectiveAccountGroupId && instructionGroupMatches.length > 1) return setError('Your instructions mention multiple saved groups. Choose one target group from the selector.');
 
     setUploading(true);
@@ -477,7 +477,7 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
                 </b>
                 <small>
                   {!mediaFiles.length
-                    ? 'Video (MP4, MOV, WebM · up to 400 MB) or 1–10 Images (JPG, PNG, WebP)'
+                    ? 'Video (MP4, MOV, WebM · up to 400 MB) or 1–20 Images (JPG, PNG, WebP)'
                     : isVideoSelection
                       ? `${(file.size / 1024 / 1024).toFixed(1)} MB · ${file.type || 'video'}`
                       : mediaFiles.map((item) => item.name).join(' · ')}
@@ -508,8 +508,70 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
                 <button type="button" onClick={() => folderInputRef.current?.click()}>
                   Choose image folder
                 </button>
-                <small>Select a folder containing up to 10 carousel images.</small>
+                <small>Select a folder containing up to 20 carousel images.</small>
               </div>
+
+              {!isVideoSelection && mediaFiles.length > 1 && (
+                <div className="team-carousel-sorter">
+                  <div className="team-carousel-sorter-head">
+                    <strong>Carousel slide order ({mediaFiles.length}/20)</strong>
+                    <small>Drag or use ← / → to set Slide 1 through Slide {mediaFiles.length}.</small>
+                  </div>
+                  <div className="team-carousel-strip">
+                    {mediaFiles.map((item, idx) => (
+                      <div
+                        key={`${item.name}-${item.size}-${idx}`}
+                        className="team-carousel-slide"
+                        draggable
+                        onDragStart={(e) => { try { e.dataTransfer.setData('text/plain', String(idx)); } catch {} }}
+                        onDragOver={(e) => e.preventDefault()}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          const from = Number(e.dataTransfer.getData('text/plain'));
+                          if (Number.isInteger(from) && from >= 0 && from < mediaFiles.length && from !== idx) {
+                            setMediaFiles((prev) => {
+                              const next = [...prev];
+                              const [moved] = next.splice(from, 1);
+                              next.splice(idx, 0, moved);
+                              return next;
+                            });
+                          }
+                        }}
+                      >
+                        <span className="team-carousel-num">#{idx + 1}</span>
+                        <span className="team-carousel-name" title={item.name}>{item.name}</span>
+                        <div className="team-carousel-btns">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            aria-label={`Move slide ${idx + 1} left`}
+                            onClick={() => setMediaFiles((prev) => {
+                              const next = [...prev];
+                              [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                              return next;
+                            })}
+                          >←</button>
+                          <button
+                            type="button"
+                            disabled={idx === mediaFiles.length - 1}
+                            aria-label={`Move slide ${idx + 1} right`}
+                            onClick={() => setMediaFiles((prev) => {
+                              const next = [...prev];
+                              [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
+                              return next;
+                            })}
+                          >→</button>
+                          <button
+                            type="button"
+                            aria-label={`Remove slide ${idx + 1}`}
+                            onClick={() => setMediaFiles((prev) => prev.filter((_, j) => j !== idx))}
+                          >×</button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {mediaFiles.length > 0 && (
                 <div className="team-media-clear">
@@ -1067,7 +1129,7 @@ export default function TeamVideoPage({ session, onNavigate, onSignOut }) {
                 <p>Put the brand or connected account name in the filename. For example:</p>
                 <p><code>@mahalaxmi.jewellers.kurla.mp4</code></p>
                 <p>To target more than one brand, separate names with commas. To limit platforms, add <code>-- facebook,instagram</code> before the extension.</p>
-                <p>Photo carousels: upload 1–10 images directly above, or in Drive create a <strong>folder named after the brand</strong> (for example, <code>Rajlaxmi Jewellers</code>) and drop up to 10 photos inside it. The first photo is automatically posted to your Instagram Story.</p>
+                <p>Photo carousels: upload 1–20 images directly above, or in Drive create a <strong>folder named after the brand</strong> (for example, <code>Rajlaxmi Jewellers</code>) and drop up to 20 photos inside it. The first photo is automatically posted to your Instagram Story.</p>
               </div>
             </details>
 

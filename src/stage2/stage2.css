@@ -1436,3 +1436,35 @@
     display: none;
   }
 }
+
+/* Carousel slide reordering (up to 20 slides) */
+.s2-gallery-wrap { display: grid; gap: 10px; }
+.s2-reorder-hint { margin: 0; font-size: 12px; color: var(--mono-ink-2, #a1a1aa); }
+.s2-media[draggable="true"] { cursor: grab; }
+.s2-media.is-dragging { opacity: 0.45; }
+.s2-media.is-drag-over { outline: 2px solid #fafafa; outline-offset: 2px; }
+.s2-reorder-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.s2-order-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #fafafa;
+  font-size: 12px;
+  cursor: pointer;
+}
+.s2-order-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
+.s2-order-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+.s2-order-pos { font-size: 11px; color: var(--mono-ink-2, #a1a1aa); font-weight: 600; }

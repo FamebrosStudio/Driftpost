@@ -303,7 +303,7 @@ export function buildDailyBrandRoster({
         group_id: null,
         posted_at: null,
         counts: {}, targets: {}, platform_status: {}, remaining_by_platform: {},
-        instagram_count: 0, daily_target: 1, remaining: 1, status: 'pending',
+        instagram_count: 0, daily_target: 1, remaining: 1,
       });
     }
     const item = byKey.get(key);

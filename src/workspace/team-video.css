@@ -1026,3 +1026,55 @@
   accent-color: #3b82f6;
   cursor: pointer;
 }
+
+/* Carousel slide reordering (up to 20 slides) */
+.team-carousel-sorter {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--mono-border, #27272a);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+}
+.team-carousel-sorter-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.team-carousel-sorter-head small { color: var(--mono-ink-2, #a1a1aa); font-size: 12px; }
+.team-carousel-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 8px;
+}
+.team-carousel-slide {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--mono-border, #27272a);
+  border-radius: 10px;
+  background: var(--mono-surface, #0b0d12);
+  cursor: grab;
+}
+.team-carousel-num { font-size: 11px; font-weight: 700; color: #86efac; }
+.team-carousel-name {
+  font-size: 12px;
+  color: var(--mono-ink, #fafafa);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.team-carousel-btns { display: flex; gap: 4px; }
+.team-carousel-btns button {
+  flex: 1;
+  height: 24px;
+  border: 1px solid var(--mono-border, #27272a);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--mono-ink, #fafafa);
+  font-size: 12px;
+  cursor: pointer;
+}
+.team-carousel-btns button:disabled { opacity: 0.3; cursor: not-allowed; }

@@ -158,6 +158,15 @@ export default function StageTwoPage({ session, onBack, onSignOut, onNavigate, o
     setFiles((fs) => fs.filter((_, j) => j !== i));
     if (editing === i) setEditing(-1);
   };
+  const moveFile = (fromIndex, toIndex) => {
+    setFiles((fs) => {
+      if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0 || fromIndex >= fs.length || toIndex >= fs.length) return fs;
+      const next = [...fs];
+      const [moved] = next.splice(fromIndex, 1);
+      next.splice(toIndex, 0, moved);
+      return next;
+    });
+  };
   const applyEditAt = (i, outFile) => {
     setFiles((fs) => fs.map((f, j) => (j === i
       ? { raw: outFile, name: outFile.name, size: `${(outFile.size / 1024 / 1024).toFixed(1)} MB`, type: outFile.type }
@@ -349,7 +358,7 @@ export default function StageTwoPage({ session, onBack, onSignOut, onNavigate, o
           </div>
           <p className="sub">Images or video — shown on every selected platform. Tap Edit on a photo or video to crop it.</p>
           <MediaUploader count={files.length} onFiles={addFiles} canUseAi={canUseAi} />
-          <MediaGallery files={files} onRemove={removeAt} onEdit={openEditor} />
+          <MediaGallery files={files} onRemove={removeAt} onEdit={openEditor} onMove={moveFile} />
         </section>
           </div>
 

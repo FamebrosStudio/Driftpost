@@ -4,7 +4,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { transcribeVideo } from './video-analysis.js';
-import { chooseVideoCoverFrame, generateCaptions, videoEvidenceSampleTimes } from './ai.js';
+import { chooseVideoCoverFrame, generateCaptions, videoCoverSampleTimes, videoEvidenceSampleTimes } from './ai.js';
 import { uploadMediaFile } from './media-io.js';
 import { getBrandById, resolveBrand } from './brand-memory/index.js';
 import { canUsePrivateBrandData } from './brand-access.js';
@@ -99,6 +99,23 @@ async function extractSampleFrames(videoPath, directory, duration) {
     ], { timeout: 90_000, maxBuffer: 2 * 1024 * 1024 }).catch(() => null);
     const stat = await fs.stat(output).catch(() => null);
     if (stat?.size) frames.push({ path: output, name: `frame-${index}.jpg`, mimetype: 'image/jpeg', base64: (await fs.readFile(output)).toString('base64'), detail: 'low' });
+  }
+  return frames;
+}
+
+async function extractCoverCandidateFrames(videoPath, directory, duration) {
+  const frames = [];
+  const sampleTimes = videoCoverSampleTimes(duration, 6);
+  for (const [index, seconds] of sampleTimes.entries()) {
+    const output = path.join(directory, `cover-cand-${index}.jpg`);
+    await execFileAsync('ffmpeg', [
+      '-hide_banner', '-loglevel', 'error', '-y', '-ss', String(seconds), '-i', videoPath,
+      '-frames:v', '1', '-vf', 'scale=1024:1024:force_original_aspect_ratio=decrease', '-q:v', '3', output,
+    ], { timeout: 90_000, maxBuffer: 2 * 1024 * 1024 }).catch(() => null);
+    const stat = await fs.stat(output).catch(() => null);
+    if (stat?.size) {
+      frames.push({ path: output, name: `cover-cand-${index}.jpg`, mimetype: 'image/jpeg', base64: (await fs.readFile(output)).toString('base64'), detail: 'high' });
+    }
   }
   return frames;
 }
@@ -384,24 +401,33 @@ export async function processIntakeJob(supabase, job, options = {}) {
         covers[platform] = await makePlatformCover(customCoverPath, platform, directory);
       }
     } else {
-      let preferredFrameIndex = Math.floor(frames.length / 2);
-      if (neededCoverPlatforms.length && frameImages.length > 1) {
+      // Sample cover candidates strictly inside the main content window
+      // (avoiding opening fade-ins and closing outro/end-slide cards).
+      const coverCandidates = neededCoverPlatforms.length && Number.isFinite(duration) && duration > 0
+        ? await extractCoverCandidateFrames(videoPath, directory, duration).catch(() => [])
+        : [];
+      const candidatePool = coverCandidates.length >= 2
+        ? coverCandidates
+        : (frames.length >= 4 ? frames.slice(0, frames.length - 1) : frames);
+      const candidateImages = candidatePool.map(({ name, mimetype, base64, detail }) => ({ name, mimetype, base64, detail }));
+      let preferredFrameIndex = Math.floor(candidatePool.length / 2);
+      if (neededCoverPlatforms.length && candidateImages.length > 1) {
         try {
           const primaryBrand = targetGroups.find((t) => t.brand?.id)?.brand || null;
-          const aiIndex = await chooseVideoCoverFrame(frameImages, {
+          const aiIndex = await chooseVideoCoverFrame(candidateImages, {
             brand: primaryBrand,
             brandId: primaryBrand?.id || '',
             brief: transcript,
             transcript,
           });
-          if (aiIndex !== null && aiIndex >= 0 && aiIndex < frames.length) preferredFrameIndex = aiIndex;
+          if (aiIndex !== null && aiIndex >= 0 && aiIndex < candidatePool.length) preferredFrameIndex = aiIndex;
         } catch {}
       }
-      const defaultCoverFrame = frames[preferredFrameIndex];
+      const defaultCoverFrame = candidatePool[preferredFrameIndex];
       for (const platform of neededCoverPlatforms) {
         if (!defaultCoverFrame) throw new Error(`Could not extract a cover frame for ${platform}.`);
         let coverError;
-        for (const frame of [...frames].sort((a, b) => Math.abs(frames.indexOf(a) - preferredFrameIndex) - Math.abs(frames.indexOf(b) - preferredFrameIndex))) {
+        for (const frame of [...candidatePool].sort((a, b) => Math.abs(candidatePool.indexOf(a) - preferredFrameIndex) - Math.abs(candidatePool.indexOf(b) - preferredFrameIndex))) {
           try { covers[platform] = await makePlatformCover(frame.path, platform, directory); break; }
           catch (error) { coverError = error; }
         }

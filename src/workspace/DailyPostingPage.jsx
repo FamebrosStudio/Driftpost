@@ -163,6 +163,7 @@ export default function DailyPostingPage({ session, onNavigate, onSignOut }) {
       setData(res);
       setCountdown(formatResetCountdown(res.next_reset_at));
       if (res.storage_warning && !background) setError(res.storage_warning);
+      if (res.schedule_warning && !background) setError(res.schedule_warning);
     } catch (e) {
       if (!background) setError(e?.message || 'Could not load daily posting status.');
     } finally {
@@ -222,6 +223,7 @@ export default function DailyPostingPage({ session, onNavigate, onSignOut }) {
           posted: nextPosted,
         },
       });
+      if (brand.schedule_type && brand.schedule_type !== 'daily') void load(date, { background: true });
     } catch (e) {
       setData(prevSnapshot);
       setError(e?.message || 'Could not update brand status.');
@@ -285,6 +287,7 @@ export default function DailyPostingPage({ session, onNavigate, onSignOut }) {
       if (filter === 'complete' && b.status !== 'complete') return false;
       if (filter === 'in_progress' && b.status !== 'in_progress') return false;
       if (filter === 'pending' && b.status !== 'pending') return false;
+      if (filter === 'missed' && b.status !== 'missed') return false;
       if (q && !b.brand_name.toLowerCase().includes(q)) return false;
       return true;
     });
@@ -348,6 +351,7 @@ export default function DailyPostingPage({ session, onNavigate, onSignOut }) {
               ['pending', `Pending (${summary.pending})`],
               ['in_progress', `In progress (${summary.in_progress})`],
               ['complete', `Complete (${summary.complete})`],
+              ['missed', `Missed (${data?.brands?.filter((b) => b.status === 'missed').length || 0})`],
             ].map(([id, label]) => (
               <button
                 key={id}
@@ -398,7 +402,7 @@ export default function DailyPostingPage({ session, onNavigate, onSignOut }) {
                     aria-pressed={isComplete}
                     aria-label={isComplete ? `Clear ${brand.brand_name}'s manual posts for today` : `Count one manual post for ${brand.brand_name}`}
                     onClick={() => void toggleBrandRow(brand)}
-                    disabled={busy || !brand.has_platforms}
+                    disabled={busy || !brand.has_platforms || (brand.schedule_type && brand.schedule_type !== 'daily')}
                   >
                     {isComplete ? <Check size={14} strokeWidth={3} /> : null}
                   </button>
@@ -406,6 +410,8 @@ export default function DailyPostingPage({ session, onNavigate, onSignOut }) {
                   <div className="dp-daily-info">
                     <div className="dp-daily-name-row">
                       <strong>{brand.brand_name}</strong>
+                      {brand.schedule_type === 'weekly' && <span className="dp-daily-time">{brand.weekly_progress?.posted}/{brand.weekly_progress?.total} this week · {brand.schedule_status === 'off' ? 'No post scheduled' : brand.status}{brand.next_post_date ? ` · Next ${brand.next_post_date}` : ''}</span>}
+                      {brand.schedule_type === 'footage-based' && <span className="dp-daily-time">{brand.monthly_post_count || 0} published this month · Footage-based</span>}
                       {!brand.has_platforms ? (
                         <span className="dp-daily-unconnected">No platforms connected — connect this brand to start tracking.</span>
                       ) : (

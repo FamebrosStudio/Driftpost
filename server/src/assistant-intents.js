@@ -1,4 +1,6 @@
 const NAVIGATION_PAGES = [
+  { page: 'schedules', aliases: ['posting schedule', 'brand schedule', 'posting plan'],
+    match: /\b(posting schedules?|brand schedules?|posting plans?)\b/ },
   {
     page: 'automations',
     aliases: ['automation', 'automations', 'auto replies', 'automatic replies'],

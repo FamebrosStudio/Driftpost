@@ -1,0 +1,23 @@
+.ps-page { display: grid; gap: 18px; }
+.ps-page h1, .ps-page h2, .ps-page p { margin: 0; }
+.ps-page header p, .ps-page small, .ps-legend { color: #a1a1aa; }
+.ps-panel { padding: 20px; display: grid; gap: 16px; min-width: 0; }
+.ps-panel label, .ps-form { display: grid; gap: 8px; }
+.ps-form { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; }
+.ps-panel select, .ps-panel input, .ps-toolbar button { background: #18181b; color: #fafafa; border: 1px solid #3f3f46; border-radius: 8px; padding: 9px; }
+.ps-panel fieldset { border: 1px solid #3f3f46; border-radius: 8px; min-width: 0; }
+.ps-days, .ps-actions, .ps-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ps-days button, .ps-card, .ps-badge { border: 1px solid #3f3f46; color: #e4e4e7; background: #18181b; border-radius: 8px; padding: 7px; cursor: pointer; }
+.ps-days button[aria-pressed="true"] { background: #4338ca; border-color: #818cf8; }
+.ps-actions { align-self: end; }
+.ps-error { color: #fca5a5; }
+.ps-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 8px; max-height: 340px; overflow: auto; }
+.ps-card { display: grid; gap: 6px; text-align: left; padding: 10px; }
+.ps-card progress { width: 100%; accent-color: #6366f1; }
+.ps-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.ps-cell { border: 1px solid #303036; border-radius: 6px; padding: 5px; min-height: 76px; max-height: 150px; overflow: auto; display: flex; flex-direction: column; gap: 3px; }
+.ps-badge { font-size: 10px; text-align: left; overflow-wrap: anywhere; padding: 3px; }
+.ps-badge.complete { background: #14532d; } .ps-badge.in_progress { background: #78350f; }
+.ps-badge.missed { background: #7f1d1d; } .ps-badge.footage { background: #1e3a8a; }
+.ps-badge.off { background: #3f3f46; }
+@media (max-width: 600px) { .ps-panel { padding: 10px; } .ps-cell { padding: 2px; } }

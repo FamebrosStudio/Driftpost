@@ -17,7 +17,7 @@ const CONNECTIONS = 'google_drive_intake_connections';
 const MAX_VIDEO_BYTES = 400 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const INSTAGRAM_IMAGE_BYTES = 8 * 1024 * 1024;
-const MAX_CAROUSEL_IMAGES = 10;
+const MAX_CAROUSEL_IMAGES = 20;
 const PLATFORMS = new Set(['youtube', 'instagram', 'facebook', 'x']);
 
 // Photo carousels accept the photo formats editors actually upload. JPEG and
@@ -452,7 +452,7 @@ export async function enqueueFiles(supabase, connection, files) {
     const imageLimit = carouselImageLimitBytes(autoPlatforms);
     const oversizedImage = batch.kind === 'image' ? batchFiles.find((item) => Number(item.size) > imageLimit) : null;
     const errorMessage = batch.kind === 'image' && batchFiles.length > MAX_CAROUSEL_IMAGES
-      ? 'A carousel can contain up to 10 images. Split this upload into smaller batches.'
+      ? 'A carousel can contain up to 20 images. Split this upload into smaller batches.'
       : oversizedImage
         ? `"${oversizedImage.name}" is ${formatMegabytes(Number(oversizedImage.size))} MB. Each carousel image must be ${formatMegabytes(imageLimit)} MB or smaller for its connected platforms.`
         : unsupportedImage
@@ -502,13 +502,13 @@ export async function enqueueFiles(supabase, connection, files) {
 
 export async function enqueueDirectUpload(supabase, userId, uploadedFiles, description = '', { coverFile = null, scheduledAt = '', repeatEveryDays = 0, repeatRemaining = 0, customCaptions = null, accountGroupId = '', folderName = '' } = {}) {
   const incoming = Array.isArray(uploadedFiles) ? uploadedFiles.filter(Boolean) : [];
-  if (!incoming.length) throw new Error('Choose a video or up to 10 carousel images first.');
+  if (!incoming.length) throw new Error('Choose a video or up to 20 carousel images first.');
   const videos = incoming.filter((f) => String(f.mimetype || '').startsWith('video/') || isIntakeVideoFile({ name: f.originalname, mimeType: f.mimetype }));
   const images = incoming.filter((f) => String(f.mimetype || '').startsWith('image/') || isIntakeImageFile({ name: f.originalname, mimeType: f.mimetype }));
-  if (videos.length && images.length) throw new Error('Upload either one video or up to 10 carousel images — not both together.');
+  if (videos.length && images.length) throw new Error('Upload either one video or up to 20 carousel images — not both together.');
   if (videos.length > 1) throw new Error('Upload one video per post.');
   if (!videos.length && !images.length) throw new Error('Only video and image files are supported.');
-  if (images.length > MAX_CAROUSEL_IMAGES) throw new Error('Carousels support up to 10 images per post.');
+  if (images.length > MAX_CAROUSEL_IMAGES) throw new Error('Carousels support up to 20 images per post.');
 
   let targetGroupName = String(folderName || '').trim().slice(0, 120);
   if (accountGroupId) {
