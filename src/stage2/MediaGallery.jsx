@@ -99,7 +99,10 @@ export default function MediaGallery({ files, onRemove, onEdit, onMove }) {
   return (
     <div className="s2-gallery-wrap">
       {files.length > 1 && typeof onMove === 'function' ? (
-        <p className="s2-reorder-hint">Drag slides or use ← / → to set the exact carousel order (Slide 1 posts first, up to 20 slides).</p>
+        <p className="s2-reorder-hint">Drag slides or use ← / → to set the exact carousel order (Slide 1 posts first · up to 20 for Facebook, 10 for Instagram API).</p>
+      ) : null}
+      {files.length > 10 ? (
+        <p className="s2-reorder-warn">Note: Instagram’s official API caps third-party publishing at 10 slides (Facebook supports all 20). Trim to 10 slides before publishing to Instagram.</p>
       ) : null}
       <div className="s2-grid">
         {files.map((f, i) => (

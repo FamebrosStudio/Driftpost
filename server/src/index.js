@@ -3729,9 +3729,9 @@ app.post('/api/publish', requireUser, publishRequestBurstLimit, publishQueueLimi
       await cleanup();
       return res.status(400).json({ error: 'No uploaded media was found. Re-upload the media and try again.' });
     }
-    if (platform === 'instagram' && count > 20) {
+    if (platform === 'instagram' && count > 10) {
       await cleanup();
-      return res.status(400).json({ error: 'Instagram publishing supports up to 20 carousel slides.' });
+      return res.status(400).json({ error: 'Instagram’s official API caps third-party publishing at 10 carousel slides (Facebook supports up to 20).' });
     }
     if (platform === 'facebook' && count > 20) {
       await cleanup();
@@ -3762,9 +3762,9 @@ app.post('/api/publish', requireUser, publishRequestBurstLimit, publishQueueLimi
       return res.status(400).json({ error: 'Covers must be valid JPEG images no larger than 5 MB.' });
     }
   }
-  if (platform === 'instagram' && files.length > 20) {
+  if (platform === 'instagram' && files.length > 10) {
     await cleanup();
-    return res.status(400).json({ error: 'Instagram publishing supports up to 20 carousel slides.' });
+    return res.status(400).json({ error: 'Instagram’s official API caps third-party publishing at 10 carousel slides (Facebook supports up to 20).' });
   }
   if (platform === 'facebook' && files.length > 20) {
     await cleanup();
@@ -4572,7 +4572,7 @@ async function runWithConcurrency(items, concurrency, worker) {
 }
 
 function validateMedia(platform, files) {
-  if (platform === 'instagram' && files.length > 20) return 'Instagram publishing supports up to 20 carousel slides.';
+  if (platform === 'instagram' && files.length > 10) return 'Instagram’s official API caps third-party publishing at 10 carousel slides (Facebook supports up to 20).';
   if (platform === 'facebook' && files.length > 20) return 'Facebook allows up to 20 photos per carousel.';
   if (platform === 'x' && files.length > 4) return 'X allows up to 4 media attachments.';
   if (platform === 'youtube' && files.length > 1) return 'YouTube accepts one video per post.';

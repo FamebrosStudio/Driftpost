@@ -1468,3 +1468,12 @@
 .s2-order-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
 .s2-order-btn:disabled { opacity: 0.3; cursor: not-allowed; }
 .s2-order-pos { font-size: 11px; color: var(--mono-ink-2, #a1a1aa); font-weight: 600; }
+.s2-reorder-warn {
+  margin: 0;
+  padding: 8px 11px;
+  border: 1px solid rgba(241, 184, 91, 0.35);
+  border-radius: 8px;
+  background: rgba(241, 184, 91, 0.08);
+  color: #fde68a;
+  font-size: 12px;
+}
